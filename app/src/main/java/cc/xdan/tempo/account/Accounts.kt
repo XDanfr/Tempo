@@ -54,10 +54,13 @@ object AccountStore {
         prefs(context).edit().putString("accountId", account.accountId).putString("session", account.session)
             .putString("vaultKey", account.vaultKey).remove("profileKey").apply()
         ShareClient.session = account.session
+        FriendNotifications.ensureScheduled(context)
     }
     fun clear(context: Context) {
         prefs(context).edit().clear().apply(); ShareClient.session = null
         context.getSharedPreferences("cloud", Context.MODE_PRIVATE).edit().clear().apply()
+        SocialCache.clear()
+        FriendNotifications.ensureScheduled(context)
     }
     /** Call once at start so shares made while signed in are account-owned. */
     fun restore(context: Context) { ShareClient.session = current(context)?.session }
@@ -295,6 +298,83 @@ object Accounts {
     /** Unfriend, decline or cancel. */
     suspend fun removeFriend(account: SignedIn, accountId: String) {
         val (code, body) = callJson("POST", "/friends/remove/$accountId", JSONObject(), account.session)
+        if (code != 204) fail(code, body)
+    }
+
+    // ---- Groups ----
+    data class GroupEntry(val name: String, val link: ShareLink? = null) {
+        fun toJson(): ByteArray = JSONObject().put("name", name.take(40))
+            .apply { link?.let { put("link", JSONObject().put("id", it.id).put("key", it.key)) } }.toString().toByteArray()
+        companion object {
+            fun fromJson(bytes: ByteArray) = JSONObject(String(bytes)).let { j ->
+                GroupEntry(j.optString("name"),
+                    j.optJSONObject("link")?.let { ShareLink(it.getString("id"), it.getString("key")) })
+            }
+        }
+    }
+    data class GroupMember(val accountId: String, val entry: GroupEntry?)
+    data class Group(val id: String, val name: String, val ownerId: String, val isOwner: Boolean, val rev: Long, val members: List<GroupMember>)
+
+    private fun openString(blob: String?, key: String?): String? =
+        if (blob == null || key == null) null else runCatching { String(ShareCrypto.open(unb64.decode(blob), key)) }.getOrNull()
+    private fun openEntry(blob: String?, key: String?): GroupEntry? =
+        if (blob == null || key == null) null else runCatching { GroupEntry.fromJson(ShareCrypto.open(unb64.decode(blob), key)) }.getOrNull()
+
+    fun groupInviteLink(groupId: String, groupKey: String): String = "https://${ShareLink.HOST}/g/$groupId#k=$groupKey"
+
+    /** Groups this account belongs to, with names and member entries decrypted using known group keys. */
+    suspend fun groups(account: SignedIn, keys: Map<String, String>): List<Group> {
+        val (code, body) = callJson("GET", "/groups", session = account.session)
+        if (code != 200) fail(code, body)
+        val arr = JSONObject(body).getJSONArray("groups")
+        return (0 until arr.length()).map { i ->
+            val g = arr.getJSONObject(i)
+            val id = g.getString("id")
+            val key = keys[id]
+            val name = openString(g.optString("nameBlob"), key)?.ifBlank { null } ?: "Group"
+            val mArr = g.getJSONArray("members")
+            val members = (0 until mArr.length()).map { j ->
+                val m = mArr.getJSONObject(j)
+                GroupMember(m.getString("accountId"), openEntry(m.optString("entryBlob"), key))
+            }
+            Group(id, name, g.getString("ownerId"), g.optBoolean("isOwner"), g.optLong("rev", 1L), members)
+        }
+    }
+
+    /** Creates an encrypted group and returns `(groupId, groupKey)`. */
+    suspend fun createGroup(account: SignedIn, name: String, entry: GroupEntry): Pair<String, String> {
+        val groupKey = ShareCrypto.newKey()
+        val nameBlob = b64.encodeToString(ShareCrypto.seal(name.trim().take(40).toByteArray(), groupKey))
+        val entryBlob = b64.encodeToString(ShareCrypto.seal(entry.toJson(), groupKey))
+        val (code, body) = callJson("POST", "/groups", JSONObject().put("nameBlob", nameBlob).put("entryBlob", entryBlob), account.session)
+        if (code != 201) fail(code, body)
+        return JSONObject(body).getString("id") to groupKey
+    }
+
+    suspend fun joinGroup(account: SignedIn, groupId: String, groupKey: String, entry: GroupEntry) {
+        val entryBlob = b64.encodeToString(ShareCrypto.seal(entry.toJson(), groupKey))
+        val (code, body) = callJson("POST", "/groups/$groupId/join", JSONObject().put("entryBlob", entryBlob), account.session)
+        if (code != 200) fail(code, body)
+    }
+
+    suspend fun updateGroupEntry(account: SignedIn, groupId: String, groupKey: String, entry: GroupEntry) {
+        val entryBlob = b64.encodeToString(ShareCrypto.seal(entry.toJson(), groupKey))
+        val (code, body) = callJson("PUT", "/groups/$groupId/entry", JSONObject().put("entryBlob", entryBlob), account.session)
+        if (code != 200) fail(code, body)
+    }
+
+    suspend fun leaveGroup(account: SignedIn, groupId: String) {
+        val (code, body) = callJson("POST", "/groups/$groupId/leave", JSONObject(), account.session)
+        if (code != 204) fail(code, body)
+    }
+
+    suspend fun removeGroupMember(account: SignedIn, groupId: String, memberId: String) {
+        val (code, body) = callJson("DELETE", "/groups/$groupId/members/$memberId", session = account.session)
+        if (code != 204) fail(code, body)
+    }
+
+    suspend fun deleteGroup(account: SignedIn, groupId: String) {
+        val (code, body) = callJson("DELETE", "/groups/$groupId", session = account.session)
         if (code != 204) fail(code, body)
     }
 
