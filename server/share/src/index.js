@@ -245,6 +245,8 @@ async function me(request, env, part) {
       env.DB.prepare("DELETE FROM friendships WHERE account_id = ? OR friend_id = ?").bind(id, id),
       env.DB.prepare("DELETE FROM friend_requests WHERE from_account = ? OR to_account = ?").bind(id, id),
       env.DB.prepare("DELETE FROM invites WHERE account_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM group_members WHERE account_id = ? OR group_id IN (SELECT id FROM groups WHERE owner_id = ?)").bind(id, id),
+      env.DB.prepare("UPDATE groups SET deleted_at = ? WHERE owner_id = ? AND deleted_at IS NULL").bind(now, id),
       env.DB.prepare("DELETE FROM sessions WHERE account_id = ?").bind(id),
       env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(id),
     ]);
@@ -315,9 +317,126 @@ async function friends(request, env, parts) {
   return problem(405, "Method not allowed");
 }
 
+const MAX_GROUP_MEMBERS = 30;
+const B64URL = /^[A-Za-z0-9_-]+$/;
+
+function decodeBlob(value, maxBytes) {
+  if (typeof value !== "string" || !value.length || value.length > maxBytes * 2 || !B64URL.test(value)) return null;
+  const bytes = fromB64url(value);
+  return bytes.length > 0 && bytes.length <= maxBytes ? bytes : null;
+}
+
+async function groups(request, env, parts) {
+  const me = await account(env, request);
+  if (!me) return problem(401, "Signed out");
+  const now = Date.now();
+  const [, , id, step, target] = parts; // ["api", "groups", id?, step?, target?]
+  if (!id && request.method === "GET") {
+    const groupRows = await env.DB.prepare(
+      "SELECT g.id, g.owner_id, g.name_blob, g.rev FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.account_id = ? AND g.deleted_at IS NULL ORDER BY g.created_at DESC"
+    ).bind(me).all();
+    const ids = groupRows.results.map((r) => r.id);
+    const membersByGroup = new Map();
+    if (ids.length) {
+      const placeholders = ids.map(() => "?").join(",");
+      const memberRows = await env.DB.prepare(
+        `SELECT group_id, account_id, entry_blob FROM group_members WHERE group_id IN (${placeholders}) ORDER BY joined_at ASC`
+      ).bind(...ids).all();
+      for (const m of memberRows.results) {
+        if (!membersByGroup.has(m.group_id)) membersByGroup.set(m.group_id, []);
+        membersByGroup.get(m.group_id).push({ accountId: m.account_id, entryBlob: b64url(new Uint8Array(m.entry_blob)) });
+      }
+    }
+    return json({
+      groups: groupRows.results.map((g) => ({
+        id: g.id,
+        ownerId: g.owner_id,
+        isOwner: g.owner_id === me,
+        rev: g.rev,
+        nameBlob: b64url(new Uint8Array(g.name_blob)),
+        members: membersByGroup.get(g.id) || [],
+      })),
+    });
+  }
+  if (!id && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const nameBlob = decodeBlob(body.nameBlob, 512);
+    const entryBlob = decodeBlob(body.entryBlob, 2048);
+    if (!nameBlob || !entryBlob) return problem(400, "Bad request");
+    const newId = random(16);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO groups (id, owner_id, name_blob, rev, created_at) VALUES (?, ?, ?, 1, ?)").bind(newId, me, nameBlob, now),
+      env.DB.prepare("INSERT INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, ?, ?)").bind(newId, me, entryBlob, now),
+    ]);
+    return json({ id: newId, rev: 1 }, 201);
+  }
+  if (!id || !ID.test(id)) return problem(404, "Not found");
+  const group = await env.DB.prepare("SELECT id, owner_id, rev, deleted_at FROM groups WHERE id = ?").bind(id).first();
+  if (!group) return problem(404, "This group invite has expired or doesn't exist");
+  if (group.deleted_at) return problem(410, "The owner deleted this group");
+  if (step === "join" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const entryBlob = decodeBlob(body.entryBlob, 2048);
+    if (!entryBlob) return problem(400, "Bad request");
+    const existing = await env.DB.prepare("SELECT 1 FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, me).first();
+    if (!existing) {
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM group_members WHERE group_id = ?").bind(id).first();
+      if (count.n >= MAX_GROUP_MEMBERS) return problem(409, "This group is full (30 members max).");
+    }
+    const rev = group.rev + 1;
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR REPLACE INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, ?, ?)").bind(id, me, entryBlob, now),
+      env.DB.prepare("UPDATE groups SET rev = ? WHERE id = ?").bind(rev, id),
+    ]);
+    return json({ id, rev });
+  }
+  if (step === "entry" && request.method === "PUT") {
+    const body = await request.json().catch(() => ({}));
+    const entryBlob = decodeBlob(body.entryBlob, 2048);
+    if (!entryBlob) return problem(400, "Bad request");
+    const existing = await env.DB.prepare("SELECT 1 FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, me).first();
+    if (!existing) return problem(403, "Not in this group");
+    const rev = group.rev + 1;
+    await env.DB.batch([
+      env.DB.prepare("UPDATE group_members SET entry_blob = ? WHERE group_id = ? AND account_id = ?").bind(entryBlob, id, me),
+      env.DB.prepare("UPDATE groups SET rev = ? WHERE id = ?").bind(rev, id),
+    ]);
+    return json({ rev });
+  }
+  if (step === "leave" && request.method === "POST") {
+    if (group.owner_id === me) return problem(400, "Delete the group instead of leaving it.");
+    const rev = group.rev + 1;
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, me),
+      env.DB.prepare("UPDATE groups SET rev = ? WHERE id = ?").bind(rev, id),
+    ]);
+    return new Response(null, { status: 204 });
+  }
+  if (step === "members" && target && request.method === "DELETE") {
+    if (group.owner_id !== me) return problem(403, "Only the group owner can remove members");
+    if (target === me) return problem(400, "Delete the group instead of removing yourself.");
+    const rev = group.rev + 1;
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, target),
+      env.DB.prepare("UPDATE groups SET rev = ? WHERE id = ?").bind(rev, id),
+    ]);
+    return new Response(null, { status: 204 });
+  }
+  if (!step && request.method === "DELETE") {
+    if (group.owner_id !== me) return problem(403, "Only the group owner can delete this group");
+    await env.DB.batch([
+      env.DB.prepare("UPDATE groups SET deleted_at = ? WHERE id = ?").bind(now, id),
+      env.DB.prepare("DELETE FROM group_members WHERE group_id = ?").bind(id),
+    ]);
+    return new Response(null, { status: 204 });
+  }
+  return problem(405, "Method not allowed");
+}
+
 async function api(request, env, url) {
   const parts = url.pathname.split("/").filter(Boolean); // ["api", "t", id?]
   if (parts[1] === "friends") return friends(request, env, parts);
+  if (parts[1] === "groups") return groups(request, env, parts);
   if (parts[1] === "auth") return auth(request, env, parts[2]);
   if (parts[1] === "me") return me(request, env, parts[2]);
   const id = parts[2];
@@ -444,6 +563,7 @@ export default {
       "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src https://xdan.cc; connect-src 'self'; base-uri 'none'; form-action 'none'",
       "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" } });
     if (/^\/f\/[A-Za-z0-9_-]{22}$/.test(url.pathname)) return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Tempo friend invite</title><body style="font-family:system-ui;background:#0b0f0a;color:#e2e3dc;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><div><h1 style="font-weight:600">You're invited to be friends on Tempo</h1><p>Open this link on your phone with Tempo installed.</p><p><a style="color:#b7f397" href="https://xdan.cc/tempo">Get Tempo</a></p></div>`, { headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+    if (/^\/g\/[A-Za-z0-9_-]{22}$/.test(url.pathname)) return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Tempo group invite</title><body style="font-family:system-ui;background:#0b0f0a;color:#e2e3dc;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><div><h1 style="font-weight:600">You're invited to a Tempo group</h1><p>Open this link on your phone with Tempo installed to share frees together.</p><p><a style="color:#b7f397" href="https://xdan.cc/tempo">Get Tempo</a></p></div>`, { headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
     if (url.pathname === "/") return Response.redirect("https://xdan.cc/tempo", 302);
     return new Response("Tempo shares timetables privately. Get Tempo at https://xdan.cc/tempo", { status: 404 });
   },
@@ -452,6 +572,7 @@ export default {
     const now = Date.now();
     await env.DB.batch([
       env.DB.prepare("DELETE FROM shares WHERE (deleted_at IS NULL AND expires_at < ?) OR (deleted_at IS NOT NULL AND deleted_at < ?)").bind(now, now - TOMBSTONE),
+      env.DB.prepare("DELETE FROM groups WHERE deleted_at IS NOT NULL AND deleted_at < ?").bind(now - TOMBSTONE),
       env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM challenges WHERE expires_at < ?").bind(now),
     ]);

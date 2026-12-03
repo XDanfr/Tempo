@@ -76,3 +76,24 @@ CREATE TABLE IF NOT EXISTS friendships (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (account_id, friend_id)
 );
+
+-- Groups for tracking shared frees. The group key lives only in the invite link's #fragment and on members'
+-- devices; group name and each member's display name + share link are encrypted with that key.
+CREATE TABLE IF NOT EXISTS groups (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  name_blob BLOB NOT NULL,
+  rev INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS groups_owner ON groups (owner_id);
+CREATE INDEX IF NOT EXISTS groups_deleted ON groups (deleted_at);
+CREATE TABLE IF NOT EXISTS group_members (
+  group_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  entry_blob BLOB NOT NULL,
+  joined_at INTEGER NOT NULL,
+  PRIMARY KEY (group_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS group_members_account ON group_members (account_id);
