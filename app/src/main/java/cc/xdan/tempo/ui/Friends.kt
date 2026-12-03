@@ -63,7 +63,7 @@ fun FriendsCard(account: SignedIn, collection: TimetableCollection?, profileName
             friends?.incoming?.forEach { request ->
                 val name = request.profile?.name?.ifBlank { null } ?: "Someone"
                 ListItem(headlineContent = { Text(name) }, supportingContent = { Text("Wants to be friends") },
-                    leadingContent = { Avatar(name) },
+                    leadingContent = { PersonAvatar(name) },
                     trailingContent = { Row {
                         TextButton(onClick = { act { Accounts.removeFriend(account, request.accountId) } }) { Text("Decline") }
                         FilledTonalButton(onClick = { act {
@@ -77,7 +77,7 @@ fun FriendsCard(account: SignedIn, collection: TimetableCollection?, profileName
                 val name = friend.profile?.name?.ifBlank { null } ?: "Friend"
                 ListItem(headlineContent = { Text(name) },
                     supportingContent = { Text(friend.profile?.let { p -> "Level ${p.level} · ${p.achievements} achievements" + if (p.link != null) " · shares a timetable" else "" } ?: "Profile not shared yet") },
-                    leadingContent = { Avatar(name) },
+                    leadingContent = { PersonAvatar(name) },
                     trailingContent = { IconButton(onClick = { removing = friend }) { Icon(Icons.Outlined.PersonRemove, "Remove $name") } },
                     colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent))
             }
@@ -118,7 +118,7 @@ fun FriendsCard(account: SignedIn, collection: TimetableCollection?, profileName
 }
 
 @Composable
-private fun Avatar(name: String) {
+internal fun PersonAvatar(name: String) {
     Surface(shape = CircleShape, color = personColour(name), contentColor = subjectForeground(personColour(name)), modifier = Modifier.size(36.dp)) {
         Box(contentAlignment = Alignment.Center) { Text(name.take(1).uppercase(), fontWeight = FontWeight.Bold) }
     }
@@ -145,9 +145,23 @@ fun FriendInviteSheet(inviteId: String, theirKey: String, dismiss: () -> Unit) {
                 Text("Sign in to your Tempo account to add a friend. No password: one tap with your fingerprint, face or screen lock.")
                 (flow.error ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (flow.busy) LoadingIndicator(Modifier.size(36.dp))
-                else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = flow::signInAccount, modifier = Modifier.weight(1f)) { Text("Sign in") }
-                    OutlinedButton(onClick = flow::createAccount, modifier = Modifier.weight(1f)) { Text("Create account") }
+                else {
+                    val signInPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val createPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = flow::signInAccount,
+                            modifier = squishWeight(signInPress, base = 1f),
+                            interactionSource = signInPress,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) { Text("Sign in", maxLines = 1, softWrap = false) }
+                        OutlinedButton(
+                            onClick = flow::createAccount,
+                            modifier = squishWeight(createPress, base = 1.55f),
+                            interactionSource = createPress,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) { Text("Create account", maxLines = 1, softWrap = false) }
+                    }
                 }
             }
             else -> {
