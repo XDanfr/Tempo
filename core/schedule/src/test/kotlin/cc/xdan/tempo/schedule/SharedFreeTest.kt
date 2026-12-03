@@ -23,6 +23,23 @@ class SharedFreeTest {
         val busySam = alex.copy(sessions = listOf(Session("c", "m", 1, TimeSpan(600, 720))))
         assertTrue(everyoneFree(me, listOf(alex, busySam), monday).isEmpty())
     }
+    @Test fun groupFreesHandlesEmptyAndPartialAndEveryone() {
+        assertTrue(groupFrees(me, emptyList(), monday).isEmpty())
+        val sam = Timetable(subjects = listOf(Subject("m", "Biology")), days = hours, sessions = listOf(Session("c", "m", 1, TimeSpan(540, 630))))
+        // me is free 600..720; alex is free 540..660; sam is free 630..720
+        val result = groupFrees(me, listOf("Alex" to alex, "Sam" to sam), monday)
+        assertEquals(
+            listOf(
+                GroupFree(TimeSpan(600, 630), listOf("Alex"), 2),
+                GroupFree(TimeSpan(630, 660), listOf("Alex", "Sam"), 2),
+                GroupFree(TimeSpan(660, 720), listOf("Sam"), 2),
+            ),
+            result
+        )
+        assertFalse(result[0].everyoneFree)
+        assertTrue(result[1].everyoneFree)
+        assertFalse(result[2].everyoneFree)
+    }
 }
 
 class PeriodLabelTest {
