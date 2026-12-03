@@ -79,7 +79,7 @@ private fun totals(days: List<WeekDay>, cutoff: LocalDateTime?): WeekTotals {
  */
 @Composable
 fun WeekScreen(timetable: Timetable, now: LocalDateTime, date: LocalDate, selectDate: (LocalDate) -> Unit, openDay: (LocalDate) -> Unit,
-    people: List<Pair<String, Timetable>> = emptyList()) {
+    people: List<Pair<String, Timetable>> = emptyList(), groups: List<GroupSnapshot> = emptyList()) {
     val monday = date.with(DayOfWeek.MONDAY)
     val thisMonday = now.toLocalDate().with(DayOfWeek.MONDAY)
     Column(Modifier.fillMaxSize()) {
@@ -90,7 +90,7 @@ fun WeekScreen(timetable: Timetable, now: LocalDateTime, date: LocalDate, select
                 (slideOutHorizontally(TempoMotion.slide) { -it * direction / 6 } + fadeOut(TempoMotion.exit()))
         }) { shownMonday ->
             val days = remember(timetable, shownMonday) { (0 until 7).map { shownMonday.plusDays(it.toLong()) }.map { WeekDay(it, ScheduleResolver.resolve(timetable, it)) } }
-            WeekBody(timetable, days, now, shownMonday == thisMonday, shownMonday < thisMonday, openDay, people)
+            WeekBody(timetable, days, now, shownMonday == thisMonday, shownMonday < thisMonday, openDay, people, groups)
         }
     }
 }
@@ -117,7 +117,7 @@ private fun WeekHeader(monday: LocalDate, thisMonday: LocalDate, move: (Int) -> 
 
 @Composable
 private fun WeekBody(timetable: Timetable, days: List<WeekDay>, now: LocalDateTime, current: Boolean, past: Boolean, openDay: (LocalDate) -> Unit,
-    people: List<Pair<String, Timetable>>) {
+    people: List<Pair<String, Timetable>>, groups: List<GroupSnapshot>) {
     // "Still ahead" only means something for the week you're in.
     var ahead by rememberSaveable { mutableStateOf(false) }
     val showAhead = current && ahead
@@ -147,7 +147,23 @@ private fun WeekBody(timetable: Timetable, days: List<WeekDay>, now: LocalDateTi
                 }
             }
         }
-        if (people.isNotEmpty()) SharedFreesCard(timetable, people, hidden, { name -> hidden = if (name in hidden) hidden - name else hidden + name }, shared, openDay)
+        val groupRows = remember(timetable, groups, days, showAhead, now) {
+            if (groups.isEmpty()) emptyList() else days.filter { day -> isWorkingDay(timetable, day.date) }.flatMap { day ->
+                groups.flatMap { group ->
+                    val working = group.members.filter { isWorkingDay(it.second, day.date) }
+                    val frees = groupFrees(timetable, working, day.date)
+                    val remaining = if (!showAhead) frees else frees.mapNotNull { free ->
+                        when {
+                            day.date < now.toLocalDate() -> null
+                            day.date > now.toLocalDate() -> free
+                            else -> (now.hour * 60 + now.minute).let { m -> if (free.time.end <= m) null else free.copy(time = TimeSpan(maxOf(free.time.start, m), free.time.end)) }
+                        }
+                    }
+                    remaining.map { Triple(day.date, group.name, it) }
+                }
+            }
+        }
+        if (people.isNotEmpty() || groups.isNotEmpty()) SharedFreesCard(timetable, people, hidden, { name -> hidden = if (name in hidden) hidden - name else hidden + name }, shared, groupRows, openDay)
         if (stats.bySubject.isNotEmpty()) SubjectBreakdown(stats)
         Text("Week at a glance", style = MaterialTheme.typography.titleMedium)
         WeekGrid(timetable, days, now, openDay, if (people.isEmpty()) emptyMap() else shared)
@@ -321,11 +337,11 @@ private fun WeekXp(timetable: Timetable, days: List<WeekDay>, today: LocalDate) 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SharedFreesCard(timetable: Timetable, people: List<Pair<String, Timetable>>, hidden: List<String>, toggle: (String) -> Unit,
-    shared: Map<LocalDate, List<SharedFree>>, openDay: (LocalDate) -> Unit) {
+    shared: Map<LocalDate, List<SharedFree>>, groupRows: List<Triple<LocalDate, String, GroupFree>>, openDay: (LocalDate) -> Unit) {
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Frees you share", style = MaterialTheme.typography.titleMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (people.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 people.map { it.first }.distinct().forEach { name ->
                     FilterChip(name !in hidden, { toggle(name) }, label = { Text(name) }, leadingIcon = {
                         Box(Modifier.size(18.dp).clip(CircleShape).background(personColour(name)), contentAlignment = Alignment.Center) {
@@ -334,8 +350,24 @@ private fun SharedFreesCard(timetable: Timetable, people: List<Pair<String, Time
                     })
                 }
             }
+            groupRows.forEach { (day, groupName, free) ->
+                val container = if (free.everyoneFree) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                val content = if (free.everyoneFree) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface
+                val secondary = if (free.everyoneFree) MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = .8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                Surface(onClick = { openDay(day) }, shape = RoundedCornerShape(16.dp), color = container, contentColor = content) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${weekdayNames[day.dayOfWeek.value - 1]} · ${freeTimeLabel(timetable, free.time)}", style = MaterialTheme.typography.titleSmall)
+                            Text("${groupFreeHeadline(groupName, free)} · ${durationLabel(free.time.minutes)}", style = MaterialTheme.typography.bodySmall,
+                                color = secondary)
+                        }
+                        PeopleFree(free.freePeople, showText = false)
+                    }
+                }
+            }
             val rows = shared.entries.sortedBy { it.key }.flatMap { (day, frees) -> frees.map { day to it } }
-            if (rows.isEmpty()) Text("No shared frees this week.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (rows.isEmpty() && groupRows.isEmpty()) Text("No shared frees this week.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             rows.forEach { (day, free) ->
                 Surface(onClick = { openDay(day) }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,

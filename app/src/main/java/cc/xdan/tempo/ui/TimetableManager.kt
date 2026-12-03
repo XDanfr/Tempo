@@ -15,7 +15,7 @@ import cc.xdan.tempo.TempoViewModel
 import cc.xdan.tempo.model.*
 
 @Composable
-fun TimetableManager(collection: TimetableCollection, model: TempoViewModel, files: TimetableFileActions, compare: () -> Unit, dismiss: () -> Unit) {
+fun TimetableManager(collection: TimetableCollection, model: TempoViewModel, files: TimetableFileActions, compare: () -> Unit, openFriends: () -> Unit, dismiss: () -> Unit) {
     var naming by rememberSaveable { mutableStateOf(false) }
     var renameId by rememberSaveable { mutableStateOf<String?>(null) }
     var name by rememberSaveable { mutableStateOf("") }
@@ -72,6 +72,9 @@ fun TimetableManager(collection: TimetableCollection, model: TempoViewModel, fil
             OutlinedButton(onClick = { files.import(); dismiss() }, modifier = squishWeight(importPress), interactionSource = importPress) {
                 Icon(Icons.Outlined.FileOpen, null); Text("Import", Modifier.padding(start = 8.dp))
             }
+        }
+        FilledTonalButton(onClick = { dismiss(); openFriends() }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Outlined.Group, null); Text("Share with friends & groups", Modifier.padding(start = 8.dp))
         }
         TextButton(onClick = { pasted = ""; pasting = true }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Outlined.AddLink, null); Text("Add from link", Modifier.padding(start = 8.dp))

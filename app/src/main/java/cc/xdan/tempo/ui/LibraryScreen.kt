@@ -42,7 +42,7 @@ import java.util.UUID
 fun LibraryScreen(timetable: Timetable, readOnly: Boolean = false, update: (label: String?, (Timetable) -> Timetable) -> Unit) {
     var editor by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Subject?>(null) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Text("Make it yours", style = MaterialTheme.typography.headlineMedium)
             Text("Subjects, work activities and the places you go.", color = MaterialTheme.colorScheme.onSurfaceVariant)

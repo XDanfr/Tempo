@@ -56,7 +56,7 @@ fun ProfileScreen(timetable: Timetable, profileName: String, setProfileName: (St
     var opened by remember { mutableStateOf<Achievement?>(null) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf(profileName) }
-    LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
+    LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -159,7 +159,7 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
     LaunchedEffect(account, profileName, level, achievements, profileVersion) {
         val signedIn = account ?: return@LaunchedEffect
         kotlinx.coroutines.delay(1_000)
-        val link = cc.xdan.tempo.account.FriendStore.sharedTimetable(context)?.let { cc.xdan.tempo.share.ShareStore.owned(context, it)?.link }
+        val link = (cc.xdan.tempo.account.FriendStore.migrateOwnedShare(context, collection) ?: cc.xdan.tempo.account.FriendStore.sharedTimetable(context))?.let { cc.xdan.tempo.share.ShareStore.owned(context, it)?.link }
         runCatching { cc.xdan.tempo.account.Accounts.saveProfile(signedIn, cc.xdan.tempo.account.Profile(profileName, level, achievements, link)) }
             .onFailure { if (it.message == "Signed out") { cc.xdan.tempo.account.AccountStore.clear(context); flow.account = null } }
     }
@@ -182,9 +182,23 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
             }
             flow.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             if (flow.busy) LoadingIndicator(Modifier.size(36.dp).align(Alignment.CenterHorizontally))
-            else if (account == null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = flow::createAccount, modifier = Modifier.weight(1f)) { Text("Create account") }
-                OutlinedButton(onClick = flow::signInAccount, modifier = Modifier.weight(1f)) { Text("Sign in") }
+            else if (account == null) {
+                val createPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                val signInPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = flow::createAccount,
+                        modifier = squishWeight(createPress, base = 1.55f),
+                        interactionSource = createPress,
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    ) { Text("Create account", maxLines = 1, softWrap = false) }
+                    OutlinedButton(
+                        onClick = flow::signInAccount,
+                        modifier = squishWeight(signInPress, base = 1f),
+                        interactionSource = signInPress,
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    ) { Text("Sign in", maxLines = 1, softWrap = false) }
+                }
             } else {
                 if (account.vaultKey == null) Button(onClick = flow::signInAccount, modifier = Modifier.fillMaxWidth()) { Text("Unlock cloud saving") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -197,7 +211,6 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
             }
         }
     }
-    if (account?.vaultKey != null) FriendsCard(account, collection, profileName) { profileVersion++ }
     }
     if (confirmDelete) EditorSheet("Delete your account?", { confirmDelete = false }) {
         Text("This removes your profile, your saved timetables in the cloud and every link your account owns, straight away. Friends' copies of your timetables disappear the next time they open Tempo. " +

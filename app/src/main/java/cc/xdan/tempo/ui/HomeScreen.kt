@@ -32,9 +32,9 @@ import java.time.LocalDateTime
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HomeScreen(timetable: Timetable, now: LocalDateTime, profileName: String, people: List<Pair<String, Timetable>>,
-    openSchedule: (LocalDate?) -> Unit, openWeek: () -> Unit, openProfile: () -> Unit, openTimetables: () -> Unit,
+    openSchedule: (LocalDate?) -> Unit, openWeek: () -> Unit, openProfile: () -> Unit, openFriends: () -> Unit,
     edit: (Session) -> Unit, editFree: (TimeSpan) -> Unit, editBreak: (ScheduledBreak) -> Unit,
-    update: ((Timetable) -> Timetable) -> Unit = {}) {
+    update: ((Timetable) -> Timetable) -> Unit = {}, groups: List<GroupSnapshot> = emptyList()) {
     val context = LocalContext.current
     val today = now.toLocalDate()
     val minute = now.hour * 60 + now.minute
@@ -47,8 +47,18 @@ fun HomeScreen(timetable: Timetable, now: LocalDateTime, profileName: String, pe
             sharedFrees(timetable, people, day).filter { offset > 0 || it.time.end > minute }.map { day to it }
         }.firstOrNull { it.isNotEmpty() }.orEmpty()
     }
+    val upcomingGroupFrees = remember(timetable, groups, today, minute) {
+        if (groups.isEmpty()) emptyList() else (0..6L).asSequence().map { offset ->
+            val day = today.plusDays(offset)
+            groups.flatMap { group ->
+                groupFrees(timetable, group.members, day)
+                    .filter { offset > 0 || it.time.end > minute }
+                    .map { Triple(day, group.name, it) }
+            }
+        }.firstOrNull { it.isNotEmpty() }.orEmpty()
+    }
     val achievementsUnlocked = remember(timetable) { Achievements.unlocked(context) }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item(key = "greeting") {
             Column(Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
@@ -73,7 +83,7 @@ fun HomeScreen(timetable: Timetable, now: LocalDateTime, profileName: String, pe
         }
         item(key = "now") { NowCard(timetable, blocks, today, edit, editFree, editBreak, { openSchedule(it) }, shared) }
         item(key = "today") { RestOfToday(timetable, blocks, minute) { openSchedule(today) } }
-        item(key = "frees") { FreesCard(timetable, upcomingFrees, people.isNotEmpty(), today, openWeek, openTimetables) }
+        item(key = "frees") { FreesCard(timetable, upcomingFrees, upcomingGroupFrees, people.isNotEmpty() || groups.isNotEmpty(), today, openWeek, openFriends) }
         if (timetable.progress == ProgressMode.STREAKS && today.dayOfWeek.value <= 3) item(key = "recap") { WeekRecapCard(timetable, today) }
         if (timetable.progress == ProgressMode.STREAKS) item(key = "progress") { ProgressCard(timetable, today, openProfile) }
         item(key = "achievements") { AchievementsCard(achievementsUnlocked, openProfile) }
@@ -154,25 +164,43 @@ private fun RestOfToday(timetable: Timetable, blocks: List<ScheduleBlock>, minut
 }
 
 @Composable
-private fun FreesCard(timetable: Timetable, frees: List<Pair<LocalDate, SharedFree>>, hasPeople: Boolean, today: LocalDate, openWeek: () -> Unit, openTimetables: () -> Unit) {
-    val day = frees.firstOrNull()?.first
+private fun FreesCard(timetable: Timetable, frees: List<Pair<LocalDate, SharedFree>>, groupFrees: List<Triple<LocalDate, String, GroupFree>>, hasPeople: Boolean, today: LocalDate, openWeek: () -> Unit, openFriends: () -> Unit) {
+    val day = groupFrees.firstOrNull()?.first ?: frees.firstOrNull()?.first
     val dayName = when (day) { null -> null; today -> "today"; today.plusDays(1) -> "tomorrow"; else -> weekdayNames[day.dayOfWeek.value - 1] }
     HomeCard(if (dayName != null) "Who's free $dayName" else "Who's free when", if (hasPeople) "Week" else null, if (hasPeople) openWeek else null) {
         when {
             !hasPeople -> {
-                Text("Share your timetable or add a friend's link to see when you're both free.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FilledTonalButton(onClick = openTimetables) { Icon(Icons.Outlined.GroupAdd, null); Spacer(Modifier.width(8.dp)); Text("Share or add a friend") }
+                Text("Add friends or a group to see when you're free together.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FilledTonalButton(onClick = openFriends) { Icon(Icons.Outlined.GroupAdd, null); Spacer(Modifier.width(8.dp)); Text("Open Friends & groups") }
             }
-            frees.isEmpty() -> Text("No shared frees in the next week.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else -> frees.forEach { (_, free) ->
-                Surface(onClick = openWeek, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        PeopleFree(free.people, showText = false)
-                        Column(Modifier.weight(1f)) {
-                            Text(peopleList(free.people), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(freeTimeLabel(timetable, free.time) + " · ${durationLabel(free.time.minutes)}", style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            frees.isEmpty() && groupFrees.isEmpty() -> Text("No shared frees in the next week.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> {
+                groupFrees.forEach { (_, groupName, free) ->
+                    val container = if (free.everyoneFree) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                    val content = if (free.everyoneFree) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface
+                    val secondary = if (free.everyoneFree) MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = .8f) else MaterialTheme.colorScheme.onSurfaceVariant
+                    Surface(onClick = openWeek, shape = RoundedCornerShape(18.dp), color = container, contentColor = content) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PeopleFree(free.freePeople, showText = false)
+                            Column(Modifier.weight(1f)) {
+                                Text(groupFreeHeadline(groupName, free), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(freeTimeLabel(timetable, free.time) + " · ${durationLabel(free.time.minutes)}", style = MaterialTheme.typography.bodySmall,
+                                    color = secondary)
+                            }
+                        }
+                    }
+                }
+                frees.forEach { (_, free) ->
+                    Surface(onClick = openWeek, shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            PeopleFree(free.people, showText = false)
+                            Column(Modifier.weight(1f)) {
+                                Text(peopleList(free.people), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(freeTimeLabel(timetable, free.time) + " · ${durationLabel(free.time.minutes)}", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
