@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.luminance
 import androidx.core.view.WindowCompat
@@ -94,6 +96,7 @@ fun TempoApp(model: TempoViewModel, openFriends: Boolean = false, onOpenedFriend
         var showImageExport by rememberSaveable { mutableStateOf(false) }
         var showProgress by rememberSaveable { mutableStateOf(false) }
         var forceUpdatePrompt by rememberSaveable { mutableStateOf(false) }
+        var viewingFriendTimetableId by rememberSaveable { mutableStateOf<String?>(null) }
         var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
         LaunchedEffect(openFriends) {
             if (openFriends) {
@@ -258,7 +261,7 @@ fun TempoApp(model: TempoViewModel, openFriends: Boolean = false, onOpenedFriend
                                     timetable = timetable,
                                     collection = state.collection,
                                     profileName = state.collection?.profileName ?: "",
-                                    openTimetable = { id -> model.select(id); destination = Destination.SCHEDULE },
+                                    openTimetable = { id -> viewingFriendTimetableId = id },
                                     openProfile = { destination = Destination.PROFILE },
                                 )
                                 Destination.LIBRARY -> LibraryScreen(timetable, readOnly) { label, change -> if (!readOnly) model.update(label, change) }
@@ -346,7 +349,59 @@ fun TempoApp(model: TempoViewModel, openFriends: Boolean = false, onOpenedFriend
                 }
             }
             if (showImageExport && timetable != null) PngExportSheet(timetable, { showImageExport = false }, model::info)
-            if (showTimetables) state.collection?.let { TimetableManager(it, model, files, { showComparison = true }, { destination = Destination.FRIENDS }) { showTimetables = false } }
+            if (showTimetables) state.collection?.let {
+                TimetableManager(
+                    collection = it,
+                    model = model,
+                    files = files,
+                    compare = { showComparison = true },
+                    openFriends = { destination = Destination.FRIENDS },
+                    openFriendTimetable = { id -> viewingFriendTimetableId = id },
+                ) { showTimetables = false }
+            }
+            viewingFriendTimetableId?.let { friendId ->
+                val friendSaved = state.collection?.timetables?.firstOrNull { it.id == friendId }
+                if (friendSaved != null) {
+                    var friendDate by rememberSaveable(friendId) { mutableStateOf(LocalDate.now().toString()) }
+                    val friendTimetable = remember(friendSaved, state.collection?.ownAppearance) {
+                        friendSaved.timetable.copy(
+                            progress = ProgressMode.OFF,
+                            appearance = state.collection?.ownAppearance ?: friendSaved.timetable.appearance,
+                        )
+                    }
+                    Dialog(
+                        onDismissRequest = { viewingFriendTimetableId = null },
+                        properties = DialogProperties(usePlatformDefaultWidth = false),
+                    ) {
+                        Scaffold(
+                            topBar = {
+                                TopAppBar(
+                                    title = {
+                                        Text(friendSaved.timetable.person?.ifBlank { null } ?: friendSaved.timetable.name)
+                                    },
+                                    navigationIcon = {
+                                        IconButton(onClick = { viewingFriendTimetableId = null }) {
+                                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                                        }
+                                    },
+                                )
+                            },
+                        ) { innerPadding ->
+                            Box(Modifier.padding(innerPadding).fillMaxSize()) {
+                                ScheduleScreen(
+                                    timetable = friendTimetable,
+                                    now = LocalDateTime.now(),
+                                    date = LocalDate.parse(friendDate),
+                                    selectDate = { friendDate = it.toString() },
+                                    edit = {},
+                                    editFree = { _, _ -> },
+                                    editBreak = {},
+                                )
+                            }
+                        }
+                    }
+                }
+            }
             if (state.fileBusy) Surface(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(20.dp), shape = MaterialTheme.shapes.medium) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LoadingIndicator(Modifier.size(32.dp)); Text("Working with your timetable file…")

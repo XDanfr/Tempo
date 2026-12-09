@@ -2,20 +2,33 @@ package cc.xdan.tempo.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import cc.xdan.tempo.TempoViewModel
 import cc.xdan.tempo.model.*
+import cc.xdan.tempo.schedule.ScheduleBlock
+import cc.xdan.tempo.schedule.overview
+import java.time.LocalDateTime
 
 @Composable
-fun TimetableManager(collection: TimetableCollection, model: TempoViewModel, files: TimetableFileActions, compare: () -> Unit, openFriends: () -> Unit, dismiss: () -> Unit) {
+fun TimetableManager(
+    collection: TimetableCollection,
+    model: TempoViewModel,
+    files: TimetableFileActions,
+    compare: () -> Unit,
+    openFriends: () -> Unit,
+    openFriendTimetable: (String) -> Unit,
+    dismiss: () -> Unit,
+) {
     var naming by rememberSaveable { mutableStateOf(false) }
     var renameId by rememberSaveable { mutableStateOf<String?>(null) }
     var name by rememberSaveable { mutableStateOf("") }
@@ -25,8 +38,11 @@ fun TimetableManager(collection: TimetableCollection, model: TempoViewModel, fil
     var pasting by rememberSaveable { mutableStateOf(false) }
     var pasted by rememberSaveable { mutableStateOf("") }
     var personName by rememberSaveable { mutableStateOf("") }
+    val own = remember(collection) { collection.timetables.filter { it.timetable.person == null } }
+    val others = remember(collection) { collection.timetables.filter { it.timetable.person != null } }
+    val now = remember { LocalDateTime.now() }
     EditorSheet("Your timetables", dismiss) {
-        collection.timetables.forEach { saved ->
+        own.forEach { saved ->
             val active = saved.id == collection.activeId
             // The whole card switches timetable; secondary actions live in its overflow menu.
             Surface(onClick = { if (!active) model.select(saved.id); dismiss() }, shape = MaterialTheme.shapes.medium,
@@ -36,7 +52,7 @@ fun TimetableManager(collection: TimetableCollection, model: TempoViewModel, fil
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Icon(if (active) Icons.Outlined.CheckCircle else Icons.Outlined.CalendarViewWeek, null)
                     Column(Modifier.weight(1f)) {
-                        Text(saved.timetable.person?.let { "$it · ${saved.timetable.name}" } ?: saved.timetable.name, style = MaterialTheme.typography.titleMedium)
+                        Text(saved.timetable.name, style = MaterialTheme.typography.titleMedium)
                         Text(if (!saved.timetable.onboarded) "Setup in progress" else "${countLabel(saved.timetable.sessions.size, "session")} · ${countLabel(saved.timetable.subjects.size, "subject")}",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
@@ -56,9 +72,63 @@ fun TimetableManager(collection: TimetableCollection, model: TempoViewModel, fil
                             // Export always saves the active timetable, so it is offered only there.
                             if (active) DropdownMenuItem(text = { Text("Export file") }, leadingIcon = { Icon(Icons.Outlined.FileDownload, null) },
                                 onClick = { menu = false; files.export(); dismiss() })
-                            DropdownMenuItem(text = { Text("Delete") }, enabled = collection.timetables.size > 1,
-                                leadingIcon = { Icon(Icons.Outlined.Delete, null) }, onClick = { menu = false; deleteId = saved.id })
+                            val canDelete = collection.timetables.size > 1
+                            DropdownMenuItem(
+                                text = { Text("Delete") },
+                                enabled = canDelete,
+                                leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                                colors = if (canDelete) MenuDefaults.itemColors(
+                                    textColor = MaterialTheme.colorScheme.error,
+                                    leadingIconColor = MaterialTheme.colorScheme.error,
+                                ) else MenuDefaults.itemColors(),
+                                onClick = { menu = false; deleteId = saved.id },
+                            )
                         }
+                    }
+                }
+            }
+        }
+        if (others.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Friends' timetables",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+            others.forEach { saved ->
+                val personName = saved.timetable.person?.ifBlank { null } ?: saved.timetable.name
+                val statusText = when (val block = overview(saved.timetable, now).current) {
+                    is ScheduleBlock.Lesson -> "In ${block.subject.name}"
+                    is ScheduleBlock.Break -> "On break"
+                    is ScheduleBlock.Free, null -> "Free right now"
+                }
+                Surface(
+                    onClick = { dismiss(); openFriendTimetable(saved.id) },
+                    shape = MaterialTheme.shapes.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        PersonAvatar(personName)
+                        Column(Modifier.weight(1f)) {
+                            Text(personName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Icon(
+                            Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                            "View $personName's timetable",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
