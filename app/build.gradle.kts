@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 val releaseSigning = listOf(
@@ -69,6 +70,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
     implementation(libs.lifecycle.compose)
     implementation(libs.lifecycle.viewmodel)
+    implementation(libs.maplibre)
+    implementation(libs.serialization)
     testImplementation(libs.junit)
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("org.json:json:20250517")
