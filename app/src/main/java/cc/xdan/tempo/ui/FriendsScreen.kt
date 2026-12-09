@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -406,7 +407,7 @@ fun FriendsScreen(
                                         )
                                     }
                                     IconButton(onClick = { removing = friend }) {
-                                        Icon(Icons.Outlined.PersonRemove, "Remove $name")
+                                        Icon(Icons.Outlined.PersonRemove, "Remove $name", tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
                             }
@@ -501,20 +502,30 @@ fun FriendsScreen(
 
     removing?.let { friend ->
         val name = friend.profile?.name?.ifBlank { null } ?: "this friend"
-        EditorSheet("Remove $name?", { removing = null }) {
-            Text("You'll stop seeing each other's profile, and their shared timetable is removed from this phone.")
-            Button(
-                onClick = {
-                    removing = null
-                    act {
-                        Accounts.removeFriend(account!!, friend.accountId)
-                        FriendStore.forget(context, friend.accountId)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-            ) { Text("Remove") }
-        }
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            icon = { Icon(Icons.Outlined.PersonRemove, null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text("Remove $name?") },
+            text = { Text("You'll stop seeing each other's profile, and their shared timetable is removed from this phone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        removing = null
+                        act {
+                            Accounts.removeFriend(account!!, friend.accountId)
+                            FriendStore.forget(context, friend.accountId)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { removing = null }) { Text("Cancel") }
+            },
+        )
     }
 
     viewingFriend?.let { friend ->
@@ -619,7 +630,12 @@ internal fun FriendProfileScreen(
                         Text("View timetable")
                     }
                 }
-                OutlinedButton(onClick = onRemove, modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = onRemove,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                ) {
                     Icon(Icons.Outlined.PersonRemove, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Remove friend")

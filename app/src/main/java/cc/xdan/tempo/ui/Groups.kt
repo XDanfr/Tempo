@@ -325,7 +325,7 @@ private fun GroupDetailSheet(
                     }
                     if (group.isOwner && !isMe) {
                         IconButton(onClick = { onAction { Accounts.removeGroupMember(account, group.id, member.accountId) } }) {
-                            Icon(Icons.Outlined.PersonRemove, "Remove $name")
+                            Icon(Icons.Outlined.PersonRemove, "Remove $name", tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
