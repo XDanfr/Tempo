@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 class MainActivity : ComponentActivity() {
     private var shareIntent by mutableStateOf<String?>(null)
     private var friendInvite by mutableStateOf<Pair<String, String>?>(null)
+    private var handleRequest by mutableStateOf<String?>(null)
     private var groupInvite by mutableStateOf<Pair<String, String>?>(null)
     private var openFriends by mutableStateOf(false)
     private var openThreadId by mutableStateOf<String?>(null)
@@ -23,6 +24,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         shareLinkOf(intent)?.let { shareIntent = it }
         inviteOf(intent)?.let { friendInvite = it }
+        handleLinkOf(intent)?.let { handleRequest = it }
         groupInviteOf(intent)?.let { groupInvite = it }
         if (intent.getStringExtra("openDestination") == "FRIENDS") openFriends = true
         intent.getStringExtra("openThreadId")?.let { openThreadId = it }
@@ -41,6 +43,7 @@ class MainActivity : ComponentActivity() {
         val repository = TimetableRepository(applicationContext)
         if (savedInstanceState == null) intent?.let(::shareLinkOf)?.let { shareIntent = it }
         if (savedInstanceState == null) intent?.let(::inviteOf)?.let { friendInvite = it }
+        if (savedInstanceState == null) intent?.let(::handleLinkOf)?.let { handleRequest = it }
         if (savedInstanceState == null) intent?.let(::groupInviteOf)?.let { groupInvite = it }
         if (savedInstanceState == null && intent?.getStringExtra("openDestination") == "FRIENDS") openFriends = true
         if (savedInstanceState == null) intent?.getStringExtra("openThreadId")?.let { openThreadId = it }
@@ -58,6 +61,7 @@ class MainActivity : ComponentActivity() {
             )
             val current by model.state.collectAsStateWithLifecycle()
             friendInvite?.let { invite -> cc.xdan.tempo.ui.FriendInviteSheet(invite.first, invite.second) { friendInvite = null } }
+            handleRequest?.let { handle -> cc.xdan.tempo.ui.HandleFriendSheet(handle) { handleRequest = null } }
             groupInvite?.let { invite ->
                 cc.xdan.tempo.ui.GroupJoinSheet(invite.first, invite.second, current.collection, current.collection?.profileName ?: "") {
                     groupInvite = null
@@ -91,6 +95,19 @@ private fun inviteOf(intent: android.content.Intent): Pair<String, String>? = in
     val id = uri.path!!.removePrefix("/f/").takeIf { it.matches(Regex("[A-Za-z0-9_-]{22}")) } ?: return null
     val key = uri.fragment?.removePrefix("k=")?.takeIf { it.length in 40..50 } ?: return null
     id to key
+}
+
+/** A short friend link: tempo.xdan.cc/@<handle> or tempo://add/@<handle>. */
+private fun handleLinkOf(intent: android.content.Intent): String? = intent.data?.let { uri ->
+    val path = when {
+        uri.scheme == "https" && uri.host == "tempo.xdan.cc" -> uri.path
+        uri.scheme == "tempo" && uri.host == "add" -> uri.path
+        else -> null
+    } ?: return null
+    val raw = path.removePrefix("/")
+    if (!raw.startsWith("@")) return null
+    val clean = cc.xdan.tempo.account.Accounts.normalizeHandle(raw)
+    clean.takeIf { it.matches(Regex("[a-z0-9_]{3,24}")) }
 }
 
 /** A group invite: tempo.xdan.cc/g/<groupId>#k=<group key>. */

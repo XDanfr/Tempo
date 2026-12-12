@@ -349,34 +349,42 @@ fun TempoApp(
                                     onTopChanged = { fabExpanded = it },
                                     openSubjects = { destination = Destination.LIBRARY },
                                 )
-                                Destination.MEETUPS -> FriendsScreen(
-                                    timetable = timetable,
-                                    collection = state.collection,
-                                    profileName = state.collection?.profileName ?: "",
-                                    openTimetable = { id -> viewingFriendTimetableId = id },
-                                    openProfile = { destination = Destination.YOU },
-                                    mode = SocialTabMode.MEETUPS,
-                                    onOpenPeopleTab = { destination = Destination.FRIENDS },
-                                    onOverlayOpenChanged = { childOverlayOpen = it },
-                                    openThreadIdRequest = pendingThreadId,
-                                    onOpenedThreadRequest = { pendingThreadId = null },
-                                    openDropPinRequest = pendingDropPin,
-                                    onOpenedDropPinRequest = { pendingDropPin = false },
-                                )
-                                Destination.FRIENDS -> FriendsScreen(
-                                    timetable = timetable,
-                                    collection = state.collection,
-                                    profileName = state.collection?.profileName ?: "",
-                                    openTimetable = { id -> viewingFriendTimetableId = id },
-                                    openProfile = { destination = Destination.YOU },
-                                    mode = SocialTabMode.FRIENDS,
-                                    onOpenPeopleTab = { destination = Destination.FRIENDS },
-                                    onOverlayOpenChanged = { childOverlayOpen = it },
-                                    openThreadIdRequest = pendingThreadId,
-                                    onOpenedThreadRequest = { pendingThreadId = null },
-                                    openDropPinRequest = pendingDropPin,
-                                    onOpenedDropPinRequest = { pendingDropPin = false },
-                                )
+                                Destination.MEETUPS -> {
+                                    val socialContext = androidx.compose.ui.platform.LocalContext.current
+                                    FriendsScreen(
+                                        timetable = timetable,
+                                        collection = state.collection,
+                                        profileName = state.collection?.profileName ?: "",
+                                        openTimetable = { id -> viewingFriendTimetableId = id },
+                                        openProfile = { destination = Destination.YOU },
+                                        onDeleteTimetable = { id -> model.delete(id); cc.xdan.tempo.share.ShareStore.unfollow(socialContext, id) },
+                                        mode = SocialTabMode.MEETUPS,
+                                        onOpenPeopleTab = { destination = Destination.FRIENDS },
+                                        onOverlayOpenChanged = { childOverlayOpen = it },
+                                        openThreadIdRequest = pendingThreadId,
+                                        onOpenedThreadRequest = { pendingThreadId = null },
+                                        openDropPinRequest = pendingDropPin,
+                                        onOpenedDropPinRequest = { pendingDropPin = false },
+                                    )
+                                }
+                                Destination.FRIENDS -> {
+                                    val socialContext = androidx.compose.ui.platform.LocalContext.current
+                                    FriendsScreen(
+                                        timetable = timetable,
+                                        collection = state.collection,
+                                        profileName = state.collection?.profileName ?: "",
+                                        openTimetable = { id -> viewingFriendTimetableId = id },
+                                        openProfile = { destination = Destination.YOU },
+                                        onDeleteTimetable = { id -> model.delete(id); cc.xdan.tempo.share.ShareStore.unfollow(socialContext, id) },
+                                        mode = SocialTabMode.FRIENDS,
+                                        onOpenPeopleTab = { destination = Destination.FRIENDS },
+                                        onOverlayOpenChanged = { childOverlayOpen = it },
+                                        openThreadIdRequest = pendingThreadId,
+                                        onOpenedThreadRequest = { pendingThreadId = null },
+                                        openDropPinRequest = pendingDropPin,
+                                        onOpenedDropPinRequest = { pendingDropPin = false },
+                                    )
+                                }
                                 Destination.LIBRARY -> LibraryScreen(timetable, readOnly) { label, change -> if (!readOnly) model.update(label, change) }
                                 Destination.NOW -> HomeScreen(
                                     timetable = timetable,
