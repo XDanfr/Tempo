@@ -23,6 +23,11 @@ object ChatClient {
     val threads = mutableStateMapOf<String, List<ChatMessage>>()
     private val etags = mutableMapOf<String, String>()
 
+    fun clear() {
+        threads.clear()
+        etags.clear()
+    }
+
     fun dmThreadId(accountA: String, accountB: String): String =
         if (accountA < accountB) "dm:$accountA:$accountB" else "dm:$accountB:$accountA"
 

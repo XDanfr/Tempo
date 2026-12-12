@@ -703,6 +703,7 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
                             onClick = {
                                 flow.run {
                                     cc.xdan.tempo.account.Accounts.signOut(account)
+                                    cc.xdan.tempo.account.AccountSpaces.switchToOffline(context)
                                     cc.xdan.tempo.account.AccountStore.clear(context)
                                     flow.account = null
                                 }
@@ -744,6 +745,7 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
                     val owned = runCatching { cc.xdan.tempo.account.Accounts.ownedShares(signedIn) }.getOrDefault(emptySet())
                     cc.xdan.tempo.account.Accounts.delete(signedIn)
                     cc.xdan.tempo.share.ShareStore.allOwned(context).filterValues { it.id in owned }.keys.forEach { cc.xdan.tempo.share.ShareStore.forget(context, it) }
+                    cc.xdan.tempo.account.AccountSpaces.deleteAccount(context, signedIn.accountId)
                     cc.xdan.tempo.account.AccountStore.clear(context)
                     flow.account = null
                 }

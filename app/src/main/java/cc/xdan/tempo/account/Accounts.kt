@@ -58,8 +58,8 @@ object AccountStore {
     }
     fun clear(context: Context) {
         prefs(context).edit().clear().apply(); ShareClient.session = null
-        context.getSharedPreferences("cloud", Context.MODE_PRIVATE).edit().clear().apply()
         SocialCache.clear()
+        ChatClient.clear()
         FriendNotifications.ensureScheduled(context)
     }
     /** Call once at start so shares made while signed in are account-owned. */

@@ -36,8 +36,9 @@ fun rememberAccountFlow(name: String, signedIn: (SignedIn) -> Unit = {}): Accoun
     val flow = remember { AccountFlow().apply { account = AccountStore.current(context) } }
     val latestName by rememberUpdatedState(name)
     val latestSignedIn by rememberUpdatedState(signedIn)
-    suspend fun finish(result: AccountResult) {
+    suspend fun finish(result: AccountResult, isNewAccount: Boolean) {
         if (result.needsRecoveryCode != null) { flow.askCode = result.account to result.needsRecoveryCode; return }
+        AccountSpaces.switchToAccount(context, result.account.accountId, seedFromOfflineIfEmpty = isNewAccount)
         AccountStore.save(context, result.account); flow.account = result.account
         result.recoveryCode?.let { flow.showCode = it }
         runCatching { CloudSync.sync(context) }
@@ -51,8 +52,8 @@ fun rememberAccountFlow(name: String, signedIn: (SignedIn) -> Unit = {}): Accoun
             finally { flow.busy = false }
         }
     }
-    flow.create = { activity?.let { a -> flow.run { finish(Accounts.create(a, latestName)) } } }
-    flow.signIn = { activity?.let { a -> flow.run { finish(Accounts.signIn(a)) } } }
+    flow.create = { activity?.let { a -> flow.run { finish(Accounts.create(a, latestName), isNewAccount = true) } } }
+    flow.signIn = { activity?.let { a -> flow.run { finish(Accounts.signIn(a), isNewAccount = false) } } }
 
     flow.showCode?.let { code ->
         val clipboard = LocalClipboardManager.current
@@ -73,7 +74,7 @@ fun rememberAccountFlow(name: String, signedIn: (SignedIn) -> Unit = {}): Accoun
             OutlinedTextField(code, { code = it.take(30); wrong = null }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 isError = wrong != null, supportingText = wrong?.let { { Text(it) } }, placeholder = { Text("XXXXX-XXXXX-XXXXX-XXXXX") })
             Button(onClick = {
-                try { val unlocked = Accounts.unlockWithCode(account, wrapped, code); flow.askCode = null; flow.run { finish(AccountResult(unlocked)) } }
+                try { val unlocked = Accounts.unlockWithCode(account, wrapped, code); flow.askCode = null; flow.run { finish(AccountResult(unlocked), isNewAccount = false) } }
                 catch (e: AccountException) { wrong = e.message }
             }, enabled = code.count { it.isLetterOrDigit() } >= 20, modifier = Modifier.fillMaxWidth()) { Text("Unlock") }
         }
