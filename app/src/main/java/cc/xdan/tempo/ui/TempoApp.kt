@@ -461,7 +461,7 @@ fun TempoApp(
             ) { col ->
                 ComparisonScreen(col, asDialog = false) { showComparison = false }
             }
-            WhatsNewOnUpdate(state.collection)
+            WhatsNewOnUpdate(state.collection, onOpenAccount = { destination = Destination.YOU })
             val progressSummary = timetable?.takeIf { it.onboarded && it.progress == ProgressMode.STREAKS }?.let { t ->
                 remember(t) { cc.xdan.tempo.schedule.Progress.summary(t, java.time.LocalDate.now()) } }
             val (achievementQueue, consumeAchievement) = rememberAchievementQueue(state.collection.takeIf { timetable?.onboarded == true },

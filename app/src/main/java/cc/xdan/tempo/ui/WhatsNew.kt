@@ -13,14 +13,14 @@ import androidx.compose.ui.unit.dp
 import cc.xdan.tempo.model.TimetableCollection
 
 /** Version code whose changes the sheet describes; bump it when a release moves things around. */
-private const val WHATS_NEW_VERSION = 12
+private const val WHATS_NEW_VERSION = 13
 
 /**
- * Shows "What's new" once to people updating from an older version, pointing to where familiar
- * controls moved. New installs never see it.
+ * Shows "What's new" once to people updating from an older version, pointing to new features
+ * and offering a direct CTA to set up an optional Tempo account. New installs never see it.
  */
 @Composable
-fun WhatsNewOnUpdate(collection: TimetableCollection?) {
+fun WhatsNewOnUpdate(collection: TimetableCollection?, onOpenAccount: () -> Unit = {}) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("tempo_ui", android.content.Context.MODE_PRIVATE) }
     var show by remember { mutableStateOf(false) }
@@ -31,20 +31,30 @@ fun WhatsNewOnUpdate(collection: TimetableCollection?) {
         if (collection.timetables.any { it.timetable.onboarded }) show = true
         else prefs.edit().putInt("whatsNewSeen", WHATS_NEW_VERSION).apply()
     }
-    if (show) EditorSheet("What's new in Tempo 0.7", { prefs.edit().putInt("whatsNewSeen", WHATS_NEW_VERSION).apply(); show = false }) {
+    fun dismiss() {
+        prefs.edit().putInt("whatsNewSeen", WHATS_NEW_VERSION).apply()
+        show = false
+    }
+    if (show) EditorSheet("What's new in Tempo 0.8", ::dismiss) {
         WhatsNewItems()
-        Button(onClick = { prefs.edit().putInt("whatsNewSeen", WHATS_NEW_VERSION).apply(); show = false }, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Got it") }
+        Button(
+            onClick = { dismiss(); onOpenAccount() },
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) { Text("Set up Tempo account") }
+        OutlinedButton(
+            onClick = ::dismiss,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+        ) { Text("Maybe later") }
     }
 }
 
 /** The list of changes, shared by the sheet and screenshots. */
 @Composable
 fun WhatsNewItems() {
-        Item(Icons.Outlined.Home, "Home", "Tempo opens on Home: what's next, who's free with you, your progress and achievements.")
-        Item(Icons.Outlined.EmojiEvents, "Achievements", "16 to find, each worth XP. Tap your profile to see them all.")
-        Item(Icons.Outlined.LocalFireDepartment, "Streak bonus", "Each streak day adds 10% XP, up to double. Ill or away? Freeze the day.")
-        Item(Icons.Outlined.Link, "Share links", "Share a timetable from its ⋮ menu. It's encrypted and stays up to date for friends.")
-        Item(Icons.Outlined.Settings, "New Settings", "Simpler pages. Your week lets you fill in each period by tapping it.")
+    Item(Icons.Outlined.Key, "Tempo accounts", "Optional passkey sign-in with end-to-end encrypted cloud sync across your devices.")
+    Item(Icons.Outlined.Group, "Friends & groups", "Add friends by @handle or invite link, and join groups to find shared frees together.")
+    Item(Icons.Outlined.ChatBubbleOutline, "Encrypted chat & pins", "Message friends and groups privately, or drop a map pin for meet-ups.")
+    Item(Icons.Outlined.Home, "Bento Home & 4-tab layout", "Refreshed Home, Schedule, Meet-ups and Friends tabs with expressive motion.")
 }
 
 @Composable
