@@ -407,6 +407,7 @@ fun TempoApp(
                                     achievements = state.collection?.achievements != false, setAchievements = model::setAchievements, openUpdate = { forceUpdatePrompt = true },
                                     appearance = state.collection?.ownAppearance ?: timetable.appearance, setAppearance = model::setOwnAppearance, editable = !readOnly,
                                     initialPage = pendingSettingsPage,
+                                    onPageChange = { pendingSettingsPage = it },
                                 )
                             }
                             }
