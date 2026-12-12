@@ -38,8 +38,9 @@ object CloudSync {
         remote.timetables.forEach { byId[it.id] = it }
         local.timetables.forEach { if (preferLocal || it.id !in byId) byId[it.id] = it }
         val all = byId.values.toList()
-        val active = local.activeId.takeIf { id -> all.any { it.id == id } && local.timetables.firstOrNull { it.id == id }?.timetable?.onboarded == true }
-            ?: remote.activeId.takeIf { id -> all.any { it.id == id } } ?: all.firstOrNull()?.id ?: local.activeId
+        val active = local.activeId.takeIf { id -> all.any { it.id == id } && local.timetables.firstOrNull { it.id == id }?.timetable?.let { it.onboarded && it.person == null } == true }
+            ?: remote.activeId.takeIf { id -> all.any { it.id == id } && remote.timetables.firstOrNull { it.id == id }?.timetable?.person == null }
+            ?: all.firstOrNull { it.timetable.person == null }?.id ?: all.firstOrNull()?.id ?: local.activeId
         return remote.copy(timetables = all, activeId = active, profileName = local.profileName.ifBlank { remote.profileName })
     }
 

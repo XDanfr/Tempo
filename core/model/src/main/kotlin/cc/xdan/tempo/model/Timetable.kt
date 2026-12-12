@@ -233,7 +233,17 @@ data class TimetableCollection(
         require(timetables.any { it.id == id }) { "Timetable no longer exists" }
         require(timetables.size > 1) { "Keep at least one timetable" }
         val remaining = timetables.filterNot { it.id == id }
-        return copy(activeId = if (activeId == id) remaining.first().id else activeId, timetables = remaining)
+        val remainingOwn = remaining.filter { it.timetable.person == null }
+        if (remainingOwn.isEmpty()) {
+            val freshId = java.util.UUID.randomUUID().toString()
+            return copy(activeId = freshId, timetables = remaining + SavedTimetable(freshId, Timetable()))
+        }
+        val nextActive = if (activeId == id || remaining.firstOrNull { it.id == activeId }?.timetable?.person != null) {
+            remainingOwn.first().id
+        } else {
+            activeId
+        }
+        return copy(activeId = nextActive, timetables = remaining)
     }
 }
 
