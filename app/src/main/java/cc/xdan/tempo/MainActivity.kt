@@ -17,6 +17,7 @@ class MainActivity : ComponentActivity() {
     private var friendInvite by mutableStateOf<Pair<String, String>?>(null)
     private var groupInvite by mutableStateOf<Pair<String, String>?>(null)
     private var openFriends by mutableStateOf(false)
+    private var openThreadId by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
@@ -24,6 +25,7 @@ class MainActivity : ComponentActivity() {
         inviteOf(intent)?.let { friendInvite = it }
         groupInviteOf(intent)?.let { groupInvite = it }
         if (intent.getStringExtra("openDestination") == "FRIENDS") openFriends = true
+        intent.getStringExtra("openThreadId")?.let { openThreadId = it }
     }
 
     override fun onStop() {
@@ -41,12 +43,19 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) intent?.let(::inviteOf)?.let { friendInvite = it }
         if (savedInstanceState == null) intent?.let(::groupInviteOf)?.let { groupInvite = it }
         if (savedInstanceState == null && intent?.getStringExtra("openDestination") == "FRIENDS") openFriends = true
+        if (savedInstanceState == null) intent?.getStringExtra("openThreadId")?.let { openThreadId = it }
         setContent {
             val model: TempoViewModel = viewModel(factory = object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T = TempoViewModel(repository) as T
             })
-            TempoApp(model, openFriends = openFriends, onOpenedFriends = { openFriends = false })
+            TempoApp(
+                model = model,
+                openFriends = openFriends,
+                onOpenedFriends = { openFriends = false },
+                openThreadId = openThreadId,
+                onOpenedThread = { openThreadId = null },
+            )
             val current by model.state.collectAsStateWithLifecycle()
             friendInvite?.let { invite -> cc.xdan.tempo.ui.FriendInviteSheet(invite.first, invite.second) { friendInvite = null } }
             groupInvite?.let { invite ->

@@ -104,6 +104,11 @@ class FriendRequestWorker(
         return try {
             val friends = Accounts.friends(account, FriendStore.keys(applicationContext))
             FriendNotifications.notifyIncoming(applicationContext, friends.incoming)
+            runCatching {
+                val snapshot = SocialCache.refresh(applicationContext, account)
+                ChatClient.refreshAll(applicationContext, account, snapshot)
+                ThreadNotifications.notifyForSnapshot(applicationContext, account, snapshot)
+            }
             Result.success()
         } catch (e: AccountException) {
             if (e.message == "Signed out") Result.success() else Result.retry()

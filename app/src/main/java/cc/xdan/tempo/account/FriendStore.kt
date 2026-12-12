@@ -57,6 +57,19 @@ object FriendStore {
         p.edit().apply { entries.filterKeys { !p.contains(it) }.forEach { (k, v) -> putString(k, v) } }.apply()
     }
 
+    /** Starred friends/groups ("f:<accountId>" or "g:<groupId>") shown in the Favourites strip. */
+    fun favourites(context: Context): Set<String> =
+        prefs(context).getString("favourites_v1", "")?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet().orEmpty()
+
+    fun isFavourite(context: Context, entryId: String): Boolean = entryId in favourites(context)
+
+    fun toggleFavourite(context: Context, entryId: String): Set<String> {
+        val current = favourites(context).toMutableSet()
+        if (!current.add(entryId)) current.remove(entryId)
+        prefs(context).edit().putString("favourites_v1", current.joinToString(",")).apply()
+        return current
+    }
+
     /**
      * Adds each friend's shared timetable as a person, following their link, and removes timetables of people
      * who are no longer friends. Their updates then arrive through the normal share sync.

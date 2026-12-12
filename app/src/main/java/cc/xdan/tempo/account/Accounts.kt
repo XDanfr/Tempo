@@ -84,7 +84,7 @@ object Accounts {
     private val prfSalt = b64.encodeToString(MessageDigest.getInstance("SHA-256").digest("tempo-vault-v1".toByteArray()))
     private fun prfExtension() = JSONObject().put("prf", JSONObject().put("eval", JSONObject().put("first", prfSalt)))
 
-    private suspend fun call(method: String, path: String, json: JSONObject? = null, bytes: ByteArray? = null, session: String? = null,
+    internal suspend fun call(method: String, path: String, json: JSONObject? = null, bytes: ByteArray? = null, session: String? = null,
         headers: Map<String, String> = emptyMap()): Triple<Int, ByteArray, Map<String, List<String>>> = withContext(Dispatchers.IO) {
         val connection = URL(API + path).openConnection() as HttpURLConnection
         try {
@@ -105,10 +105,14 @@ object Accounts {
             throw AccountException("Couldn't reach Tempo. Check your connection and try again.")
         } finally { connection.disconnect() }
     }
-    private suspend fun callJson(method: String, path: String, json: JSONObject? = null, session: String? = null): Pair<Int, String> =
+    internal suspend fun callJsonWithHeaders(method: String, path: String, json: JSONObject? = null, session: String? = null,
+        headers: Map<String, String> = emptyMap()): Triple<Int, String, Map<String, List<String>>> =
+        call(method, path, json, session = session, headers = headers).let { Triple(it.first, String(it.second), it.third) }
+
+    internal suspend fun callJson(method: String, path: String, json: JSONObject? = null, session: String? = null): Pair<Int, String> =
         call(method, path, json, session = session).let { it.first to String(it.second) }
 
-    private fun fail(code: Int, body: String): Nothing =
+    internal fun fail(code: Int, body: String): Nothing =
         throw AccountException(runCatching { JSONObject(body).getString("error") }.getOrNull() ?: "Something went wrong (error $code). Try again.")
 
     private suspend fun challenge(kind: String): JSONObject {
@@ -250,9 +254,29 @@ object Accounts {
     }
 
     // ---- Friends ----
-    data class Person(val accountId: String, val profile: Profile?)
-    data class Request(val id: String, val accountId: String, val profileKey: String?, val profile: Profile?)
+    data class Person(
+        val accountId: String,
+        val profile: Profile?,
+        val handle: String? = null,
+        val displayName: String? = null,
+    )
+    data class Request(
+        val id: String,
+        val accountId: String,
+        val profileKey: String?,
+        val profile: Profile?,
+        val handle: String? = null,
+        val displayName: String? = null,
+    )
     data class Friends(val friends: List<Person>, val incoming: List<Request>, val outgoing: Set<String>)
+    data class HandleProfile(
+        val accountId: String,
+        val handle: String,
+        val displayName: String,
+        val isFriend: Boolean = false,
+        val isSelf: Boolean = false,
+        val outgoingRequest: Boolean = false,
+    )
 
     private fun openProfile(blob: String?, key: String?): Profile? =
         if (blob == null || key == null || blob == "null") null else runCatching { Profile.fromJson(ShareCrypto.open(unb64.decode(blob), key)) }.getOrNull()
@@ -281,10 +305,21 @@ object Accounts {
         if (code != 200) fail(code, body)
         val json = JSONObject(body)
         val friends = json.getJSONArray("friends").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
-            .map { Person(it.getString("accountId"), openProfile(it.optString("profile"), keys[it.getString("accountId")])) }
+            .map { obj ->
+                val id = obj.getString("accountId")
+                val handle = obj.optString("handle").takeIf { s -> s.isNotBlank() && s != "null" }
+                val displayName = obj.optString("displayName").takeIf { s -> s.isNotBlank() && s != "null" }
+                val prof = openProfile(obj.optString("profile"), keys[id])
+                    ?: displayName?.let { Profile(it, 1, 0, null) }
+                Person(id, prof, handle, displayName)
+            }
         val incoming = json.getJSONArray("incoming").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.map { r ->
             val theirKey = mine?.let { k -> runCatching { String(ShareCrypto.open(unb64.decode(r.getString("payload")), k)) }.getOrNull() }
-            Request(r.getString("id"), r.getString("accountId"), theirKey, openProfile(r.optString("profile"), theirKey))
+            val handle = r.optString("handle").takeIf { s -> s.isNotBlank() && s != "null" }
+            val displayName = r.optString("displayName").takeIf { s -> s.isNotBlank() && s != "null" }
+            val prof = openProfile(r.optString("profile"), theirKey)
+                ?: displayName?.let { Profile(it, 1, 0, null) }
+            Request(r.getString("id"), r.getString("accountId"), theirKey, prof, handle, displayName)
         }
         val outgoing = json.getJSONArray("outgoing").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("accountId") }.toSet() }
         return Friends(friends, incoming, outgoing)
@@ -299,6 +334,52 @@ object Accounts {
     suspend fun removeFriend(account: SignedIn, accountId: String) {
         val (code, body) = callJson("POST", "/friends/remove/$accountId", JSONObject(), account.session)
         if (code != 204) fail(code, body)
+    }
+
+    // ---- Handles ----
+    fun normalizeHandle(raw: String): String = raw.trim().removePrefix("@").lowercase()
+
+    suspend fun myHandle(account: SignedIn): String? {
+        val (code, body) = callJson("GET", "/handles/me", session = account.session)
+        if (code != 200) fail(code, body)
+        return JSONObject(body).optString("handle").takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    suspend fun setHandle(account: SignedIn, handle: String, displayName: String): String {
+        val clean = normalizeHandle(handle)
+        val (code, body) = callJson(
+            "PUT",
+            "/handles/me",
+            JSONObject().put("handle", clean).put("displayName", displayName.trim().take(40).ifBlank { "Tempo user" }),
+            account.session,
+        )
+        if (code != 200) fail(code, body)
+        return JSONObject(body).getString("handle")
+    }
+
+    suspend fun lookupHandle(account: SignedIn, handle: String): HandleProfile? {
+        val clean = normalizeHandle(handle)
+        if (clean.isEmpty()) return null
+        val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+        val (code, body) = callJson("GET", "/handles/$encoded", session = account.session)
+        if (code == 404) return null
+        if (code != 200) fail(code, body)
+        val j = JSONObject(body)
+        return HandleProfile(
+            accountId = j.getString("accountId"),
+            handle = j.getString("handle"),
+            displayName = j.getString("displayName"),
+            isFriend = j.optBoolean("isFriend"),
+            isSelf = j.optBoolean("isSelf"),
+            outgoingRequest = j.optBoolean("outgoingRequest"),
+        )
+    }
+
+    suspend fun requestByHandle(account: SignedIn, handle: String): String {
+        val clean = normalizeHandle(handle)
+        val (code, body) = callJson("POST", "/friends/request", JSONObject().put("handle", clean), account.session)
+        if (code != 200 && code != 201) fail(code, body)
+        return JSONObject(body).getString("accountId")
     }
 
     // ---- Groups ----
