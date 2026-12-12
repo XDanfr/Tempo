@@ -230,7 +230,11 @@ fun AchievementNotices(queue: List<Celebration>, consumed: () -> Unit, modifier:
                         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         AchievementBadge(shown.achievement, true, size = 44.dp)
                         Column {
-                            Text("Achievement unlocked · +${Achievements.XP} XP", style = MaterialTheme.typography.labelMedium, color = scheme.primary)
+                            Text(
+                                if (shown.xpAfter != null) "Achievement unlocked · +${Achievements.XP} XP" else "Achievement unlocked",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = scheme.primary,
+                            )
                             Text(shown.achievement.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                     } }

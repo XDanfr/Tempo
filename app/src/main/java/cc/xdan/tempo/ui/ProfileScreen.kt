@@ -561,8 +561,13 @@ private fun AllAchievementsDialog(
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AchievementBadge(achievement, done, size = 88.dp) }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(achievement.detail, textAlign = TextAlign.Center)
+                val showXp = timetable.progress == ProgressMode.STREAKS
                 if (done) Text(
-                    "Unlocked ${java.time.Instant.ofEpochMilli(unlocked.getValue(achievement)).atZone(java.time.ZoneId.systemDefault()).toLocalDate().let { friendlyDate(it) }} · +${Achievements.XP} XP",
+                    buildString {
+                        append("Unlocked ")
+                        append(java.time.Instant.ofEpochMilli(unlocked.getValue(achievement)).atZone(java.time.ZoneId.systemDefault()).toLocalDate().let { friendlyDate(it) })
+                        if (showXp) append(" · +${Achievements.XP} XP")
+                    },
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
                     textAlign = TextAlign.Center,
@@ -572,7 +577,7 @@ private fun AllAchievementsDialog(
                         LinearWavyProgressIndicator(progress = { have.coerceAtMost(need).toFloat() / need }, modifier = Modifier.fillMaxWidth(), waveSpeed = 0.dp)
                         Text("${have.coerceAtMost(need)} of $need", style = MaterialTheme.typography.labelLarge)
                     }
-                    Text("Worth ${Achievements.XP} XP", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (showXp) Text("Worth ${Achievements.XP} XP", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }

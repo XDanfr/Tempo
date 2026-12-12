@@ -1,5 +1,7 @@
 package cc.xdan.tempo.ui
 
+import cc.xdan.tempo.schedule.ensureDayEnabled
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -66,6 +68,7 @@ fun WeekBuilder(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit
                 { id -> update { t ->
                     val others = t.sessions.filterNot { it.day == day && it.time == period.time }
                     t.copy(sessions = if (id == null) others else others + Session(existing?.id ?: UUID.randomUUID().toString(), id, day, period.time, location = period.location))
+                        .let { if (id == null) it else it.ensureDayEnabled(day, period.time) }
                 } },
                 leading = { id -> SubjectDot(timetable.subjects.firstOrNull { it.id == id }) })
         }
@@ -86,13 +89,13 @@ fun WeekBuilder(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit
     }
     editing?.let { session ->
         SessionEditor(timetable, session, session.day, onDismiss = { editing = null },
-            onSave = { saved -> update { it.copy(sessions = it.sessions.filterNot { s -> s.id == saved.id } + saved) }; editing = null },
+            onSave = { saved -> update { it.copy(sessions = it.sessions.filterNot { s -> s.id == saved.id } + saved).ensureDayEnabled(saved.day, saved.time) }; editing = null },
             onDelete = { id -> update { it.copy(sessions = it.sessions.filterNot { s -> s.id == id }) }; editing = null },
             onAddSubject = { subject -> update { it.copy(subjects = it.subjects + subject) } },
             onSplit = { split -> update { it.copy(sessions = it.sessions.filterNot { s -> s.id == split.first().id } + split) }; editing = null })
     }
     if (adding) SessionEditor(timetable, null, day, initialTime = addingAt, onDismiss = { adding = false },
-        onSave = { session -> update { it.copy(sessions = it.sessions.filterNot { s -> s.id == session.id } + session) }; adding = false },
+        onSave = { session -> update { it.copy(sessions = it.sessions.filterNot { s -> s.id == session.id } + session).ensureDayEnabled(session.day, session.time) }; adding = false },
         onDelete = { adding = false }, onAddSubject = { subject -> update { it.copy(subjects = it.subjects + subject) } })
 }
 

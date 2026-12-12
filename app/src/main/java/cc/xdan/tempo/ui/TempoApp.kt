@@ -396,6 +396,7 @@ fun TempoApp(
                                     openDropPin = { _ -> pendingDropPin = true; destination = Destination.MEETUPS },
                                     openThread = { threadId -> pendingThreadId = threadId; destination = Destination.MEETUPS },
                                     openPeopleTab = { destination = Destination.FRIENDS },
+                                    achievementsEnabled = state.collection?.achievements != false,
                                 )
                                 Destination.YOU -> ProfileScreen(timetable, state.collection?.profileName ?: "", model::setProfileName, state.collection) { page ->
                                     pendingSettingsPage = page
@@ -428,7 +429,13 @@ fun TempoApp(
                 if (showEditor) SessionEditor(editorTable, editingSession, datedTarget?.dayOfWeek?.value ?: if (initialStart != null) slotDay else visibleDate.dayOfWeek.value,
                     initialTime = initialStart?.let { a -> initialEnd?.let { b -> TimeSpan(a, b) } },
                     onDismiss = { showEditor = false },
-                    onSave = { session -> model.update(sessionLabel(if (editingSession == null) "Added" else "Updated", session.subjectId, editorTable)) { it.editSessions(datedTarget) { sessions -> sessions.filterNot { s -> s.id == session.id } + session } }; showEditor = false },
+                    onSave = { session ->
+                        model.update(sessionLabel(if (editingSession == null) "Added" else "Updated", session.subjectId, editorTable)) { table ->
+                            table.editSessions(datedTarget) { sessions -> sessions.filterNot { s -> s.id == session.id } + session }
+                                .let { if (datedTarget == null) it.ensureDayEnabled(session.day, session.time) else it }
+                        }
+                        showEditor = false
+                    },
                     onDelete = { id -> model.update(sessionLabel("Deleted", editorTable.sessions.firstOrNull { s -> s.id == id }?.subjectId, editorTable)) { it.editSessions(datedTarget) { sessions -> sessions.filterNot { s -> s.id == id } } }; showEditor = false },
                     onAddSubject = { subject -> model.update("Added ${subject.name}") { it.copy(subjects = it.subjects + subject) } },
                     initialCycleWeek = ScheduleResolver.cycleWeek(timetable, visibleDate), dated = datedTarget != null,

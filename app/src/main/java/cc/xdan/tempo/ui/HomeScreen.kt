@@ -116,6 +116,7 @@ fun HomeScreen(
     openDropPin: (TimeSpan?) -> Unit = { openFriends() },
     openThread: (String) -> Unit = { openFriends() },
     openPeopleTab: () -> Unit = openFriends,
+    achievementsEnabled: Boolean = true,
 ) {
     val context = LocalContext.current
     val today = now.toLocalDate()
@@ -144,10 +145,14 @@ fun HomeScreen(
         }
     }
 
-    val freeRightNowNames = remember(people, minute, now) {
-        people.filter { (_, tt) ->
-            overview(tt, now).current is ScheduleBlock.Free
+    val freeRightNowNames = remember(people, minute, now, profileName) {
+        people.filter { (name, tt) ->
+            (profileName.isBlank() || !name.equals(profileName, ignoreCase = true)) &&
+                overview(tt, now).current is ScheduleBlock.Free
         }.map { it.first }.distinct()
+    }
+    val unlockedAchievements = remember(timetable, now, achievementsEnabled) {
+        if (achievementsEnabled && timetable.progress != ProgressMode.OFF) Achievements.unlocked(context) else emptyMap()
     }
     val youOverview = remember(timetable, now) { overview(timetable, now) }
     val isDayDoneForYou = remember(blocks, minute, youOverview) {
@@ -284,6 +289,7 @@ fun HomeScreen(
                         now = now,
                         isDayDone = isDayDoneForYou,
                         nextUpcoming = youOverview.next,
+                        friendsFreeCount = freeRightNowNames.size,
                         modifier = Modifier.weight(3f).fillMaxHeight(),
                         onClick = { openSchedule(today) },
                     )
@@ -292,7 +298,7 @@ fun HomeScreen(
                         livePinsCount = allActivePins.size,
                         hasAccount = account?.vaultKey != null,
                         modifier = Modifier.weight(2f).fillMaxHeight(),
-                        onClick = openFriends,
+                        onClick = if (account?.vaultKey != null) openFriends else openPeopleTab,
                     )
                 }
             } else {
@@ -303,6 +309,7 @@ fun HomeScreen(
                     now = now,
                     isDayDone = isDayDoneForYou,
                     nextUpcoming = youOverview.next,
+                    friendsFreeCount = freeRightNowNames.size,
                     modifier = Modifier.fillMaxWidth(),
                     onClick = { openSchedule(today) },
                 )
@@ -591,11 +598,19 @@ fun HomeScreen(
             }
         }
 
+        if (account?.vaultKey == null && people.isNotEmpty()) {
+            item(key = "sharedFrees") {
+                SharedFreesHomeCard(timetable, people, shared, today, openWeek, openPeopleTab)
+            }
+        }
         if (timetable.progress == ProgressMode.STREAKS && today.dayOfWeek.value <= 3) {
             item(key = "recap") { WeekRecapCard(timetable, today) }
         }
         if (timetable.progress == ProgressMode.STREAKS) {
             item(key = "progress") { ProgressCard(timetable, today, openProfile) }
+        }
+        if (achievementsEnabled && timetable.progress != ProgressMode.OFF && unlockedAchievements.isNotEmpty()) {
+            item(key = "achievements") { AchievementsHomeCard(unlockedAchievements, openProfile) }
         }
     }
 }
@@ -615,6 +630,7 @@ private fun BentoNowHeroCard(
     now: LocalDateTime,
     isDayDone: Boolean = false,
     nextUpcoming: cc.xdan.tempo.schedule.UpcomingLesson? = null,
+    friendsFreeCount: Int = 0,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -643,7 +659,7 @@ private fun BentoNowHeroCard(
         current is ScheduleBlock.Lesson -> current.subject.name
         current is ScheduleBlock.Break -> current.scheduled.name
         isDayDone -> "Done for today"
-        current is ScheduleBlock.Free -> next?.subject?.name ?: "Free time"
+        current is ScheduleBlock.Free -> "Free right now"
         else -> next?.subject?.name ?: "Nothing scheduled"
     }
     val timePill = when {
@@ -652,6 +668,8 @@ private fun BentoNowHeroCard(
             val dayWord = if (starts.toLocalDate() == today.plusDays(1)) "Tomorrow" else weekdayNames[starts.dayOfWeek.value - 1].take(3)
             "$dayWord · ${minuteLabel(lesson.time.start)}"
         }
+        current is ScheduleBlock.Free -> next?.let { "Next: ${it.subject.name} · ${minuteLabel(it.time.start)}" }
+            ?: "${minuteLabel(current.time.start)}–${minuteLabel(current.time.end)}"
         next != null -> "Next ${minuteLabel(next.time.start)}"
         else -> null
     }
@@ -748,6 +766,16 @@ private fun BentoNowHeroCard(
                                 Icon(Icons.Outlined.MeetingRoom, null, Modifier.size(12.dp))
                                 Text(rp, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
+                        }
+                    }
+                    if (current is ScheduleBlock.Free && friendsFreeCount > 0) {
+                        Surface(shape = CircleShape, color = content.copy(alpha = 0.12f), contentColor = content) {
+                            Text(
+                                "$friendsFreeCount free too",
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                maxLines = 1,
+                            )
                         }
                     }
                 }
@@ -856,6 +884,7 @@ private fun BentoPulseCard(
                     Text(
                         when {
                             livePinsCount > 0 -> "$livePinsCount pin${if (livePinsCount == 1) "" else "s"} live"
+                            !hasAccount && freeNames.isNotEmpty() -> "Shared frees"
                             hasAccount -> "Pins & chat"
                             else -> "Set up"
                         },
@@ -1099,5 +1128,80 @@ private fun ProgressCard(timetable: Timetable, today: LocalDate, openProfile: ()
         val fraction by animateFloatAsState(summary.levelXp.toFloat() / summary.levelGoal, TempoMotion.spatial(), label = "level")
         LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), waveSpeed = 0.dp)
         Text("${summary.levelGoal - summary.levelXp} XP to level ${summary.level + 1}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun AchievementsHomeCard(unlocked: Map<Achievement, Long>, openProfile: () -> Unit) {
+    val latest = unlocked.maxByOrNull { it.value }?.key
+    val next = Achievement.entries.firstOrNull { it !in unlocked }
+    HomeCard("Achievements · ${unlocked.size} of ${Achievement.entries.size}", "All", openProfile) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOfNotNull(latest?.let { it to true }, next?.let { it to false }).forEach { (achievement, done) ->
+                Surface(
+                    onClick = openProfile,
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(20.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AchievementBadge(achievement, done, size = 44.dp)
+                        Text(if (done) "Latest" else "Up next", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(achievement.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!done) Text(achievement.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SharedFreesHomeCard(
+    timetable: Timetable,
+    people: List<Pair<String, Timetable>>,
+    todayShared: List<cc.xdan.tempo.schedule.SharedFree>,
+    today: LocalDate,
+    openWeek: () -> Unit,
+    openPeople: () -> Unit,
+) {
+    val nextMatch = remember(timetable, people, today, todayShared) {
+        if (todayShared.isNotEmpty()) today to todayShared.first()
+        else (1L..6L).firstNotNullOfOrNull { offset ->
+            val date = today.plusDays(offset)
+            sharedFrees(timetable, people, date).firstOrNull()?.let { date to it }
+        }
+    }
+    HomeCard("Shared frees", if (nextMatch != null) "Week" else "Friends", if (nextMatch != null) openWeek else openPeople) {
+        if (nextMatch == null) {
+            Text(
+                "No overlapping free slots this week with your ${people.size} saved friend${if (people.size == 1) "" else "s"}.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            val (date, free) = nextMatch
+            val dayWord = if (date == today) "Today" else if (date == today.plusDays(1)) "Tomorrow" else weekdayNames[date.dayOfWeek.value - 1]
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                PeopleFree(free.people, showText = false)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "$dayWord · ${minuteLabel(free.time.start)}–${minuteLabel(free.time.end)}",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        "Free with ${peopleList(free.people)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }

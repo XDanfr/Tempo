@@ -474,8 +474,13 @@ private fun NumberToggle(label: String, selected: Boolean, hint: String?, modifi
             modifier = Modifier.fillMaxWidth().aspectRatio(1f).semantics { this.selected = selected; role = Role.RadioButton; if (hint != null) contentDescription = "$label, $hint" }) {
             Box(contentAlignment = Alignment.Center) { Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         }
-        // A dot marks the suggested choice; its name is announced instead of squeezed under the number.
-        Box(Modifier.size(6.dp).clip(CircleShape).background(if (hint != null) MaterialTheme.colorScheme.primary else Color.Transparent))
+        if (hint != null) {
+            Box(Modifier.wrapContentWidth(unbounded = true)) {
+                Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+            }
+        } else {
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 
