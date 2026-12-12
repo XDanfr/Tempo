@@ -1,0 +1,1718 @@
+package cc.xdan.tempo.ui
+
+import android.content.Intent
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.AddLocationAlt
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Chat
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Directions
+import androidx.compose.material.icons.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.GroupAdd
+import androidx.compose.material.icons.outlined.Groups
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.NearMe
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.PersonRemove
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import cc.xdan.tempo.account.AccountStore
+import cc.xdan.tempo.account.Accounts
+import cc.xdan.tempo.account.ActivePin
+import cc.xdan.tempo.account.ChatClient
+import cc.xdan.tempo.account.ChatPayload
+import cc.xdan.tempo.account.FriendNotifications
+import cc.xdan.tempo.account.FriendStore
+import cc.xdan.tempo.account.GroupStore
+import cc.xdan.tempo.account.Profile
+import cc.xdan.tempo.account.SignedIn
+import cc.xdan.tempo.account.SocialCache
+import cc.xdan.tempo.account.SocialSnapshot
+import cc.xdan.tempo.data.ShareCrypto
+import cc.xdan.tempo.data.ShareLink
+import cc.xdan.tempo.data.ShareOptions
+import cc.xdan.tempo.design.TempoMotion
+import cc.xdan.tempo.design.TempoTheme
+import cc.xdan.tempo.model.Appearance
+import cc.xdan.tempo.model.ProgressMode
+import cc.xdan.tempo.model.SavedTimetable
+import cc.xdan.tempo.model.ThemeMode
+import cc.xdan.tempo.model.ThemePreset
+import cc.xdan.tempo.model.TimeSpan
+import cc.xdan.tempo.model.Timetable
+import cc.xdan.tempo.model.TimetableCollection
+import cc.xdan.tempo.model.minuteLabel
+import cc.xdan.tempo.schedule.Progress
+import cc.xdan.tempo.schedule.ScheduleBlock
+import cc.xdan.tempo.schedule.ScheduleResolver
+import cc.xdan.tempo.schedule.overview
+import cc.xdan.tempo.schedule.sharedFrees
+import cc.xdan.tempo.share.ShareClient
+import cc.xdan.tempo.share.ShareStore
+import cc.xdan.tempo.share.ShareSync
+import cc.xdan.tempo.ui.map.MapPlace
+import cc.xdan.tempo.ui.map.SavedSpotsStore
+import cc.xdan.tempo.ui.map.SpotIcon
+import cc.xdan.tempo.ui.map.spotIconTint
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+enum class SocialTabMode { MEETUPS, FRIENDS }
+
+/**
+ * Hosts the Meet-ups (pins, active threads, groups rail) and Friends (friends, groups, sharing)
+ * bottom tabs cleanly using shared cached social state.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
+@Composable
+fun FriendsScreen(
+    timetable: Timetable,
+    collection: TimetableCollection?,
+    profileName: String,
+    openTimetable: (String) -> Unit,
+    openProfile: () -> Unit,
+    mode: SocialTabMode = SocialTabMode.MEETUPS,
+    onOpenPeopleTab: () -> Unit = {},
+    onOverlayOpenChanged: (Boolean) -> Unit = {},
+    openThreadIdRequest: String? = null,
+    onOpenedThreadRequest: () -> Unit = {},
+    openDropPinRequest: Boolean = false,
+    onOpenedDropPinRequest: () -> Unit = {},
+    previewAccount: SignedIn? = null,
+    previewSnapshot: SocialSnapshot? = null,
+    previewShared: Boolean = false,
+    previewSubTab: Int? = null,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val account = previewAccount ?: remember(collection?.activeId) { AccountStore.current(context) }
+    val snapshot = previewSnapshot ?: account?.takeIf { it.vaultKey != null }?.let { SocialCache.forAccount(it.accountId) }
+    val friends = snapshot?.friends
+    val groups = snapshot?.groups
+
+    val effectiveMode = if (previewSubTab != null) {
+        if (previewSubTab == 1) SocialTabMode.FRIENDS else SocialTabMode.MEETUPS
+    } else mode
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<Accounts.Person?>(null) }
+    var viewingFriend by remember { mutableStateOf<Accounts.Person?>(null) }
+    var viewingGroupId by remember { mutableStateOf<String?>(null) }
+    var openedThreadId by remember { mutableStateOf<String?>(null) }
+    var dropPinSpot by remember { mutableStateOf<MapPlace?>(null) }
+    var dropPinSpan by remember { mutableStateOf<TimeSpan?>(null) }
+    var dropPinThreadIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var dropPinKind by remember { mutableStateOf("meetup") }
+    var droppingPin by remember { mutableStateOf(false) }
+    var createGroup by remember { mutableStateOf(false) }
+    var addingByHandle by remember { mutableStateOf(false) }
+    var friendsInfo by remember { mutableStateOf(false) }
+    var shareVersion by remember { mutableIntStateOf(0) }
+    var favouriteIds by remember { mutableStateOf(FriendStore.favourites(context)) }
+    val savedSpots = remember(droppingPin) { SavedSpotsStore.all(context) }
+
+    val anyOverlayOpen = viewingFriend != null || viewingGroupId != null || openedThreadId != null || droppingPin || addingByHandle
+    LaunchedEffect(anyOverlayOpen) { onOverlayOpenChanged(anyOverlayOpen) }
+    DisposableEffect(Unit) { onDispose { onOverlayOpenChanged(false) } }
+
+    val registryOwner = LocalActivityResultRegistryOwner.current
+    val notifyLauncher = if (registryOwner != null && previewSnapshot == null) {
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    } else null
+
+    var sharedId by remember(collection?.activeId, account?.vaultKey, previewShared) {
+        mutableStateOf(
+            if (previewShared) collection?.activeId
+            else FriendStore.migrateOwnedShare(context, collection) ?: FriendStore.sharedTimetable(context),
+        )
+    }
+
+    LaunchedEffect(openThreadIdRequest) {
+        if (openThreadIdRequest != null) {
+            openedThreadId = openThreadIdRequest
+            onOpenedThreadRequest()
+        }
+    }
+    LaunchedEffect(openDropPinRequest) {
+        if (openDropPinRequest) {
+            dropPinSpot = null
+            dropPinSpan = null
+            dropPinThreadIds = emptySet()
+            droppingPin = true
+            onOpenedDropPinRequest()
+        }
+    }
+
+    val unlockedCount = remember(timetable) { Achievements.unlocked(context).size }
+    val level = remember(timetable) {
+        if (timetable.progress == ProgressMode.STREAKS) Progress.summary(timetable, LocalDate.now()).level else 1
+    }
+
+    suspend fun loadSocial(signedIn: SignedIn) {
+        runCatching { SocialCache.refresh(context, signedIn) }
+            .onSuccess { refreshed ->
+                error = null
+                FriendNotifications.markSeen(context, refreshed.friends.incoming)
+                runCatching { ChatClient.refreshAll(context, signedIn, refreshed) }
+            }
+            .onFailure {
+                if (it.message == "Signed out") AccountStore.clear(context)
+                else error = it.message
+            }
+    }
+
+    LaunchedEffect(account?.accountId, account?.vaultKey, previewSnapshot) {
+        if (previewSnapshot != null) return@LaunchedEffect
+        val signedIn = account?.takeIf { it.vaultKey != null } ?: return@LaunchedEffect
+        FriendNotifications.ensureScheduled(context)
+        if (android.os.Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            val notifPrefs = FriendNotifications.prefs(context)
+            if (!notifPrefs.getBoolean("askedNotifications", false)) {
+                notifPrefs.edit().putBoolean("askedNotifications", true).apply()
+                notifyLauncher?.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        val existing = SocialCache.forAccount(signedIn.accountId)
+        if (existing == null) {
+            busy = true
+            try { loadSocial(signedIn) } finally { busy = false }
+        } else {
+            scope.launch { runCatching { ChatClient.refreshAll(context, signedIn, existing) } }
+        }
+    }
+
+    fun syncProfileNow(signedIn: SignedIn, linkTimetableId: String?) {
+        scope.launch {
+            val link = linkTimetableId?.let { ShareStore.owned(context, it)?.link }
+            runCatching { Accounts.saveProfile(signedIn, Profile(profileName, level, unlockedCount, link)) }
+        }
+    }
+
+    fun act(action: suspend () -> Unit) {
+        busy = true
+        scope.launch {
+            try {
+                action()
+                account?.takeIf { it.vaultKey != null }?.let { loadSocial(it) }
+            } catch (e: Exception) {
+                error = e.message
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun inviteFriend() {
+        val signedIn = account ?: return
+        act {
+            val link = Accounts.invite(signedIn)
+            context.startActivity(
+                Intent.createChooser(
+                    Intent(Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(Intent.EXTRA_TEXT, "Be my friend on Tempo: $link"),
+                    "Invite a friend",
+                ),
+            )
+        }
+    }
+
+    val legacyPeople = remember(collection, friends, groups) { FriendStore.legacyPeople(context, collection) }
+    val followedIds = remember(collection, friends, groups) { ShareStore.followed(context).keys }
+    val now = remember { LocalDateTime.now() }
+    val today = now.toLocalDate()
+    val minuteNow = now.hour * 60 + now.minute
+    val byId = remember(collection) { collection?.timetables.orEmpty().associateBy { it.id } }
+
+    val friendKeys = remember(friends, previewSnapshot) { FriendStore.keys(context) }
+    val memberNames = remember(snapshot, profileName) {
+        buildMap {
+            account?.accountId?.let { put(it, profileName.ifBlank { "You" }) }
+            snapshot?.friends?.friends.orEmpty().forEach { f ->
+                put(f.accountId, f.profile?.name?.ifBlank { null } ?: "Friend")
+            }
+            snapshot?.groups.orEmpty().forEach { g ->
+                g.members.forEach { m ->
+                    m.entry?.name?.takeIf { it.isNotBlank() }?.let { put(m.accountId, it) }
+                }
+            }
+        }
+    }
+
+    val currentFree = remember(timetable, today, minuteNow) {
+        ScheduleResolver.resolve(timetable, today)
+            .filterIsInstance<ScheduleBlock.Free>()
+            .firstOrNull { it.time.end > minuteNow }
+    }
+
+    val activeThreadEntries = remember(groups, friends, ChatClient.threads.toMap()) {
+        val groupEntries = groups.orEmpty().mapNotNull { g ->
+            val msgs = ChatClient.threads[g.id].orEmpty()
+            val pins = ChatClient.activePins(msgs)
+            val recent = msgs.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }.takeLast(2)
+            if (pins.isEmpty() && recent.isEmpty()) null
+            else Triple(g.id, g.name, pins to recent)
+        }
+        val dmEntries = if (account != null) friends?.friends.orEmpty().mapNotNull { f ->
+            val dmId = ChatClient.dmThreadId(account.accountId, f.accountId)
+            val msgs = ChatClient.threads[dmId].orEmpty()
+            val pins = ChatClient.activePins(msgs)
+            val recent = msgs.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }.takeLast(2)
+            if (pins.isEmpty() && recent.isEmpty()) null
+            else Triple(dmId, f.profile?.name?.ifBlank { null } ?: "Friend", pins to recent)
+        } else emptyList()
+        (groupEntries + dmEntries)
+    }
+
+    val peopleCount = (friends?.friends?.size ?: 0) + (groups?.size ?: 0)
+
+    Box(Modifier.fillMaxSize()) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 112.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item(key = "header") {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    if (effectiveMode == SocialTabMode.MEETUPS) "Meet-ups" else "Friends",
+                    style = MaterialTheme.typography.headlineLarge,
+                    modifier = Modifier.semantics { heading() },
+                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (account?.vaultKey != null) {
+                        if (effectiveMode == SocialTabMode.MEETUPS) {
+                            ExpressiveSurface(
+                                onClick = {
+                                    dropPinSpot = null
+                                    dropPinSpan = currentFree?.time
+                                    dropPinThreadIds = emptySet()
+                                    dropPinKind = "spot"
+                                    droppingPin = true
+                                },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.AddLocationAlt, "Drop pin", Modifier.size(20.dp), tint = meetupTeal())
+                                }
+                            }
+                        } else {
+                            ExpressiveSurface(
+                                onClick = { addingByHandle = true },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.PersonAdd, "Add friend", Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                    }
+                    ExpressiveSurface(
+                        onClick = openProfile,
+                        shape = CircleShape,
+                        color = Color.Transparent,
+                    ) {
+                        ProfileAvatar(profileName, 36.dp)
+                    }
+                }
+            }
+        }
+
+        if (account?.vaultKey == null) {
+            item(key = "account") {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            SpinningShapeBadge(Icons.Outlined.Group)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    if (account == null) "Meet-ups & friends need an account" else "Unlock your account",
+                                    style = MaterialTheme.typography.titleLarge,
+                                )
+                                Text(
+                                    if (account == null) "Sign in with a passkey to add friends, create groups, share frees and drop location pins."
+                                    else "Sign in again on You to unlock friends, groups and meet-up threads.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                )
+                            }
+                        }
+                        Button(
+                            onClick = openProfile,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                contentColor = MaterialTheme.colorScheme.primaryContainer,
+                            ),
+                        ) {
+                            Icon(Icons.Outlined.Person, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(if (account == null) "Set up account" else "Open profile")
+                        }
+                    }
+                }
+            }
+        } else {
+            if (effectiveMode == SocialTabMode.MEETUPS) {
+                if (peopleCount > 0) {
+                    item(key = "broadcast") {
+                    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("Broadcast your spot", style = MaterialTheme.typography.titleMedium)
+                                if (currentFree != null) {
+                                    val rem = (currentFree.time.end - maxOf(currentFree.time.start, minuteNow)).coerceAtLeast(1)
+                                    Text("Free ${durationLabel(rem)}", style = MaterialTheme.typography.labelLarge, color = meetupTeal())
+                                }
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                savedSpots.take(4).forEachIndexed { i, spot ->
+                                    val icon = SpotIcon.fromKey(spot.iconKey)
+                                    ExpressiveSurface(
+                                        onClick = {
+                                            dropPinSpot = spot
+                                            dropPinSpan = currentFree?.time
+                                            dropPinThreadIds = emptySet()
+                                            dropPinKind = "spot"
+                                            droppingPin = true
+                                        },
+                                        shape = CircleShape,
+                                        color = if (i == 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = if (i == 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    ) {
+                                        Row(
+                                            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(icon.vector, null, Modifier.size(16.dp))
+                                            Text(spot.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                        }
+                                    }
+                                }
+                                ExpressiveSurface(
+                                    onClick = {
+                                        dropPinSpot = null
+                                        dropPinSpan = currentFree?.time
+                                        dropPinThreadIds = emptySet()
+                                        dropPinKind = "spot"
+                                        droppingPin = true
+                                    },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                ) {
+                                    Row(
+                                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(16.dp))
+                                        Text(if (savedSpots.isEmpty()) "Drop pin" else "Custom", style = MaterialTheme.typography.labelLarge)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                }
+
+                item(key = "activeThreadsHeader") {
+                    Text("Active threads", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 4.dp))
+                }
+
+                if (activeThreadEntries.isEmpty()) {
+                    item(key = "noActiveThreads") {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth().dashedBorder(MaterialTheme.colorScheme.outlineVariant, 24.dp),
+                        ) {
+                            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text(
+                                    if (groups.isNullOrEmpty() && friends?.friends.isNullOrEmpty())
+                                        "Create a group or add a friend to share meet-up pins and threads."
+                                    else "No live meet-up pins right now — drop a quick pin when you're heading somewhere.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(
+                                        onClick = {
+                                            if (peopleCount == 0) onOpenPeopleTab()
+                                            else {
+                                                dropPinSpot = null
+                                                dropPinSpan = currentFree?.time
+                                                dropPinThreadIds = emptySet()
+                                                droppingPin = true
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                    ) {
+                                        Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(if (peopleCount == 0) "Open Friends" else "Drop a pin")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    activeThreadEntries.forEach { (threadId, threadTitle, pinsAndMsgs) ->
+                        val (pins, recentMsgs) = pinsAndMsgs
+                        val pin = pins.firstOrNull()
+                        item(key = "thread:$threadId") {
+                            val teal = meetupTeal()
+                            ExpressiveSurface(
+                                onClick = { openedThreadId = threadId },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(28.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                border = if (pin != null) BorderStroke(1.5.dp, teal.copy(alpha = 0.55f)) else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                            ) {
+                                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(threadTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                if (threadId.startsWith("dm:")) "Direct thread · E2EE" else "Group thread · E2EE",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        if (pin != null) {
+                                            val names = pin.goingIds.map { memberNames[it] ?: "Friend" }
+                                            if (names.isNotEmpty() && pin.pin.kind != "spot") {
+                                                PeopleFree(names, showText = false)
+                                            }
+                                        }
+                                    }
+
+                                    if (pin != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(16.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            border = BorderStroke(1.dp, teal.copy(alpha = 0.4f)),
+                                        ) {
+                                            Row(
+                                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Icon(SpotIcon.fromKey(pin.pin.iconKey).vector, null, Modifier.size(16.dp), tint = teal)
+                                                Text(
+                                                    pin.pin.name,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f),
+                                                )
+                                                Text(
+                                                    buildString {
+                                                        append(if (pin.pin.kind == "spot") "Spot" else "${pin.goingIds.size} going")
+                                                        if (pins.size > 1) append(" · +${pins.size - 1}")
+                                                    },
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = teal,
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+
+                                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        recentMsgs.forEach { m ->
+                                            val isMe = m.senderId == account.accountId
+                                            val sName = if (isMe) "You" else memberNames[m.senderId] ?: "Friend"
+                                            Column(
+                                                Modifier.fillMaxWidth(),
+                                                horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
+                                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            ) {
+                                                if (!isMe) {
+                                                    Text(sName, style = MaterialTheme.typography.labelSmall, color = personColour(sName), modifier = Modifier.padding(start = 4.dp))
+                                                }
+                                                Surface(
+                                                    shape = if (isMe) RoundedCornerShape(16.dp, 16.dp, 4.dp, 16.dp)
+                                                    else RoundedCornerShape(16.dp, 16.dp, 16.dp, 4.dp),
+                                                    color = if (isMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                    contentColor = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                                ) {
+                                                    Column(
+                                                        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                    ) {
+                                                        if (m.payload.text.isNotBlank()) {
+                                                            Text(
+                                                                m.payload.text,
+                                                                style = MaterialTheme.typography.bodySmall,
+                                                                maxLines = 2,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                        }
+                                                        m.payload.pin?.let { attachedPin ->
+                                                            Surface(
+                                                                shape = RoundedCornerShape(12.dp),
+                                                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                                                border = BorderStroke(1.dp, teal.copy(alpha = 0.4f)),
+                                                            ) {
+                                                                Row(
+                                                                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                                ) {
+                                                                    Icon(SpotIcon.fromKey(attachedPin.iconKey).vector, null, Modifier.size(14.dp), tint = teal)
+                                                                    Text(
+                                                                        attachedPin.name,
+                                                                        style = MaterialTheme.typography.labelMedium,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis,
+                                                                    )
+                                                                    Text(
+                                                                        if (attachedPin.kind == "spot") "· Spot" else "· Meet-up",
+                                                                        style = MaterialTheme.typography.labelSmall,
+                                                                        color = teal,
+                                                                    )
+                                                                }
+                                                            }
+                                                        }
+                                                        Text(
+                                                            formatEpochTime(m.createdAt),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outline,
+                                                            modifier = Modifier.align(Alignment.End),
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    val allThreadMsgs = remember(ChatClient.threads.toMap(), threadId) {
+                                        ChatClient.threads[threadId].orEmpty().filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }
+                                    }
+                                    ThreadCardActions(
+                                        threadId = threadId,
+                                        activePin = pin,
+                                        account = account,
+                                        messages = allThreadMsgs,
+                                        memberNames = memberNames,
+                                        onOpenThread = { openedThreadId = threadId },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "groupsRail") {
+                    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Your groups", style = MaterialTheme.typography.titleMedium)
+                                ExpressiveSurface(
+                                    onClick = { createGroup = true },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Outlined.Add, "New group", Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                            if (groups.isNullOrEmpty()) {
+                                Text("No groups yet. Create one to track shared frees and threads.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                groups!!.forEach { group ->
+                                    val memberList = group.members.map { m -> m.entry?.name?.ifBlank { null } ?: "Member" }
+                                    val gMsgs = ChatClient.threads[group.id].orEmpty()
+                                    val gPins = ChatClient.activePins(gMsgs).size
+                                    var freeMembers = 0
+                                    group.members.forEach { m ->
+                                        val tt = if (m.accountId == account.accountId) timetable
+                                        else GroupStore.timetableFor(context, group.id, m.accountId)?.let { byId[it]?.timetable }
+                                        if (tt != null) {
+                                            val cur = overview(tt, now).current
+                                            if (cur is ScheduleBlock.Free) freeMembers++
+                                        }
+                                    }
+                                    ExpressiveSurface(
+                                        onClick = { viewingGroupId = group.id },
+                                        shape = RoundedCornerShape(18.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            if (memberList.isNotEmpty()) PeopleFree(memberList, showText = false)
+                                            else Icon(Icons.Outlined.Groups, null)
+                                            Column(Modifier.weight(1f)) {
+                                                Text(group.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(
+                                                    listOfNotNull(
+                                                        if (freeMembers > 0) "$freeMembers free now" else null,
+                                                        if (gPins > 0) "$gPins active pin${if (gPins == 1) "" else "s"}" else "${group.members.size} members",
+                                                    ).joinToString(" · "),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (gPins > 0 || freeMembers > 1) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                // People tab
+                item(key = "actions") {
+                    val mine = collection?.timetables?.filter { it.timetable.person == null && it.timetable.onboarded }.orEmpty()
+                    val candidate = mine.firstOrNull { it.id == collection?.activeId } ?: mine.firstOrNull()
+                    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (candidate != null) {
+                                val activeShared = mine.firstOrNull { it.id == sharedId } ?: candidate
+                                val ownedShare = remember(sharedId, shareVersion) { sharedId?.let { ShareStore.owned(context, it) } }
+                                Row(
+                                    Modifier.fillMaxWidth().hapticToggleable(sharedId != null, role = Role.Switch) { on ->
+                                        if (on) act {
+                                            friendLink(context, candidate.id, candidate.timetable, profileName)
+                                            FriendStore.setSharedTimetable(context, candidate.id, explicit = true)
+                                            sharedId = candidate.id
+                                            shareVersion++
+                                            syncProfileNow(account, candidate.id)
+                                        } else {
+                                            FriendStore.setSharedTimetable(context, null, explicit = true)
+                                            sharedId = null
+                                            syncProfileNow(account, null)
+                                        }
+                                    }.padding(vertical = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Friends see my timetable", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            activeShared.timetable.name,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Switch(sharedId != null, null)
+                                }
+                                if (sharedId != null && (ownedShare != null || previewShared)) {
+                                    val showRooms = ownedShare?.rooms ?: true
+                                    val showNotes = ownedShare?.notes ?: false
+                                    fun updateOptions(rooms: Boolean, notes: Boolean) {
+                                        val share = ownedShare ?: return
+                                        val targetId = sharedId ?: return
+                                        val target = mine.firstOrNull { it.id == targetId } ?: return
+                                        act {
+                                            val encrypted = withContext(Dispatchers.Default) {
+                                                ShareCrypto.encrypt(profileName.trim(), target.timetable, ShareOptions(rooms, notes), share.key)
+                                            }
+                                            ShareClient.update(share.id, share.token, encrypted)
+                                            val updated = share.copy(rooms = rooms, notes = notes)
+                                            ShareStore.save(context, targetId, updated)
+                                            ShareStore.setUploadedHash(context, targetId, ShareSync.contentHash(profileName.trim(), target.timetable, updated))
+                                            shareVersion++
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        FilterChip(
+                                            selected = showRooms,
+                                            onClick = { updateOptions(!showRooms, showNotes) },
+                                            label = { Text("Rooms") },
+                                            leadingIcon = if (showRooms) ({ Icon(Icons.Outlined.Check, null, Modifier.size(16.dp)) }) else null,
+                                        )
+                                        FilterChip(
+                                            selected = showNotes,
+                                            onClick = { updateOptions(showRooms, !showNotes) },
+                                            label = { Text("Notes") },
+                                            leadingIcon = if (showNotes) ({ Icon(Icons.Outlined.Check, null, Modifier.size(16.dp)) }) else null,
+                                        )
+                                    }
+                                }
+                            }
+                            val addPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                            val groupPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = { addingByHandle = true },
+                                    modifier = squishWeight(addPress),
+                                    interactionSource = addPress,
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                ) {
+                                    Icon(Icons.Outlined.PersonAdd, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Add friend", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                }
+                                FilledTonalButton(
+                                    onClick = { createGroup = true },
+                                    modifier = squishWeight(groupPress),
+                                    interactionSource = groupPress,
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
+                                ) {
+                                    Icon(Icons.Outlined.GroupAdd, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("New group", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (friends?.incoming?.isNotEmpty() == true) {
+                    item(key = "requests") {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Requests", style = MaterialTheme.typography.titleMedium)
+                                    Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+                                        Text("${friends!!.incoming.size} new", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                    }
+                                }
+                                friends!!.incoming.forEach { request ->
+                                    val name = request.profile?.name?.ifBlank { null }
+                                        ?: request.displayName?.ifBlank { null }
+                                        ?: request.handle?.let { "@$it" }
+                                        ?: "Someone"
+                                    val requestSub = if (request.handle != null) "@${request.handle} · Wants to be friends" else "Wants to be friends"
+                                    Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f),
+                                        contentColor = MaterialTheme.colorScheme.onSurface,
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        ) {
+                                            PersonAvatar(name)
+                                            Column(Modifier.weight(1f)) {
+                                                Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                Text(requestSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                            Surface(
+                                                onClick = { act { Accounts.removeFriend(account, request.accountId) } },
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                modifier = Modifier.size(36.dp),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Close, "Decline", Modifier.size(18.dp)) }
+                                            }
+                                            Surface(
+                                                onClick = {
+                                                    act {
+                                                        request.profileKey?.let { FriendStore.saveKey(context, request.accountId, it) }
+                                                        Accounts.accept(account, request.id)
+                                                    }
+                                                },
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(36.dp),
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Check, "Accept", Modifier.size(18.dp)) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "friends") {
+                    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("Friends", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                if (busy) LoadingIndicator(Modifier.size(28.dp))
+                                IconButton(onClick = { friendsInfo = true }, modifier = Modifier.size(32.dp)) {
+                                    Icon(Icons.Outlined.Info, "About friends", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                            val list = friends?.friends
+                            if (list != null && list.isEmpty()) {
+                                Text("No friends yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                FilledTonalButton(onClick = { addingByHandle = true }, modifier = Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Outlined.PersonAdd, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Add friend")
+                                }
+                            }
+                            list.orEmpty().forEach { friend ->
+                                val name = friend.profile?.name?.ifBlank { null }
+                                    ?: friend.displayName?.ifBlank { null }
+                                    ?: friend.handle?.let { "@$it" }
+                                    ?: "Friend"
+                                val favKey = "f:${friend.accountId}"
+                                val isFav = favKey in favouriteIds
+                                val dmId = ChatClient.dmThreadId(account.accountId, friend.accountId)
+                                val dmPin = ChatClient.activePins(ChatClient.threads[dmId].orEmpty()).firstOrNull()
+                                val syncedTt = FriendStore.timetableFor(context, friend.accountId)?.let { byId[it]?.timetable }
+                                val statusLine = when {
+                                    dmPin != null -> "Free now · ${dmPin.pin.name}"
+                                    syncedTt != null -> when (val cur = overview(syncedTt, now).current) {
+                                        is ScheduleBlock.Free -> "Free now"
+                                        is ScheduleBlock.Lesson -> "In ${cur.subject.name}"
+                                        is ScheduleBlock.Break -> "On ${cur.scheduled.name.lowercase()}"
+                                        null -> friend.handle?.let { "@$it" }
+                                    }
+                                    friend.handle != null -> "@${friend.handle}"
+                                    friend.profile != null -> null
+                                    else -> "Profile not shared yet"
+                                }
+                                ExpressiveSurface(
+                                    onClick = { viewingFriend = friend },
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        PersonAvatar(name)
+                                        Column(Modifier.weight(1f)) {
+                                            Text(name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            if (statusLine != null) {
+                                                Text(
+                                                    statusLine,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = if (statusLine.startsWith("Free")) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        val starScale by animateFloatAsState(
+                                            targetValue = if (isFav) 1.12f else 1f,
+                                            animationSpec = TempoMotion.fastSpatial(),
+                                            label = "starScale",
+                                        )
+                                        ExpressiveSurface(
+                                            onClick = { favouriteIds = FriendStore.toggleFavourite(context, favKey) },
+                                            shape = CircleShape,
+                                            color = if (isFav) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                            contentColor = if (isFav) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(36.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    if (isFav) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                                                    "Favourite $name",
+                                                    Modifier.size(18.dp).graphicsLayer { scaleX = starScale; scaleY = starScale },
+                                                )
+                                            }
+                                        }
+                                        ExpressiveSurface(
+                                            onClick = {
+                                                dropPinSpot = null
+                                                dropPinSpan = currentFree?.time
+                                                dropPinThreadIds = setOf(dmId)
+                                                dropPinKind = "meetup"
+                                                droppingPin = true
+                                            },
+                                            shape = CircleShape,
+                                            color = if (dmPin != null) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                                            contentColor = if (dmPin != null) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.size(36.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Outlined.NearMe, "Ping $name", Modifier.size(18.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "groups") {
+                    GroupsCard(
+                        account = account,
+                        collection = collection,
+                        profileName = profileName,
+                        showCreateButton = false,
+                        createRequested = createGroup,
+                        onCreateConsumed = { createGroup = false },
+                        externalGroups = groups,
+                        externalBusy = busy,
+                        onOpenGroup = { viewingGroupId = it.id },
+                        onChanged = {
+                            scope.launch {
+                                busy = true
+                                try { loadSocial(account) } finally { busy = false }
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        if (legacyPeople.isNotEmpty() && (effectiveMode == SocialTabMode.FRIENDS || account?.vaultKey == null)) {
+            item(key = "legacy") {
+                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("From share links & files", style = MaterialTheme.typography.titleMedium)
+                        Text("Added from links or files", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        legacyPeople.forEach { saved ->
+                            val personName = saved.timetable.person?.ifBlank { null } ?: saved.timetable.name
+                            val timetableTitle = saved.timetable.name.substringAfter(" · ", saved.timetable.name)
+                            val isLink = saved.id in followedIds
+                            Surface(
+                                onClick = { openTimetable(saved.id) },
+                                shape = RoundedCornerShape(16.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    PersonAvatar(personName)
+                                    Column(Modifier.weight(1f)) {
+                                        Text(personName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(
+                                            "$timetableTitle · ${if (isLink) "via share link" else "from file"}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (account?.vaultKey != null) {
+                                        FilledTonalIconButton(onClick = ::inviteFriend) {
+                                            Icon(Icons.Outlined.PersonAdd, "Invite $personName as friend")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (friendsInfo) {
+        AlertDialog(
+            onDismissRequest = { friendsInfo = false },
+            icon = { Icon(Icons.Outlined.Group, null) },
+            title = { Text("Friends") },
+            text = { Text("Invite friends with a link to see each other's level, shared frees, messages and meet-up spots.") },
+            confirmButton = { TextButton(onClick = { friendsInfo = false }) { Text("Got it") } },
+        )
+    }
+
+    removing?.let { friend ->
+        val name = friend.profile?.name?.ifBlank { null } ?: "this friend"
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            icon = { Icon(Icons.Outlined.PersonRemove, null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text("Remove $name?") },
+            text = { Text("You'll stop seeing each other's profile, and their shared timetable is removed from this phone.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        removing = null
+                        act {
+                            Accounts.removeFriend(account!!, friend.accountId)
+                            FriendStore.forget(context, friend.accountId)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { removing = null }) { Text("Cancel") }
+            },
+        )
+    }
+
+    PredictiveOverlayHost(
+        targetState = viewingFriend,
+        onDismiss = { viewingFriend = null },
+    ) { friend ->
+        val name = friend.profile?.name?.ifBlank { null } ?: "Friend"
+        val syncedTtId = FriendStore.timetableFor(context, friend.accountId)
+            ?.takeIf { id -> collection?.timetables?.any { it.id == id } == true }
+        val friendTt = syncedTtId?.let { byId[it]?.timetable }
+        val dmThreadId = account?.let { ChatClient.dmThreadId(it.accountId, friend.accountId) }
+        val canDm = dmThreadId != null && friendKeys[friend.accountId] != null
+        val mutualGroups = groups.orEmpty().filter { g -> g.members.any { it.accountId == friend.accountId } }
+        val sharedToday = remember(timetable, friendTt, today, minuteNow) {
+            if (friendTt == null) emptyList()
+            else sharedFrees(timetable, listOf(name to friendTt), today).filter { it.time.end > minuteNow }
+        }
+        val dmPin = dmThreadId?.let { id -> ChatClient.activePins(ChatClient.threads[id].orEmpty()).firstOrNull() }
+        val favKey = "f:${friend.accountId}"
+
+        FriendProfileScreen(
+            name = name,
+            handle = friend.handle,
+            profile = friend.profile,
+            friendTimetable = friendTt,
+            sharedFreesToday = sharedToday.map { it.time },
+            mutualGroups = mutualGroups,
+            activePin = dmPin,
+            isFavourite = favKey in favouriteIds,
+            canMessage = canDm,
+            onToggleFavourite = { favouriteIds = FriendStore.toggleFavourite(context, favKey) },
+            onMessage = {
+                if (dmThreadId != null) {
+                    viewingFriend = null
+                    openedThreadId = dmThreadId
+                }
+            },
+            onDropPin = {
+                if (dmThreadId != null) {
+                    viewingFriend = null
+                    dropPinSpot = null
+                    dropPinSpan = sharedToday.firstOrNull()?.time ?: currentFree?.time
+                    dropPinThreadIds = setOf(dmThreadId)
+                    dropPinKind = "meetup"
+                    droppingPin = true
+                }
+            },
+            onOpenGroup = { g -> viewingFriend = null; viewingGroupId = g.id },
+            onBack = { viewingFriend = null },
+            onViewTimetable = syncedTtId?.let { id ->
+                { viewingFriend = null; openTimetable(id) }
+            },
+            onRemove = { viewingFriend = null; removing = friend },
+        )
+    }
+
+    val openedGroup = groups?.firstOrNull { it.id == viewingGroupId }
+    PredictiveOverlayHost(
+        targetState = if (openedGroup != null && account != null) openedGroup else null,
+        onDismiss = { viewingGroupId = null },
+    ) { group ->
+        GroupDetailDialog(
+            group = group,
+            account = account!!,
+            timetable = timetable,
+            collection = collection,
+            profileName = profileName,
+            snapshot = snapshot,
+            onOpenThread = {
+                viewingGroupId = null
+                openedThreadId = group.id
+            },
+            onOpenMemberTimetable = { id ->
+                viewingGroupId = null
+                openTimetable(id)
+            },
+            onDropPin = { span ->
+                viewingGroupId = null
+                dropPinSpot = null
+                dropPinSpan = span
+                dropPinThreadIds = setOf(group.id)
+                dropPinKind = "meetup"
+                droppingPin = true
+            },
+            onGroupChanged = {
+                scope.launch {
+                    busy = true
+                    try { loadSocial(account) } finally { busy = false }
+                }
+            },
+            asDialog = false,
+            onDismiss = { viewingGroupId = null },
+        )
+    }
+
+    PredictiveOverlayHost(
+        targetState = if (openedThreadId != null && account != null) openedThreadId else null,
+        onDismiss = { openedThreadId = null },
+    ) { currentThreadId ->
+        val groupForThread = groups?.firstOrNull { it.id == currentThreadId }
+        val friendIdForThread = if (currentThreadId.startsWith("dm:")) {
+            currentThreadId.split(":").drop(1).firstOrNull { it != account!!.accountId }
+        } else null
+        val friendForThread = friends?.friends?.firstOrNull { it.accountId == friendIdForThread }
+        val threadTitle = groupForThread?.name
+            ?: friendForThread?.profile?.name?.ifBlank { null }
+            ?: "Thread"
+        val threadSubtitle = if (groupForThread != null) "${groupForThread.members.size} members · E2EE" else "Direct messages · E2EE"
+        val threadMemberTts = remember(groupForThread, friendForThread, collection) {
+            when {
+                groupForThread != null -> GroupStore.syncedMembers(context, groupForThread.id).mapNotNull { (_, ttId) ->
+                    val saved = byId[ttId] ?: return@mapNotNull null
+                    (saved.timetable.person ?: saved.timetable.name) to saved.timetable
+                }
+                friendForThread != null -> listOfNotNull(
+                    FriendStore.timetableFor(context, friendForThread.accountId)?.let { byId[it] }?.let {
+                        (it.timetable.person ?: it.timetable.name) to it.timetable
+                    },
+                )
+                else -> emptyList()
+            }
+        }
+        MeetupThreadDialog(
+            threadId = currentThreadId,
+            title = threadTitle,
+            subtitle = threadSubtitle,
+            account = account!!,
+            memberNames = memberNames,
+            memberTimetables = threadMemberTts,
+            timetable = timetable,
+            snapshot = snapshot,
+            onOpenGroupInfo = groupForThread?.let { g ->
+                { openedThreadId = null; viewingGroupId = g.id }
+            },
+            asDialog = false,
+            onDismiss = { openedThreadId = null },
+        )
+    }
+
+    PredictiveOverlayHost(
+        targetState = if (droppingPin && account != null) Unit else null,
+        onDismiss = { droppingPin = false },
+    ) {
+        DropPinDialog(
+            account = account!!,
+            timetable = timetable,
+            snapshot = snapshot,
+            onDismiss = { droppingPin = false },
+            onPinSent = { sentThreadId ->
+                droppingPin = false
+                openedThreadId = sentThreadId
+            },
+            initialSpot = dropPinSpot,
+            initialSpan = dropPinSpan,
+            initialThreadIds = dropPinThreadIds,
+            initialKind = dropPinKind,
+            asDialog = false,
+        )
+    }
+
+    PredictiveOverlayHost(
+        targetState = if (addingByHandle && account != null) Unit else null,
+        onDismiss = { addingByHandle = false },
+    ) {
+        AddByHandleDialog(
+            account = account!!,
+            profileName = profileName,
+            snapshot = snapshot,
+            onRequestSent = {
+                scope.launch { runCatching { loadSocial(account) } }
+            },
+            onShareInviteLink = ::inviteFriend,
+            asDialog = false,
+            onDismiss = { addingByHandle = false },
+        )
+    }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun FriendProfileScreen(
+    name: String,
+    handle: String? = null,
+    profile: Profile?,
+    friendTimetable: Timetable? = null,
+    sharedFreesToday: List<TimeSpan> = emptyList(),
+    mutualGroups: List<Accounts.Group> = emptyList(),
+    activePin: ActivePin? = null,
+    isFavourite: Boolean = false,
+    canMessage: Boolean = false,
+    onToggleFavourite: () -> Unit = {},
+    onMessage: () -> Unit = {},
+    onDropPin: () -> Unit = {},
+    onOpenGroup: (Accounts.Group) -> Unit = {},
+    onBack: () -> Unit,
+    onViewTimetable: (() -> Unit)?,
+    onRemove: () -> Unit,
+) {
+    val context = LocalContext.current
+    val now = remember { LocalDateTime.now() }
+    val currentBlock = remember(friendTimetable, now) {
+        friendTimetable?.let { overview(it, now).current }
+    }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {},
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                    }
+                },
+                actions = {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(end = 12.dp),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Outlined.Check, null, Modifier.size(16.dp))
+                            Text("Friends", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Column(
+                Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ProfileAvatar(name, 88.dp, spin = true)
+                Text(name, style = MaterialTheme.typography.headlineMedium)
+                if (!handle.isNullOrBlank()) {
+                    Text("@$handle", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                }
+                Text(
+                    if (profile != null) "Level ${profile.level} · ${profile.achievements} of ${Achievement.entries.size} achievements"
+                    else "Profile not shared yet",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            if (canMessage || onToggleFavourite != {}) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onMessage,
+                        enabled = canMessage,
+                        modifier = Modifier.weight(1f),
+                        shape = CircleShape,
+                    ) {
+                        Icon(Icons.Outlined.Chat, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Message")
+                    }
+                    Surface(
+                        onClick = onDropPin,
+                        enabled = canMessage,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text("Pin", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    Surface(
+                        onClick = onToggleFavourite,
+                        shape = CircleShape,
+                        color = if (isFavourite) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (isFavourite) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(if (isFavourite) Icons.Filled.Star else Icons.Outlined.StarOutline, "Favourite", Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+
+            if (currentBlock is ScheduleBlock.Lesson) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("In lesson now", style = MaterialTheme.typography.labelMedium)
+                        Text(currentBlock.subject.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                listOfNotNull(
+                                    "${minuteLabel(currentBlock.time.start)}–${minuteLabel(currentBlock.time.end)}",
+                                    currentBlock.location.takeIf { it.isNotBlank() },
+                                ).joinToString(" · "),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            if (onViewTimetable != null) {
+                                Surface(
+                                    onClick = onViewTimetable,
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.14f),
+                                ) {
+                                    Text(
+                                        "Full timetable →",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (profile != null) {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                "Level ${profile.level}",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text("${profile.achievements} achievements", style = MaterialTheme.typography.labelLarge)
+                        }
+                        LinearWavyProgressIndicator(
+                            progress = { (profile.achievements.toFloat() / Achievement.entries.size).coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth(),
+                            waveSpeed = 0.dp,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            trackColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = .2f),
+                        )
+                        Text(
+                            if (profile.link != null) "Timetable shared with friends" else "No timetable shared yet",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            }
+
+            activePin?.let { pin ->
+                val teal = meetupTeal()
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, teal.copy(alpha = 0.5f)),
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Outlined.LocationOn, null, Modifier.size(18.dp), tint = teal)
+                                Text("Live pin", style = MaterialTheme.typography.labelLarge, color = teal)
+                            }
+                            if (pin.pin.untilEpochMs > 0) {
+                                Text("Until ${formatEpochTime(pin.pin.untilEpochMs)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        Text(pin.pin.name, style = MaterialTheme.typography.titleMedium)
+                        if (pin.pin.note.isNotBlank()) {
+                            Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                Text(pin.pin.note, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.fillMaxWidth().padding(12.dp))
+                            }
+                        }
+                        Surface(
+                            onClick = { openDirections(context, pin.pin.name, pin.pin.latitude, pin.pin.longitude) },
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Outlined.Directions, null, Modifier.size(16.dp), tint = teal)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Directions", style = MaterialTheme.typography.labelLarge, color = teal)
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (sharedFreesToday.isNotEmpty()) {
+                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Shared free windows today", style = MaterialTheme.typography.titleMedium)
+                        sharedFreesToday.forEach { span ->
+                            Surface(
+                                onClick = onDropPin,
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column {
+                                        Text("${minuteLabel(span.start)}–${minuteLabel(span.end)}", style = MaterialTheme.typography.titleSmall)
+                                        Text("${durationLabel(span.minutes)} overlap", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    if (canMessage) {
+                                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
+                                            Text("Tap to pin", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (mutualGroups.isNotEmpty()) {
+                Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Mutual groups", style = MaterialTheme.typography.titleMedium)
+                        mutualGroups.forEach { g ->
+                            Surface(
+                                onClick = { onOpenGroup(g) },
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Groups, null, tint = MaterialTheme.colorScheme.secondary)
+                                    Text("${g.name} · ${g.members.size} members", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (onViewTimetable != null) {
+                    Button(onClick = onViewTimetable, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("View timetable")
+                    }
+                }
+                OutlinedButton(
+                    onClick = onRemove,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                ) {
+                    Icon(Icons.Outlined.PersonRemove, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Remove friend")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun FriendProfilePreview() {
+    val dummyLink = ShareLink("aaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+    TempoTheme(Appearance(preset = ThemePreset.FOREST, mode = ThemeMode.DARK)) {
+        FriendProfileScreen(
+            name = "Sam",
+            profile = Profile("Sam", level = 4, achievements = 11, link = dummyLink),
+            sharedFreesToday = listOf(TimeSpan(790, 880)),
+            mutualGroups = listOf(
+                Accounts.Group("g1", "Study group", "me", true, 1L, listOf(Accounts.GroupMember("me", null), Accounts.GroupMember("1", null), Accounts.GroupMember("2", null), Accounts.GroupMember("3", null))),
+            ),
+            isFavourite = true,
+            canMessage = true,
+            onBack = {},
+            onViewTimetable = {},
+            onRemove = {},
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun FriendsPopulatedPreview() {
+    val timetable = Timetable(name = "Dan College", onboarded = true)
+    val collection = TimetableCollection(
+        timetables = listOf(SavedTimetable("mine", timetable)),
+        activeId = "mine",
+        profileName = "Dan",
+    )
+    val dummyLink = ShareLink("aaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
+    val snapshot = SocialSnapshot(
+        accountId = "me",
+        friends = Accounts.Friends(
+            friends = listOf(
+                Accounts.Person("1", Profile("Sam", level = 4, achievements = 11, link = dummyLink)),
+                Accounts.Person("2", Profile("Maya", level = 3, achievements = 8, link = dummyLink)),
+                Accounts.Person("3", Profile("Alex", level = 5, achievements = 14, link = dummyLink)),
+                Accounts.Person("4", Profile("Jordan", level = 2, achievements = 5, link = null)),
+            ),
+            incoming = listOf(
+                Accounts.Request("req1", "5", null, Profile("Leo", level = 2, achievements = 4, link = null)),
+            ),
+            outgoing = emptySet(),
+        ),
+        groups = listOf(
+            Accounts.Group(
+                id = "g1", name = "Study group", ownerId = "me", isOwner = true, rev = 2,
+                members = listOf(
+                    Accounts.GroupMember("me", Accounts.GroupEntry("Dan", dummyLink)),
+                    Accounts.GroupMember("1", Accounts.GroupEntry("Sam", dummyLink)),
+                    Accounts.GroupMember("2", Accounts.GroupEntry("Maya", dummyLink)),
+                    Accounts.GroupMember("3", Accounts.GroupEntry("Alex", dummyLink)),
+                ),
+            ),
+            Accounts.Group(
+                id = "g2", name = "College squad", ownerId = "1", isOwner = false, rev = 3,
+                members = listOf(
+                    Accounts.GroupMember("me", Accounts.GroupEntry("Dan", dummyLink)),
+                    Accounts.GroupMember("1", Accounts.GroupEntry("Sam", dummyLink)),
+                    Accounts.GroupMember("2", Accounts.GroupEntry("Maya", dummyLink)),
+                    Accounts.GroupMember("3", Accounts.GroupEntry("Alex", dummyLink)),
+                    Accounts.GroupMember("4", Accounts.GroupEntry("Jordan", null)),
+                    Accounts.GroupMember("5", Accounts.GroupEntry("Leo", null)),
+                ),
+            ),
+        ),
+    )
+    TempoTheme(Appearance(preset = ThemePreset.FOREST, mode = ThemeMode.DARK)) {
+        Scaffold(
+            contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
+            topBar = {
+                TopAppBar(
+                    title = { TimetableChip("Dan College") {} },
+                    actions = { ProfileAvatar("Dan", 32.dp) },
+                )
+            },
+        ) { padding ->
+            Box(Modifier.padding(padding).fillMaxSize()) {
+                FriendsScreen(
+                    timetable = timetable,
+                    collection = collection,
+                    profileName = "Dan",
+                    openTimetable = {},
+                    openProfile = {},
+                    previewAccount = SignedIn("me", "sess", "vault"),
+                    previewSnapshot = snapshot,
+                    previewShared = true,
+                    previewSubTab = 1,
+                )
+                FloatingNavBar(
+                    destination = Destination.MEETUPS,
+                    onSelect = {},
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+        }
+    }
+}

@@ -12,6 +12,14 @@ fun Timetable.replacementDay(date: LocalDate): DatedException = exceptions.first
 fun Timetable.editDate(date: LocalDate, transform: (DatedException) -> DatedException): Timetable =
     copy(schemaVersion = 3, exceptions = exceptions.filterNot { it.date == date.toString() } + transform(replacementDay(date)))
 
+fun Timetable.ensureDayEnabled(day: Int, span: TimeSpan): Timetable {
+    if (days.any { it.day == day }) return this
+    val template = days.firstOrNull()?.time
+    val start = minOf(template?.start ?: (8 * 60 + 45), span.start)
+    val end = maxOf(template?.end ?: (15 * 60 + 15), span.end)
+    return copy(days = (days + DayHours(day, TimeSpan(start, end))).sortedBy { it.day })
+}
+
 fun Timetable.editSessions(date: LocalDate? = null, transform: (List<Session>) -> List<Session>): Timetable =
     if (date == null) copy(sessions = transform(sessions))
     else editDate(date) { it.copy(closed = false, sessions = transform(it.sessions)) }

@@ -1,0 +1,641 @@
+package cc.xdan.tempo.account
+
+import android.app.Activity
+import android.content.Context
+import androidx.credentials.CreatePublicKeyCredentialRequest
+import androidx.credentials.CreatePublicKeyCredentialResponse
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.CreateCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
+import cc.xdan.tempo.data.ShareCrypto
+import cc.xdan.tempo.data.ShareLink
+import cc.xdan.tempo.share.ShareClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.MessageDigest
+import java.util.Base64
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+
+/**
+ * What's kept on the device for an account. [vaultKey] encrypts the cloud copy and the profile; it comes from
+ * the passkey (PRF) or a recovery code, so the server never has it. Null until unlocked on this device.
+ */
+data class SignedIn(val accountId: String, val session: String, val vaultKey: String?)
+
+/** The profile friends see, stored on the server only as ciphertext. [link] is the timetable shared with friends. */
+data class Profile(val name: String, val level: Int, val achievements: Int, val link: cc.xdan.tempo.data.ShareLink? = null) {
+    fun toJson(): ByteArray = JSONObject().put("name", name.take(40)).put("level", level).put("achievements", achievements)
+        .apply { link?.let { put("link", JSONObject().put("id", it.id).put("key", it.key)) } }.toString().toByteArray()
+    companion object {
+        fun fromJson(bytes: ByteArray) = JSONObject(String(bytes)).let { j ->
+            Profile(j.optString("name"), j.optInt("level", 1), j.optInt("achievements"),
+                j.optJSONObject("link")?.let { cc.xdan.tempo.data.ShareLink(it.getString("id"), it.getString("key")) })
+        }
+    }
+}
+
+object AccountStore {
+    private const val ENC_SESSION = "enc_session"
+    private const val ENC_VAULT_KEY = "enc_vaultKey"
+    private const val ROTATED_AT = "sessionRotatedAt"
+    private fun prefs(context: Context) = context.getSharedPreferences("account", Context.MODE_PRIVATE)
+    fun current(context: Context): SignedIn? = prefs(context).let { p ->
+        val id = p.getString("accountId", null) ?: return null
+        val session = SecretPrefs.getOrMigrate(p, ENC_SESSION, "session") ?: return null
+        val vaultKey = SecretPrefs.getOrMigrate(p, ENC_VAULT_KEY, "vaultKey")
+        SignedIn(id, session, vaultKey)
+    }
+    fun save(context: Context, account: SignedIn) {
+        prefs(context).edit().apply {
+            putString("accountId", account.accountId)
+            SecretPrefs.putSealed(this, ENC_SESSION, account.session, "session")
+            SecretPrefs.putSealed(this, ENC_VAULT_KEY, account.vaultKey, "vaultKey")
+            if (!prefs(context).contains(ROTATED_AT)) putLong(ROTATED_AT, System.currentTimeMillis())
+            remove("profileKey")
+        }.apply()
+        ShareClient.session = account.session
+        FriendNotifications.ensureScheduled(context)
+    }
+    fun sessionRotatedAt(context: Context): Long = prefs(context).getLong(ROTATED_AT, 0L)
+    fun updateSession(context: Context, newSession: String) {
+        val current = current(context) ?: return
+        prefs(context).edit().apply {
+            SecretPrefs.putSealed(this, ENC_SESSION, newSession, "session")
+            putLong(ROTATED_AT, System.currentTimeMillis())
+        }.apply()
+        ShareClient.session = newSession
+        val _unused = current
+    }
+    fun clear(context: Context) {
+        prefs(context).edit().clear().apply(); ShareClient.session = null
+        SocialCache.clear()
+        ChatClient.clear()
+        FriendNotifications.ensureScheduled(context)
+    }
+    /** Call once at start so shares made while signed in are account-owned. */
+    fun restore(context: Context) { ShareClient.session = current(context)?.session }
+}
+
+/** Friendly failure; [cancelled] when the person closed the passkey prompt. */
+class AccountException(message: String, val cancelled: Boolean = false) : Exception(message)
+
+/**
+ * Result of signing up or in. [recoveryCode] is a new code to show once (passkey provider without PRF);
+ * [needsRecoveryCode] is set when this device must enter the account's recovery code to unlock the vault.
+ */
+data class AccountResult(val account: SignedIn, val recoveryCode: String? = null, val needsRecoveryCode: String? = null)
+
+/** Passkey sign-up and sign-in against tempo.xdan.cc, the vault key, and the account's encrypted profile. */
+object Accounts {
+    private const val API = "https://${ShareLink.HOST}/api"
+    private val b64 = Base64.getUrlEncoder().withoutPadding()
+    private val unb64 = Base64.getUrlDecoder()
+    /** Fixed PRF input: the passkey turns it into a secret only it can reproduce. */
+    private val prfSalt = b64.encodeToString(MessageDigest.getInstance("SHA-256").digest("tempo-vault-v1".toByteArray()))
+    private fun prfExtension() = JSONObject().put("prf", JSONObject().put("eval", JSONObject().put("first", prfSalt)))
+
+    internal suspend fun call(method: String, path: String, json: JSONObject? = null, bytes: ByteArray? = null, session: String? = null,
+        headers: Map<String, String> = emptyMap()): Triple<Int, ByteArray, Map<String, List<String>>> = withContext(Dispatchers.IO) {
+        val connection = URL(API + path).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = method
+            connection.connectTimeout = 15_000; connection.readTimeout = 30_000
+            connection.setRequestProperty("User-Agent", "Tempo-Android")
+            session?.let { connection.setRequestProperty("X-Tempo-Session", it) }
+            headers.forEach { (k, v) -> connection.setRequestProperty(k, v) }
+            val body = json?.toString()?.toByteArray() ?: bytes
+            if (body != null) {
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", if (json != null) "application/json" else "application/octet-stream")
+                connection.outputStream.use { it.write(body) }
+            }
+            val code = connection.responseCode
+            Triple(code, (if (code >= 400) connection.errorStream else connection.inputStream)?.use { it.readBytes() } ?: ByteArray(0), connection.headerFields.filterKeys { it != null })
+        } catch (e: java.io.IOException) {
+            throw AccountException("Couldn't reach Tempo. Check your connection and try again.")
+        } finally { connection.disconnect() }
+    }
+    internal suspend fun callJsonWithHeaders(method: String, path: String, json: JSONObject? = null, session: String? = null,
+        headers: Map<String, String> = emptyMap()): Triple<Int, String, Map<String, List<String>>> =
+        call(method, path, json, session = session, headers = headers).let { Triple(it.first, String(it.second), it.third) }
+
+    internal suspend fun callJson(method: String, path: String, json: JSONObject? = null, session: String? = null): Pair<Int, String> =
+        call(method, path, json, session = session).let { it.first to String(it.second) }
+
+    internal fun fail(code: Int, body: String): Nothing =
+        throw AccountException(runCatching { JSONObject(body).getString("error") }.getOrNull() ?: "Something went wrong (error $code). Try again.")
+
+    private suspend fun challenge(kind: String, session: String? = null): JSONObject {
+        val (code, body) = callJson("POST", "/auth/challenge", JSONObject().put("kind", kind), session = session)
+        if (code != 200) fail(code, body)
+        return JSONObject(body)
+    }
+
+    private fun deviceName(): String =
+        listOf(android.os.Build.MANUFACTURER, android.os.Build.MODEL)
+            .filter { !it.isNullOrBlank() && it != "unknown" }
+            .joinToString(" ")
+            .trim()
+            .take(48)
+            .ifBlank { "Android device" }
+
+    private fun prfResult(credential: JSONObject): ByteArray? = credential.optJSONObject("clientExtensionResults")?.optJSONObject("prf")
+        ?.optJSONObject("results")?.optString("first")?.takeIf { it.isNotEmpty() }?.let { unb64.decode(it) }
+    /** Key that wraps the vault key, from the passkey's PRF output. */
+    private fun wrapKey(prf: ByteArray) = b64.encodeToString(MessageDigest.getInstance("SHA-256").digest(prf + "tempo-wrap".toByteArray()))
+    /** Key that wraps the vault key, from a recovery code. Slow on purpose. */
+    internal fun recoveryKey(code: String, accountId: String): String {
+        val clean = code.uppercase().filter { it.isLetterOrDigit() }
+        val spec = PBEKeySpec(clean.toCharArray(), accountId.toByteArray(), 210_000, 256)
+        return b64.encodeToString(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
+    }
+    internal fun newRecoveryCode(): String {
+        val alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+        val random = java.security.SecureRandom()
+        return (1..20).map { alphabet[random.nextInt(alphabet.length)] }.chunked(5).joinToString("-") { it.joinToString("") }
+    }
+    internal fun wrap(vaultKey: String, key: String) = b64.encodeToString(ShareCrypto.seal(vaultKey.toByteArray(), key))
+    private fun unwrap(wrapped: String, key: String) = String(ShareCrypto.open(unb64.decode(wrapped), key))
+
+    private suspend fun putVaultKey(session: String, wrapped: String, credentialId: String?) {
+        val (code, body) = callJson("PUT", "/me/vault-key", JSONObject().put("wrapped", wrapped).apply { credentialId?.let { put("credentialId", it) } }, session)
+        if (code != 204) fail(code, body)
+    }
+
+    /** Runs a passkey assertion with PRF; returns the server's answer, the credential ID and the PRF secret if any. */
+    private suspend fun assert(activity: Activity): Triple<JSONObject, String, ByteArray?> {
+        val c = challenge("login")
+        val request = JSONObject().put("challenge", c.getString("challenge")).put("rpId", c.getString("rpId"))
+            .put("timeout", 120_000).put("userVerification", "required").put("allowCredentials", JSONArray()).put("extensions", prfExtension())
+        val result = try {
+            CredentialManager.create(activity).getCredential(activity, GetCredentialRequest(listOf(GetPublicKeyCredentialOption(request.toString()))))
+        } catch (e: GetCredentialCancellationException) { throw AccountException("Cancelled", cancelled = true) }
+        catch (e: NoCredentialException) { throw AccountException("No Tempo passkey on this device. Create an account first.") }
+        catch (e: Exception) { throw AccountException("Couldn't sign in: ${e.message ?: "try again"}") }
+        val credential = JSONObject((result.credential as? PublicKeyCredential)?.authenticationResponseJson ?: throw AccountException("That wasn't a passkey"))
+        val id = credential.getString("id")
+        val (code, body) = callJson(
+            "POST",
+            "/auth/login",
+            JSONObject()
+                .put("challengeId", c.getString("challengeId"))
+                .put("credentialId", id)
+                .put("deviceName", deviceName())
+                .put("response", credential.getJSONObject("response").put("id", id)),
+        )
+        if (code != 200) fail(code, body)
+        return Triple(JSONObject(body), id, prfResult(credential))
+    }
+
+    /** Gives a signed-in account a vault key: wrapped by the passkey's PRF secret, or by a new recovery code. */
+    private suspend fun newVault(accountId: String, session: String, credentialId: String, prf: ByteArray?): AccountResult {
+        val vaultKey = ShareCrypto.newKey()
+        return if (prf != null) {
+            putVaultKey(session, wrap(vaultKey, wrapKey(prf)), credentialId)
+            AccountResult(SignedIn(accountId, session, vaultKey))
+        } else {
+            val code = newRecoveryCode()
+            putVaultKey(session, wrap(vaultKey, recoveryKey(code, accountId)), null)
+            AccountResult(SignedIn(accountId, session, vaultKey), recoveryCode = code)
+        }
+    }
+
+    /** Creates a passkey and an account, with its vault key ready. [name] labels the passkey. */
+    suspend fun create(activity: Activity, name: String): AccountResult {
+        val c = challenge("register")
+        val label = deviceName()
+        val request = JSONObject()
+            .put("challenge", c.getString("challenge"))
+            .put("rp", JSONObject().put("id", c.getString("rpId")).put("name", "Tempo"))
+            .put("user", JSONObject().put("id", c.getString("userId")).put("name", name.ifBlank { "Tempo" }).put("displayName", name.ifBlank { "Tempo" }))
+            .put("pubKeyCredParams", JSONArray().put(JSONObject().put("type", "public-key").put("alg", -7)).put(JSONObject().put("type", "public-key").put("alg", -257)))
+            .put("timeout", 120_000)
+            .put("attestation", "none")
+            .put("authenticatorSelection", JSONObject().put("residentKey", "required").put("requireResidentKey", true).put("userVerification", "required"))
+            .put("extensions", prfExtension())
+        val result = try {
+            CredentialManager.create(activity).createCredential(activity, CreatePublicKeyCredentialRequest(request.toString())) as CreatePublicKeyCredentialResponse
+        } catch (e: CreateCredentialCancellationException) { throw AccountException("Cancelled", cancelled = true) }
+        catch (e: Exception) { throw AccountException("Couldn't create a passkey: ${e.message ?: "try again"}") }
+        val credential = JSONObject(result.registrationResponseJson)
+        val id = credential.getString("id")
+        val (code, body) = callJson(
+            "POST",
+            "/auth/register",
+            JSONObject()
+                .put("challengeId", c.getString("challengeId"))
+                .put("label", label)
+                .put("deviceName", label)
+                .put("response", credential.getJSONObject("response").put("id", id)),
+        )
+        if (code != 201) fail(code, body)
+        val json = JSONObject(body)
+        val accountId = json.getString("accountId"); val session = json.getString("session")
+        // Some providers only give the PRF secret when signing in, not when creating; ask once more if it supports PRF.
+        var prf = prfResult(credential)
+        val supportsPrf = credential.optJSONObject("clientExtensionResults")?.optJSONObject("prf")?.optBoolean("enabled") == true
+        if (prf == null && supportsPrf) prf = runCatching { assert(activity).third }.getOrNull()
+        return newVault(accountId, session, id, prf)
+    }
+
+    /** Signs in with a passkey and unlocks the vault key on this device when it can. */
+    suspend fun signIn(activity: Activity): AccountResult {
+        val (json, credentialId, prf) = assert(activity)
+        val accountId = json.getString("accountId"); val session = json.getString("session")
+        val wrapped = json.optString("wrappedVault").takeIf { it.isNotEmpty() && it != "null" }
+        val recovery = json.optString("recoveryVault").takeIf { it.isNotEmpty() && it != "null" }
+        if (wrapped != null && prf != null) return AccountResult(SignedIn(accountId, session, unwrap(wrapped, wrapKey(prf))))
+        if (recovery != null) return AccountResult(SignedIn(accountId, session, null), needsRecoveryCode = recovery)
+        // An account from before cloud saving: set its vault up now.
+        return newVault(accountId, session, credentialId, prf)
+    }
+
+    /** Unlocks the vault key with the account's recovery code. */
+    fun unlockWithCode(account: SignedIn, wrapped: String, code: String): SignedIn = try {
+        account.copy(vaultKey = unwrap(wrapped, recoveryKey(code, account.accountId)))
+    } catch (e: Exception) { throw AccountException("That recovery code doesn't match. Check it and try again.") }
+
+    /** Key for the profile, shared with friends. Derived from the vault key, which itself is never shared. */
+    fun profileKey(account: SignedIn): String? = account.vaultKey?.let { b64.encodeToString(MessageDigest.getInstance("SHA-256").digest((it + "tempo-profile").toByteArray())) }
+
+    suspend fun saveProfile(account: SignedIn, profile: Profile) {
+        val key = profileKey(account) ?: return
+        val (code, body) = call("PUT", "/me/profile", bytes = ShareCrypto.seal(profile.toJson(), key), session = account.session)
+        if (code != 204) fail(code, String(body))
+    }
+
+    /** IDs of links this account owns. */
+    suspend fun ownedShares(account: SignedIn): Set<String> {
+        val (code, body) = callJson("GET", "/me", session = account.session)
+        if (code != 200) fail(code, body)
+        val ids = JSONObject(body).getJSONArray("shares")
+        return (0 until ids.length()).map { ids.getString(it) }.toSet()
+    }
+
+    /** The cloud copy: revision and ciphertext, or null when nothing is saved yet. */
+    suspend fun getVault(account: SignedIn): Pair<Long, ByteArray>? {
+        val (code, body, headers) = call("GET", "/me/vault", session = account.session)
+        if (code == 404) return null
+        if (code != 200) fail(code, String(body))
+        return (headers.entries.firstOrNull { it.key.equals("x-tempo-rev", true) }?.value?.firstOrNull()?.toLongOrNull() ?: 0L) to body
+    }
+    /** Saves the cloud copy if [rev] is still the latest; returns the new revision, or null when another device saved first. */
+    suspend fun putVault(account: SignedIn, rev: Long, body: ByteArray): Long? {
+        val (code, response) = call("PUT", "/me/vault", bytes = body, session = account.session, headers = mapOf("X-Tempo-Rev" to rev.toString()))
+        if (code == 412) return null
+        if (code != 200) fail(code, String(response))
+        return JSONObject(String(response)).getLong("rev")
+    }
+
+    // ---- Friends ----
+    data class Person(
+        val accountId: String,
+        val profile: Profile?,
+        val handle: String? = null,
+        val displayName: String? = null,
+    )
+    data class Request(
+        val id: String,
+        val accountId: String,
+        val profileKey: String?,
+        val profile: Profile?,
+        val handle: String? = null,
+        val displayName: String? = null,
+    )
+    data class Friends(val friends: List<Person>, val incoming: List<Request>, val outgoing: Set<String>)
+    data class HandleProfile(
+        val accountId: String,
+        val handle: String,
+        val displayName: String,
+        val isFriend: Boolean = false,
+        val isSelf: Boolean = false,
+        val outgoingRequest: Boolean = false,
+    )
+
+    private fun openProfile(blob: String?, key: String?): Profile? =
+        if (blob == null || key == null || blob == "null") null else runCatching { Profile.fromJson(ShareCrypto.open(unb64.decode(blob), key)) }.getOrNull()
+
+    /** A new invite link; the fragment carries this account's profile key, so only people you send it to can read your profile. */
+    suspend fun invite(account: SignedIn): String {
+        val key = profileKey(account) ?: throw AccountException("Unlock cloud saving first.")
+        val (code, body) = callJson("POST", "/friends/invite", JSONObject(), account.session)
+        if (code != 201) fail(code, body)
+        return "https://${ShareLink.HOST}/f/${JSONObject(body).getString("inviteId")}#k=$key"
+    }
+
+    /** Sends a friend request from an invite link. Returns the inviter's account ID and profile key. */
+    suspend fun request(account: SignedIn, inviteId: String, theirKey: String): String {
+        val mine = profileKey(account) ?: throw AccountException("Unlock cloud saving first.")
+        val payload = b64.encodeToString(ShareCrypto.seal(mine.toByteArray(), theirKey))
+        val (code, body) = callJson("POST", "/friends/request", JSONObject().put("inviteId", inviteId).put("payload", payload), account.session)
+        if (code != 200 && code != 201) fail(code, body)
+        return JSONObject(body).getString("accountId")
+    }
+
+    /** Friends and requests, with profiles decrypted using the keys this device knows. */
+    suspend fun friends(account: SignedIn, keys: Map<String, String>): Friends {
+        val mine = profileKey(account)
+        val (code, body) = callJson("GET", "/friends", session = account.session)
+        if (code != 200) fail(code, body)
+        val json = JSONObject(body)
+        val friends = json.getJSONArray("friends").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+            .map { obj ->
+                val id = obj.getString("accountId")
+                val handle = obj.optString("handle").takeIf { s -> s.isNotBlank() && s != "null" }
+                val displayName = obj.optString("displayName").takeIf { s -> s.isNotBlank() && s != "null" }
+                val prof = openProfile(obj.optString("profile"), keys[id])
+                    ?: displayName?.let { Profile(it, 1, 0, null) }
+                Person(id, prof, handle, displayName)
+            }
+        val incoming = json.getJSONArray("incoming").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.map { r ->
+            val theirKey = mine?.let { k -> runCatching { String(ShareCrypto.open(unb64.decode(r.getString("payload")), k)) }.getOrNull() }
+            val handle = r.optString("handle").takeIf { s -> s.isNotBlank() && s != "null" }
+            val displayName = r.optString("displayName").takeIf { s -> s.isNotBlank() && s != "null" }
+            val prof = openProfile(r.optString("profile"), theirKey)
+                ?: displayName?.let { Profile(it, 1, 0, null) }
+            Request(r.getString("id"), r.getString("accountId"), theirKey, prof, handle, displayName)
+        }
+        val outgoing = json.getJSONArray("outgoing").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("accountId") }.toSet() }
+        return Friends(friends, incoming, outgoing)
+    }
+
+    suspend fun accept(account: SignedIn, requestId: String) {
+        val (code, body) = callJson("POST", "/friends/accept/$requestId", JSONObject(), account.session)
+        if (code != 200) fail(code, body)
+    }
+
+    /** Unfriend, decline or cancel. */
+    suspend fun removeFriend(account: SignedIn, accountId: String) {
+        val (code, body) = callJson("POST", "/friends/remove/$accountId", JSONObject(), account.session)
+        if (code != 204) fail(code, body)
+    }
+
+    // ---- Handles ----
+    fun normalizeHandle(raw: String): String = raw.trim().removePrefix("@").lowercase()
+
+    suspend fun myHandle(account: SignedIn): String? {
+        val (code, body) = callJson("GET", "/handles/me", session = account.session)
+        if (code != 200) fail(code, body)
+        return JSONObject(body).optString("handle").takeIf { it.isNotBlank() && it != "null" }
+    }
+
+    suspend fun setHandle(account: SignedIn, handle: String, displayName: String): String {
+        val clean = normalizeHandle(handle)
+        val (code, body) = callJson(
+            "PUT",
+            "/handles/me",
+            JSONObject().put("handle", clean).put("displayName", displayName.trim().take(40).ifBlank { "Tempo user" }),
+            account.session,
+        )
+        if (code != 200) fail(code, body)
+        return JSONObject(body).getString("handle")
+    }
+
+    suspend fun lookupHandle(account: SignedIn, handle: String): HandleProfile? {
+        val clean = normalizeHandle(handle)
+        if (clean.isEmpty()) return null
+        val encoded = java.net.URLEncoder.encode(clean, "UTF-8")
+        val (code, body) = callJson("GET", "/handles/$encoded", session = account.session)
+        if (code == 404) return null
+        if (code != 200) fail(code, body)
+        val j = JSONObject(body)
+        return HandleProfile(
+            accountId = j.getString("accountId"),
+            handle = j.getString("handle"),
+            displayName = j.getString("displayName"),
+            isFriend = j.optBoolean("isFriend"),
+            isSelf = j.optBoolean("isSelf"),
+            outgoingRequest = j.optBoolean("outgoingRequest"),
+        )
+    }
+
+    suspend fun requestByHandle(account: SignedIn, handle: String): String {
+        val clean = normalizeHandle(handle)
+        val (code, body) = callJson("POST", "/friends/request", JSONObject().put("handle", clean), account.session)
+        if (code != 200 && code != 201) fail(code, body)
+        return JSONObject(body).getString("accountId")
+    }
+
+    // ---- Groups ----
+    data class GroupEntry(val name: String, val link: ShareLink? = null) {
+        fun toJson(): ByteArray = JSONObject().put("name", name.take(40))
+            .apply { link?.let { put("link", JSONObject().put("id", it.id).put("key", it.key)) } }.toString().toByteArray()
+        companion object {
+            fun fromJson(bytes: ByteArray) = JSONObject(String(bytes)).let { j ->
+                GroupEntry(j.optString("name"),
+                    j.optJSONObject("link")?.let { ShareLink(it.getString("id"), it.getString("key")) })
+            }
+        }
+    }
+    data class GroupMember(val accountId: String, val entry: GroupEntry?)
+    data class Group(val id: String, val name: String, val ownerId: String, val isOwner: Boolean, val rev: Long, val members: List<GroupMember>)
+
+    private fun openString(blob: String?, key: String?): String? =
+        if (blob == null || key == null) null else runCatching { String(ShareCrypto.open(unb64.decode(blob), key)) }.getOrNull()
+    private fun openEntry(blob: String?, key: String?): GroupEntry? =
+        if (blob == null || key == null) null else runCatching { GroupEntry.fromJson(ShareCrypto.open(unb64.decode(blob), key)) }.getOrNull()
+
+    fun groupInviteLink(groupId: String, groupKey: String): String = "https://${ShareLink.HOST}/g/$groupId#k=$groupKey"
+
+    /** Groups this account belongs to, with names and member entries decrypted using known group keys. */
+    suspend fun groups(account: SignedIn, keys: Map<String, String>): List<Group> {
+        val (code, body) = callJson("GET", "/groups", session = account.session)
+        if (code != 200) fail(code, body)
+        val arr = JSONObject(body).getJSONArray("groups")
+        return (0 until arr.length()).map { i ->
+            val g = arr.getJSONObject(i)
+            val id = g.getString("id")
+            val key = keys[id]
+            val name = openString(g.optString("nameBlob"), key)?.ifBlank { null } ?: "Group"
+            val mArr = g.getJSONArray("members")
+            val members = (0 until mArr.length()).map { j ->
+                val m = mArr.getJSONObject(j)
+                GroupMember(m.getString("accountId"), openEntry(m.optString("entryBlob"), key))
+            }
+            Group(id, name, g.getString("ownerId"), g.optBoolean("isOwner"), g.optLong("rev", 1L), members)
+        }
+    }
+
+    /** Creates an encrypted group and returns `(groupId, groupKey)`. */
+    suspend fun createGroup(account: SignedIn, name: String, entry: GroupEntry): Pair<String, String> {
+        val groupKey = ShareCrypto.newKey()
+        val nameBlob = b64.encodeToString(ShareCrypto.seal(name.trim().take(40).toByteArray(), groupKey))
+        val entryBlob = b64.encodeToString(ShareCrypto.seal(entry.toJson(), groupKey))
+        val (code, body) = callJson("POST", "/groups", JSONObject().put("nameBlob", nameBlob).put("entryBlob", entryBlob), account.session)
+        if (code != 201) fail(code, body)
+        return JSONObject(body).getString("id") to groupKey
+    }
+
+    suspend fun joinGroup(account: SignedIn, groupId: String, groupKey: String, entry: GroupEntry) {
+        val entryBlob = b64.encodeToString(ShareCrypto.seal(entry.toJson(), groupKey))
+        val (code, body) = callJson("POST", "/groups/$groupId/join", JSONObject().put("entryBlob", entryBlob), account.session)
+        if (code != 200) fail(code, body)
+    }
+
+    suspend fun updateGroupEntry(account: SignedIn, groupId: String, groupKey: String, entry: GroupEntry) {
+        val entryBlob = b64.encodeToString(ShareCrypto.seal(entry.toJson(), groupKey))
+        val (code, body) = callJson("PUT", "/groups/$groupId/entry", JSONObject().put("entryBlob", entryBlob), account.session)
+        if (code != 200) fail(code, body)
+    }
+
+    suspend fun leaveGroup(account: SignedIn, groupId: String) {
+        val (code, body) = callJson("POST", "/groups/$groupId/leave", JSONObject(), account.session)
+        if (code != 204) fail(code, body)
+    }
+
+    suspend fun removeGroupMember(account: SignedIn, groupId: String, memberId: String) {
+        val (code, body) = callJson("DELETE", "/groups/$groupId/members/$memberId", session = account.session)
+        if (code != 204) fail(code, body)
+    }
+
+    suspend fun deleteGroup(account: SignedIn, groupId: String) {
+        val (code, body) = callJson("DELETE", "/groups/$groupId", session = account.session)
+        if (code != 204) fail(code, body)
+    }
+
+    // ---- Passkeys, recovery & sessions ----
+    data class PasskeyInfo(val id: String, val label: String?, val createdAt: Long, val hasWrappedVault: Boolean)
+    data class PasskeysState(val passkeys: List<PasskeyInfo>, val hasRecoveryVault: Boolean)
+    data class SessionInfo(
+        val id: String,
+        val deviceName: String,
+        val createdAt: Long,
+        val lastUsedAt: Long,
+        val expiresAt: Long,
+        val current: Boolean,
+    )
+
+    suspend fun passkeys(account: SignedIn): PasskeysState {
+        val (code, body) = callJson("GET", "/me/passkeys", session = account.session)
+        if (code != 200) fail(code, body)
+        val j = JSONObject(body)
+        val arr = j.getJSONArray("passkeys")
+        val list = (0 until arr.length()).map { i ->
+            val p = arr.getJSONObject(i)
+            PasskeyInfo(
+                id = p.getString("id"),
+                label = p.optString("label").takeIf { it.isNotBlank() && it != "null" },
+                createdAt = p.optLong("createdAt", 0L),
+                hasWrappedVault = p.optBoolean("hasWrappedVault", false),
+            )
+        }
+        return PasskeysState(list, j.optBoolean("hasRecoveryVault", false))
+    }
+
+    suspend fun addPasskey(activity: Activity, account: SignedIn, label: String = deviceName()): PasskeyInfo {
+        val c = challenge("add-passkey", session = account.session)
+        val exclude = JSONArray().apply {
+            val arr = c.optJSONArray("excludeCredentials") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                put(JSONObject().put("type", "public-key").put("id", arr.getString(i)))
+            }
+        }
+        val cleanLabel = label.trim().take(40).ifBlank { deviceName() }
+        val request = JSONObject()
+            .put("challenge", c.getString("challenge"))
+            .put("rp", JSONObject().put("id", c.getString("rpId")).put("name", "Tempo"))
+            .put("user", JSONObject().put("id", c.getString("userId")).put("name", "Tempo").put("displayName", "Tempo"))
+            .put("pubKeyCredParams", JSONArray().put(JSONObject().put("type", "public-key").put("alg", -7)).put(JSONObject().put("type", "public-key").put("alg", -257)))
+            .put("excludeCredentials", exclude)
+            .put("timeout", 120_000)
+            .put("attestation", "none")
+            .put("authenticatorSelection", JSONObject().put("residentKey", "required").put("requireResidentKey", true).put("userVerification", "required"))
+            .put("extensions", prfExtension())
+        val result = try {
+            CredentialManager.create(activity).createCredential(activity, CreatePublicKeyCredentialRequest(request.toString())) as CreatePublicKeyCredentialResponse
+        } catch (e: CreateCredentialCancellationException) { throw AccountException("Cancelled", cancelled = true) }
+        catch (e: Exception) { throw AccountException("Couldn't add passkey: ${e.message ?: "try again"}") }
+        val credential = JSONObject(result.registrationResponseJson)
+        val id = credential.getString("id")
+        val prf = prfResult(credential)
+        val wrappedVault = if (prf != null && account.vaultKey != null) wrap(account.vaultKey, wrapKey(prf)) else null
+        val payload = JSONObject()
+            .put("challengeId", c.getString("challengeId"))
+            .put("label", cleanLabel)
+            .put("response", credential.getJSONObject("response").put("id", id))
+            .apply { wrappedVault?.let { put("wrappedVault", it) } }
+        val (code, body) = callJson("POST", "/me/passkeys", payload, session = account.session)
+        if (code != 201) fail(code, body)
+        val created = JSONObject(body)
+        return PasskeyInfo(
+            id = created.getString("id"),
+            label = created.optString("label").takeIf { it.isNotBlank() && it != "null" },
+            createdAt = created.optLong("createdAt", System.currentTimeMillis()),
+            hasWrappedVault = wrappedVault != null,
+        )
+    }
+
+    suspend fun removePasskey(account: SignedIn, credentialId: String) {
+        val (code, body) = callJson("DELETE", "/me/passkeys/$credentialId", session = account.session)
+        if (code != 204) fail(code, body)
+    }
+
+    /** Generates a new recovery code and rewraps the current vault key on the server. */
+    suspend fun regenerateRecoveryCode(account: SignedIn): String {
+        val vaultKey = account.vaultKey ?: throw AccountException("Unlock cloud saving first.")
+        val code = newRecoveryCode()
+        putVaultKey(account.session, wrap(vaultKey, recoveryKey(code, account.accountId)), null)
+        return code
+    }
+
+    suspend fun sessions(account: SignedIn): List<SessionInfo> {
+        val (code, body) = callJson("GET", "/me/sessions", session = account.session)
+        if (code != 200) fail(code, body)
+        val arr = JSONObject(body).getJSONArray("sessions")
+        return (0 until arr.length()).map { i ->
+            val s = arr.getJSONObject(i)
+            SessionInfo(
+                id = s.getString("id"),
+                deviceName = s.optString("deviceName", "Android device"),
+                createdAt = s.optLong("createdAt", 0L),
+                lastUsedAt = s.optLong("lastUsedAt", 0L),
+                expiresAt = s.optLong("expiresAt", 0L),
+                current = s.optBoolean("current", false),
+            )
+        }
+    }
+
+    suspend fun revokeSession(account: SignedIn, sessionId: String) {
+        val (code, body) = callJson("DELETE", "/me/sessions/$sessionId", session = account.session)
+        if (code != 204) fail(code, body)
+    }
+
+    suspend fun revokeOtherSessions(account: SignedIn) {
+        val (code, body) = callJson("DELETE", "/me/sessions", session = account.session)
+        if (code != 204) fail(code, body)
+    }
+
+    /** Rotates the session token when older than 7 days, persisting the new token in [AccountStore]. */
+    suspend fun maybeRotateSession(context: Context, account: SignedIn): SignedIn {
+        val age = System.currentTimeMillis() - AccountStore.sessionRotatedAt(context)
+        if (age < 7L * 86_400_000L) return account
+        val (code, body) = runCatching { callJson("POST", "/me/session/rotate", JSONObject(), session = account.session) }
+            .getOrElse { return account }
+        if (code == 401) {
+            AccountStore.clear(context)
+            throw AccountException("Signed out")
+        }
+        if (code != 200) return account
+        val newToken = runCatching { JSONObject(body).getString("session") }.getOrNull() ?: return account
+        AccountStore.updateSession(context, newToken)
+        return account.copy(session = newToken)
+    }
+
+    /** Ends this device's session. */
+    suspend fun signOut(account: SignedIn) { runCatching { call("DELETE", "/me/session", session = account.session) } }
+
+    /** Deletes the account, its passkey record, sessions, profile, cloud copy and every link it owns. */
+    suspend fun delete(account: SignedIn) {
+        val (code, body) = call("DELETE", "/me", session = account.session)
+        if (code != 204 && code != 401) fail(code, String(body))
+    }
+}

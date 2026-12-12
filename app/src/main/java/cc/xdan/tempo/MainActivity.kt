@@ -14,10 +14,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 class MainActivity : ComponentActivity() {
     private var shareIntent by mutableStateOf<String?>(null)
+    private var friendInvite by mutableStateOf<Pair<String, String>?>(null)
+    private var groupInvite by mutableStateOf<Pair<String, String>?>(null)
+    private var openFriends by mutableStateOf(false)
+    private var openThreadId by mutableStateOf<String?>(null)
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         shareLinkOf(intent)?.let { shareIntent = it }
+        inviteOf(intent)?.let { friendInvite = it }
+        groupInviteOf(intent)?.let { groupInvite = it }
+        if (intent.getStringExtra("openDestination") == "FRIENDS") openFriends = true
+        intent.getStringExtra("openThreadId")?.let { openThreadId = it }
     }
 
     override fun onStop() {
@@ -27,16 +35,34 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        cc.xdan.tempo.account.AccountStore.restore(this)
+        cc.xdan.tempo.account.FriendNotifications.ensureScheduled(applicationContext)
         enableEdgeToEdge()
         val repository = TimetableRepository(applicationContext)
         if (savedInstanceState == null) intent?.let(::shareLinkOf)?.let { shareIntent = it }
+        if (savedInstanceState == null) intent?.let(::inviteOf)?.let { friendInvite = it }
+        if (savedInstanceState == null) intent?.let(::groupInviteOf)?.let { groupInvite = it }
+        if (savedInstanceState == null && intent?.getStringExtra("openDestination") == "FRIENDS") openFriends = true
+        if (savedInstanceState == null) intent?.getStringExtra("openThreadId")?.let { openThreadId = it }
         setContent {
             val model: TempoViewModel = viewModel(factory = object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T = TempoViewModel(repository) as T
             })
-            TempoApp(model)
+            TempoApp(
+                model = model,
+                openFriends = openFriends,
+                onOpenedFriends = { openFriends = false },
+                openThreadId = openThreadId,
+                onOpenedThread = { openThreadId = null },
+            )
             val current by model.state.collectAsStateWithLifecycle()
+            friendInvite?.let { invite -> cc.xdan.tempo.ui.FriendInviteSheet(invite.first, invite.second) { friendInvite = null } }
+            groupInvite?.let { invite ->
+                cc.xdan.tempo.ui.GroupJoinSheet(invite.first, invite.second, current.collection, current.collection?.profileName ?: "") {
+                    groupInvite = null
+                }
+            }
             LaunchedEffect(current.collection) { cc.xdan.tempo.widgets.WidgetRefresh.start(applicationContext) }
             // A tapped share link opens once the timetables have loaded.
             LaunchedEffect(current.collection != null, shareIntent) {
@@ -57,3 +83,21 @@ class MainActivity : ComponentActivity() {
 private fun shareLinkOf(intent: android.content.Intent): String? = intent.data?.takeIf {
     (it.scheme == "https" && it.host == "tempo.xdan.cc" && it.path?.startsWith("/t/") == true) || (it.scheme == "tempo" && it.host == "t")
 }?.toString()
+
+/** A friend invite: tempo.xdan.cc/f/<invite>#k=<their profile key>. */
+private fun inviteOf(intent: android.content.Intent): Pair<String, String>? = intent.data?.takeIf {
+    it.scheme == "https" && it.host == "tempo.xdan.cc" && it.path?.startsWith("/f/") == true
+}?.let { uri ->
+    val id = uri.path!!.removePrefix("/f/").takeIf { it.matches(Regex("[A-Za-z0-9_-]{22}")) } ?: return null
+    val key = uri.fragment?.removePrefix("k=")?.takeIf { it.length in 40..50 } ?: return null
+    id to key
+}
+
+/** A group invite: tempo.xdan.cc/g/<groupId>#k=<group key>. */
+private fun groupInviteOf(intent: android.content.Intent): Pair<String, String>? = intent.data?.takeIf {
+    it.scheme == "https" && it.host == "tempo.xdan.cc" && it.path?.startsWith("/g/") == true
+}?.let { uri ->
+    val id = uri.path!!.removePrefix("/g/").takeIf { it.matches(Regex("[A-Za-z0-9_-]{22}")) } ?: return null
+    val key = uri.fragment?.removePrefix("k=")?.takeIf { it.length in 40..50 } ?: return null
+    id to key
+}

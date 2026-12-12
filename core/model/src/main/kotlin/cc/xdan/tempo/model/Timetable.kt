@@ -46,6 +46,8 @@ data class PeriodTemplate(val id: String, val name: String, val time: TimeSpan, 
 enum class ThemePreset { FOREST, OCEAN, AMBER, MATERIAL_YOU, RED, VIOLET, ROSE }
 @Serializable
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+@Serializable
+enum class ExpressiveFeel { EXPRESSIVE, CALM }
 
 @Serializable
 data class Appearance(
@@ -56,6 +58,7 @@ data class Appearance(
     val blockStyle: BlockStyle = BlockStyle.FILLED,
     val breakStyle: BlockStyle? = null,
     val showLocations: Boolean = true,
+    val feel: ExpressiveFeel = ExpressiveFeel.EXPRESSIVE,
 ) {
     // Keep the first milestone's wallpaper switch readable when migrating saved state.
     val effectiveBreakStyle: BlockStyle get() = breakStyle ?: blockStyle
@@ -195,7 +198,7 @@ fun parseMinute(text: String): Int? {
 }
 
 @Serializable
-data class SavedTimetable(val id: String, val timetable: Timetable) {
+data class SavedTimetable(val id: String, val timetable: Timetable, val updatedAt: Long = 0L) {
     init { require(id.isNotBlank()) }
 }
 
@@ -211,6 +214,8 @@ data class TimetableCollection(
     val progress: ProgressMode? = null,
     /** App-wide: whether achievement notices appear. */
     val achievements: Boolean = true,
+    /** Deleted timetable IDs -> deletion epoch millis, so cloud sync does not resurrect deleted timetables. */
+    val tombstones: Map<String, Long> = emptyMap(),
 ) {
     init {
         require(format == "cc.xdan.tempo.library" && formatVersion == 1) { "Unsupported timetable collection" }
@@ -221,16 +226,39 @@ data class TimetableCollection(
     val active: Timetable get() = timetables.first { it.id == activeId }.timetable
     fun update(id: String, transform: (Timetable) -> Timetable): TimetableCollection {
         require(timetables.any { it.id == id }) { "Timetable no longer exists" }
-        return copy(timetables = timetables.map { if (it.id == id) it.copy(timetable = transform(it.timetable)) else it })
+        val now = System.currentTimeMillis()
+        return copy(
+            timetables = timetables.map { if (it.id == id) it.copy(timetable = transform(it.timetable), updatedAt = now) else it },
+            tombstones = tombstones - id,
+        )
     }
-    fun add(id: String, timetable: Timetable): TimetableCollection =
-        copy(activeId = id, timetables = timetables + SavedTimetable(id, timetable))
+    fun add(id: String, timetable: Timetable): TimetableCollection {
+        val now = System.currentTimeMillis()
+        return copy(
+            activeId = id,
+            timetables = timetables + SavedTimetable(id, timetable, updatedAt = now),
+            tombstones = tombstones - id,
+        )
+    }
     fun select(id: String): TimetableCollection = copy(activeId = id)
     fun remove(id: String): TimetableCollection {
         require(timetables.any { it.id == id }) { "Timetable no longer exists" }
         require(timetables.size > 1) { "Keep at least one timetable" }
+        val now = System.currentTimeMillis()
+        val cutoff = now - 90L * 86_400_000L
+        val nextTombstones = (tombstones + (id to now)).filterValues { it >= cutoff }
         val remaining = timetables.filterNot { it.id == id }
-        return copy(activeId = if (activeId == id) remaining.first().id else activeId, timetables = remaining)
+        val remainingOwn = remaining.filter { it.timetable.person == null }
+        if (remainingOwn.isEmpty()) {
+            val freshId = java.util.UUID.randomUUID().toString()
+            return copy(activeId = freshId, timetables = remaining + SavedTimetable(freshId, Timetable()), tombstones = nextTombstones)
+        }
+        val nextActive = if (activeId == id || remaining.firstOrNull { it.id == activeId }?.timetable?.person != null) {
+            remainingOwn.first().id
+        } else {
+            activeId
+        }
+        return copy(activeId = nextActive, timetables = remaining, tombstones = nextTombstones)
     }
 }
 

@@ -1,9 +1,12 @@
 // Tempo share Worker. Stores opaque ciphertext; keys live only in link fragments and on devices.
 const MAX_BODY = 64 * 1024;
+const MAX_VAULT = 1024 * 1024;
 const DAY = 86_400_000;
 const LIFETIME = 180 * DAY;
 const TOMBSTONE = 30 * DAY;
 const ID = /^[A-Za-z0-9_-]{22}$/;
+const HANDLE = /^[a-z0-9_]{3,24}$/;
+const cleanHandle = (raw) => (typeof raw === "string" ? raw.trim().replace(/^@+/, "").toLowerCase() : "");
 
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const random = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
@@ -13,7 +16,39 @@ async function sha256(text) {
 }
 const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), {
   status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
-const problem = (status, message) => json({ error: message }, status);
+const problem = (status, message, headers = {}) => json({ error: message }, status, headers);
+
+/** Structured JSON logging; never logs secrets, tokens, raw IPs, or plaintext user data. */
+function logEvent(level, event, details = {}) {
+  const entry = { ts: new Date().toISOString(), level, event, ...details };
+  if (level === "error") console.error(JSON.stringify(entry));
+  else console.log(JSON.stringify(entry));
+}
+
+async function clientIpHash(request) {
+  const ip = request.headers.get("cf-connecting-ip") || "unknown";
+  return (await sha256(ip)).slice(0, 16);
+}
+
+/** Fixed-window atomic rate limiter backed by D1. */
+async function rateLimit(env, scope, key, limit, windowMs) {
+  const now = Date.now();
+  const resetAt = now + windowMs;
+  const fullKey = `${scope}:${key}`;
+  const row = await env.DB.prepare(
+    `INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)
+     ON CONFLICT(key) DO UPDATE SET
+       count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+       reset_at = CASE WHEN rate_limits.reset_at <= ? THEN ? ELSE rate_limits.reset_at END
+     RETURNING count, reset_at`
+  ).bind(fullKey, resetAt, now, now, resetAt).first();
+  if (row && row.count > limit) {
+    const retryAfter = Math.max(1, Math.ceil((row.reset_at - now) / 1000));
+    logEvent("warn", "rate_limit", { scope, status: 429, retryAfter });
+    return problem(429, "Too many requests. Try again shortly.", { "retry-after": String(retryAfter) });
+  }
+  return null;
+}
 
 async function readBody(request) {
   const length = Number(request.headers.get("content-length") || 0);
@@ -24,24 +59,761 @@ async function readBody(request) {
 
 async function owner(env, request, id) {
   const token = (request.headers.get("authorization") || "").replace(/^Bearer /, "");
-  if (!token) return null;
-  const row = await env.DB.prepare("SELECT owner_hash, rev, deleted_at FROM shares WHERE id = ?").bind(id).first();
+  const row = await env.DB.prepare("SELECT owner_hash, rev, deleted_at, account_id FROM shares WHERE id = ?").bind(id).first();
   if (!row || row.deleted_at) return null;
-  return row.owner_hash === await sha256(token) ? row : null;
+  if (token && row.owner_hash === await sha256(token)) return row;
+  // Account-owned links can also be managed with the account's session.
+  const signedIn = row.account_id ? await account(env, request) : null;
+  return signedIn && signedIn === row.account_id ? row : null;
+}
+
+// ---- Passkey accounts (WebAuthn). Only public keys, encrypted profiles and hashed session tokens are stored. ----
+const RP_ID = "tempo.xdan.cc";
+const SESSION_LIFETIME = 30 * DAY;
+const CHALLENGE_LIFETIME = 5 * 60_000;
+const fromB64url = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4)), (c) => c.charCodeAt(0));
+const concat = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let i = 0; for (const p of parts) { out.set(p, i); i += p.length; } return out; };
+const digest = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+/** Minimal CBOR decoder: enough for WebAuthn attestation objects and COSE keys. */
+function cbor(bytes) {
+  let i = 0;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const length = (info) => {
+    if (info < 24) return info;
+    if (info === 24) return bytes[i++];
+    if (info === 25) { const v = view.getUint16(i); i += 2; return v; }
+    if (info === 26) { const v = view.getUint32(i); i += 4; return v; }
+    if (info === 27) { const v = Number(view.getBigUint64(i)); i += 8; return v; }
+    throw new Error("Unsupported CBOR length");
+  };
+  const item = () => {
+    const head = bytes[i++], major = head >> 5, info = head & 31;
+    if (major === 7) { if (info === 20) return false; if (info === 21) return true; if (info === 22) return null; throw new Error("Unsupported CBOR simple value"); }
+    const n = length(info);
+    switch (major) {
+      case 0: return n;
+      case 1: return -1 - n;
+      case 2: { const v = bytes.slice(i, i + n); i += n; return v; }
+      case 3: { const v = new TextDecoder().decode(bytes.slice(i, i + n)); i += n; return v; }
+      case 4: return Array.from({ length: n }, item);
+      case 5: { const m = new Map(); for (let k = 0; k < n; k++) m.set(item(), item()); return m; }
+      default: throw new Error("Unsupported CBOR type");
+    }
+  };
+  const value = item();
+  return { value, end: i };
+}
+
+/** Parses authenticator data; with attested credential data when present. */
+function authData(bytes) {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 37) throw new Error("Truncated authenticator data");
+  const flags = bytes[32];
+  const result = { rpIdHash: bytes.slice(0, 32), up: !!(flags & 1), uv: !!(flags & 4), signCount: new DataView(bytes.buffer, bytes.byteOffset).getUint32(33) };
+  if (flags & 64) {
+    if (bytes.length < 55) throw new Error("Truncated attested credential data");
+    const idLength = (bytes[53] << 8) | bytes[54];
+    if (idLength === 0 || bytes.length < 55 + idLength) throw new Error("Invalid credential ID length");
+    result.credentialId = bytes.slice(55, 55 + idLength);
+    result.coseKey = cbor(bytes.slice(55 + idLength)).value;
+  }
+  return result;
+}
+
+/** COSE public key → JWK and algorithm. ES256 and RS256 only. */
+function coseToJwk(key) {
+  if (!(key instanceof Map)) throw new Error("Invalid COSE key");
+  const alg = key.get(3);
+  if (alg === -7 && key.get(1) === 2 && key.get(-1) === 1) return { alg, jwk: { kty: "EC", crv: "P-256", x: b64url(key.get(-2)), y: b64url(key.get(-3)), ext: true } };
+  if (alg === -257 && key.get(1) === 3) return { alg, jwk: { kty: "RSA", n: b64url(key.get(-1)), e: b64url(key.get(-2)), alg: "RS256", ext: true } };
+  throw new Error("Unsupported passkey algorithm");
+}
+
+/** DER ECDSA signature → raw r||s, as WebCrypto expects. */
+function derToRaw(der) {
+  let i = 2;
+  const part = () => { i++; let len = der[i++]; let v = der.slice(i, i + len); i += len; while (v.length > 32 && v[0] === 0) v = v.slice(1); const out = new Uint8Array(32); out.set(v, 32 - v.length); return out; };
+  return concat(part(), part());
+}
+
+/** Origins allowed to use the passkey: the Android app(s), by signing certificate, and the website. */
+function allowedOrigins(env) {
+  const prints = (env.ANDROID_CERT_FINGERPRINTS || "").split(",").concat((env.QA_CERT_FINGERPRINTS || "").split(",")).map((s) => s.trim()).filter(Boolean);
+  return new Set([`https://${RP_ID}`, ...prints.map((p) => "android:apk-key-hash:" + b64url(Uint8Array.from(p.split(":"), (h) => parseInt(h, 16))))]);
+}
+
+async function takeChallenge(env, id) {
+  const row = await env.DB.prepare("SELECT challenge, user_id, expires_at, kind FROM challenges WHERE id = ?").bind(id || "").first();
+  if (!row) return null;
+  await env.DB.prepare("DELETE FROM challenges WHERE id = ?").bind(id).run();
+  return row.expires_at < Date.now() ? null : row;
+}
+
+/** Checks clientDataJSON: type, single-use challenge and origin. Returns its SHA-256. */
+async function checkClientData(env, encoded, type, challenge) {
+  const raw = fromB64url(encoded);
+  const data = JSON.parse(new TextDecoder().decode(raw));
+  if (data.type !== type) throw new Error("Wrong ceremony");
+  if (data.challenge !== challenge) throw new Error("Challenge mismatch");
+  if (!allowedOrigins(env).has(data.origin)) throw new Error("Origin not allowed");
+  return digest(raw);
+}
+
+function cleanDeviceName(raw) {
+  if (typeof raw !== "string") return "Android device";
+  const trimmed = raw.trim().replace(/[\r\n\t]/g, " ").slice(0, 48);
+  return trimmed || "Android device";
+}
+
+async function newSession(env, accountId, deviceName = "Android device") {
+  const now = Date.now();
+  const token = random(32);
+  const sessionId = random(16);
+  const tokenHash = await sha256(token);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM sessions WHERE account_id = ? AND expires_at <= ?").bind(accountId, now),
+    env.DB.prepare(
+      "INSERT INTO sessions (token_hash, account_id, expires_at, id, device_name, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    ).bind(tokenHash, accountId, now + SESSION_LIFETIME, sessionId, cleanDeviceName(deviceName), now, now),
+  ]);
+  return token;
+}
+
+/** The signed-in session for a request, cleaning up expired tokens immediately. */
+async function sessionInfo(env, request) {
+  const token = request.headers.get("x-tempo-session");
+  if (!token) return null;
+  const now = Date.now();
+  const tokenHash = await sha256(token);
+  const row = await env.DB.prepare(
+    "SELECT id, account_id, expires_at, last_used_at, device_name FROM sessions WHERE token_hash = ?"
+  ).bind(tokenHash).first();
+  if (!row) return null;
+  if (row.expires_at <= now) {
+    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+    return null;
+  }
+  if (now - (row.last_used_at || 0) > 3_600_000) {
+    await env.DB.prepare("UPDATE sessions SET last_used_at = ? WHERE token_hash = ?").bind(now, tokenHash).run();
+  }
+  return { id: row.id || tokenHash.slice(0, 16), accountId: row.account_id, tokenHash, expiresAt: row.expires_at, deviceName: row.device_name || "Android device" };
+}
+
+/** The signed-in account for a request, from its session token. */
+async function account(env, request) {
+  const info = await sessionInfo(env, request);
+  return info ? info.accountId : null;
+}
+
+/** Verifies WebAuthn registration attestation and returns { credentialIdB64, jwk, alg, signCount }. */
+async function verifyAttestation(env, response, expectedChallenge) {
+  await checkClientData(env, response.clientDataJSON, "webauthn.create", expectedChallenge);
+  const attestation = cbor(fromB64url(response.attestationObject)).value;
+  if (!(attestation instanceof Map)) throw new Error("Bad attestation object");
+  const data = authData(attestation.get("authData"));
+  if (!equal(data.rpIdHash, await digest(new TextEncoder().encode(RP_ID))) || !data.up || !data.uv || !data.credentialId || !data.coseKey) {
+    throw new Error("Bad authenticator data");
+  }
+  const { alg, jwk } = coseToJwk(data.coseKey);
+  return { credentialIdB64: b64url(data.credentialId), jwk, alg, signCount: data.signCount };
+}
+
+async function auth(request, env, step) {
+  const now = Date.now();
+  if (request.method !== "POST") return problem(405, "Method not allowed");
+  const ipHash = await clientIpHash(request);
+  if (step === "challenge") {
+    const limited = await rateLimit(env, "auth_challenge", ipHash, 20, 60_000);
+    if (limited) return limited;
+    const body = await request.json().catch(() => ({}));
+    const kind = typeof body.kind === "string" ? body.kind : "login";
+    if (kind === "add-passkey") {
+      const me = await account(env, request);
+      if (!me) return problem(401, "Signed out");
+      const id = random(16), challenge = random(32);
+      const existing = await env.DB.prepare("SELECT id FROM passkeys WHERE account_id = ?").bind(me).all();
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM challenges WHERE expires_at < ?").bind(now),
+        env.DB.prepare("INSERT INTO challenges (id, challenge, user_id, expires_at, kind) VALUES (?, ?, ?, ?, ?)").bind(id, challenge, me, now + CHALLENGE_LIFETIME, "add-passkey"),
+      ]);
+      return json({ challengeId: id, challenge, rpId: RP_ID, userId: me, excludeCredentials: (existing.results || []).map((r) => r.id) });
+    }
+    if (kind !== "register" && kind !== "login") return problem(400, "Unknown challenge kind");
+    const id = random(16), challenge = random(32), userId = kind === "register" ? random(16) : null;
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM challenges WHERE expires_at < ?").bind(now),
+      env.DB.prepare("INSERT INTO challenges (id, challenge, user_id, expires_at, kind) VALUES (?, ?, ?, ?, ?)").bind(id, challenge, userId, now + CHALLENGE_LIFETIME, kind),
+    ]);
+    return json({ challengeId: id, challenge, rpId: RP_ID, userId });
+  }
+  if (step === "register") {
+    const limited = await rateLimit(env, "auth_register", ipHash, 10, 10 * 60_000);
+    if (limited) return limited;
+  } else if (step === "login") {
+    const limited = await rateLimit(env, "auth_login", ipHash, 20, 5 * 60_000);
+    if (limited) return limited;
+  } else {
+    return problem(400, "Unknown step");
+  }
+  const body = await request.json().catch(() => ({}));
+  const pending = await takeChallenge(env, body.challengeId);
+  if (!pending) {
+    logEvent("warn", "auth_failed", { step, reason: "expired_or_missing_challenge", status: 400 });
+    return problem(400, "Sign-in took too long. Try again.");
+  }
+  const response = body.response || {};
+  try {
+    if (step === "register" && pending.user_id && (!pending.kind || pending.kind === "register")) {
+      const { credentialIdB64, jwk, alg, signCount } = await verifyAttestation(env, response, pending.challenge);
+      const label = typeof body.label === "string" ? body.label.trim().slice(0, 40) || null : null;
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO accounts (id, created_at) VALUES (?, ?)").bind(pending.user_id, now),
+        env.DB.prepare("INSERT INTO passkeys (id, account_id, public_key, alg, sign_count, created_at, label) VALUES (?, ?, ?, ?, ?, ?, ?)")
+          .bind(credentialIdB64, pending.user_id, JSON.stringify(jwk), alg, signCount, now, label),
+      ]);
+      return json({ accountId: pending.user_id, session: await newSession(env, pending.user_id, body.deviceName) }, 201);
+    }
+    if (step === "login" && !pending.user_id && (!pending.kind || pending.kind === "login")) {
+      const credId = body.credentialId || response.id || "";
+      const key = await env.DB.prepare("SELECT account_id, public_key, alg, sign_count, wrapped_vault FROM passkeys WHERE id = ?").bind(credId).first();
+      if (!key) {
+        logEvent("warn", "auth_failed", { step, reason: "unknown_passkey", status: 404 });
+        return problem(404, "This passkey isn't linked to a Tempo account any more.");
+      }
+      const clientHash = await checkClientData(env, response.clientDataJSON, "webauthn.get", pending.challenge);
+      const raw = fromB64url(response.authenticatorData);
+      const data = authData(raw);
+      if (!equal(data.rpIdHash, await digest(new TextEncoder().encode(RP_ID))) || !data.up || !data.uv) {
+        throw new Error("Bad authenticator data");
+      }
+      const es = key.alg === -7;
+      const publicKey = await crypto.subtle.importKey("jwk", JSON.parse(key.public_key), es ? { name: "ECDSA", namedCurve: "P-256" } : { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+      const signature = fromB64url(response.signature);
+      const ok = await crypto.subtle.verify(es ? { name: "ECDSA", hash: "SHA-256" } : { name: "RSASSA-PKCS1-v1_5" }, publicKey, es ? derToRaw(signature) : signature, concat(raw, clientHash));
+      if (!ok) throw new Error("Signature check failed");
+      if (data.signCount > 0 && data.signCount <= key.sign_count) throw new Error("Passkey counter went backwards");
+      await env.DB.prepare("UPDATE passkeys SET sign_count = ? WHERE id = ?").bind(data.signCount, credId).run();
+      const recovery = await env.DB.prepare("SELECT recovery_vault FROM accounts WHERE id = ?").bind(key.account_id).first();
+      return json({ accountId: key.account_id, session: await newSession(env, key.account_id, body.deviceName), wrappedVault: key.wrapped_vault || null, recoveryVault: recovery?.recovery_vault || null });
+    }
+  } catch (e) {
+    logEvent("warn", "auth_failed", { step, reason: e.message, status: 400 });
+    return problem(400, "Couldn't verify the passkey. " + e.message);
+  }
+  return problem(400, "Unknown step");
+}
+
+async function me(request, env, parts) {
+  const sess = await sessionInfo(env, request);
+  if (!sess) return problem(401, "Signed out");
+  const id = sess.accountId;
+  const part = parts[2];
+  const sub = parts[3];
+  const now = Date.now();
+  if (!part && request.method === "GET") {
+    const row = await env.DB.prepare("SELECT profile, profile_rev, created_at FROM accounts WHERE id = ?").bind(id).first();
+    if (!row) return problem(401, "Signed out");
+    const shares = await env.DB.prepare("SELECT id FROM shares WHERE account_id = ? AND deleted_at IS NULL").bind(id).all();
+    return json({ accountId: id, createdAt: row.created_at, profileRev: row.profile_rev,
+      profile: row.profile ? b64url(new Uint8Array(row.profile)) : null, shares: shares.results.map((r) => r.id) });
+  }
+  if (part === "profile" && request.method === "PUT") {
+    const body = await readBody(request);
+    if (!body || body.length > 8 * 1024) return problem(413, "Profile missing or too large");
+    await env.DB.prepare("UPDATE accounts SET profile = ?, profile_rev = profile_rev + 1 WHERE id = ?").bind(body, id).run();
+    return new Response(null, { status: 204 });
+  }
+  if (part === "vault-key" && request.method === "PUT") {
+    const limited = await rateLimit(env, "vault_key", id, 15, 10 * 60_000);
+    if (limited) return limited;
+    // A wrapped copy of the vault key: for one passkey (PRF) or for a recovery code. Opaque to the server.
+    const body = await request.json().catch(() => ({}));
+    if (typeof body.wrapped !== "string" || body.wrapped.length === 0 || body.wrapped.length > 200) return problem(400, "Bad key");
+    if (body.credentialId) {
+      const res = await env.DB.prepare("UPDATE passkeys SET wrapped_vault = ? WHERE id = ? AND account_id = ?").bind(body.wrapped, body.credentialId, id).run();
+      if (!res.meta?.changes) return problem(404, "Passkey not found");
+    } else {
+      await env.DB.prepare("UPDATE accounts SET recovery_vault = ? WHERE id = ?").bind(body.wrapped, id).run();
+    }
+    return new Response(null, { status: 204 });
+  }
+  if (part === "passkeys") {
+    if (!sub && request.method === "GET") {
+      const rows = await env.DB.prepare("SELECT id, label, created_at, wrapped_vault FROM passkeys WHERE account_id = ? ORDER BY created_at ASC").bind(id).all();
+      const acc = await env.DB.prepare("SELECT recovery_vault FROM accounts WHERE id = ?").bind(id).first();
+      return json({
+        passkeys: (rows.results || []).map((r) => ({ id: r.id, label: r.label || null, createdAt: r.created_at, hasWrappedVault: !!r.wrapped_vault })),
+        hasRecoveryVault: !!acc?.recovery_vault,
+      });
+    }
+    if (!sub && request.method === "POST") {
+      const limited = await rateLimit(env, "add_passkey", id, 15, 10 * 60_000);
+      if (limited) return limited;
+      const body = await request.json().catch(() => ({}));
+      const pending = await takeChallenge(env, body.challengeId);
+      if (!pending || pending.kind !== "add-passkey" || pending.user_id !== id) {
+        logEvent("warn", "auth_failed", { step: "add-passkey", reason: "invalid_challenge", status: 400 });
+        return problem(400, "Passkey setup took too long. Try again.");
+      }
+      const wrappedVault = typeof body.wrappedVault === "string" && body.wrappedVault.length > 0 && body.wrappedVault.length <= 200 ? body.wrappedVault : null;
+      const label = typeof body.label === "string" ? body.label.trim().slice(0, 40) || null : null;
+      try {
+        const { credentialIdB64, jwk, alg, signCount } = await verifyAttestation(env, body.response || {}, pending.challenge);
+        await env.DB.prepare(
+          "INSERT INTO passkeys (id, account_id, public_key, alg, sign_count, created_at, wrapped_vault, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(credentialIdB64, id, JSON.stringify(jwk), alg, signCount, now, wrappedVault, label).run();
+        return json({ id: credentialIdB64, label, createdAt: now }, 201);
+      } catch (e) {
+        logEvent("warn", "auth_failed", { step: "add-passkey", reason: e.message, status: 400 });
+        return problem(400, "Couldn't verify the passkey. " + e.message);
+      }
+    }
+    if (sub && request.method === "DELETE") {
+      const limited = await rateLimit(env, "del_passkey", id, 15, 10 * 60_000);
+      if (limited) return limited;
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM passkeys WHERE account_id = ?").bind(id).first();
+      if ((count?.n || 0) <= 1) return problem(409, "You must keep at least one passkey on your account.");
+      const res = await env.DB.prepare("DELETE FROM passkeys WHERE id = ? AND account_id = ?").bind(sub, id).run();
+      if (!res.meta?.changes) return problem(404, "Passkey not found");
+      return new Response(null, { status: 204 });
+    }
+    return problem(405, "Method not allowed");
+  }
+  if (part === "sessions") {
+    if (!sub && request.method === "GET") {
+      const rows = await env.DB.prepare(
+        "SELECT id, device_name, created_at, last_used_at, expires_at FROM sessions WHERE account_id = ? AND expires_at > ? ORDER BY last_used_at DESC"
+      ).bind(id, now).all();
+      return json({
+        sessions: (rows.results || []).map((r) => ({
+          id: r.id,
+          deviceName: r.device_name || "Android device",
+          createdAt: r.created_at || 0,
+          lastUsedAt: r.last_used_at || 0,
+          expiresAt: r.expires_at,
+          current: r.id === sess.id,
+        })),
+      });
+    }
+    if (!sub && request.method === "DELETE") {
+      await env.DB.prepare("DELETE FROM sessions WHERE account_id = ? AND token_hash != ?").bind(id, sess.tokenHash).run();
+      return new Response(null, { status: 204 });
+    }
+    if (sub && request.method === "DELETE") {
+      const res = await env.DB.prepare("DELETE FROM sessions WHERE id = ? AND account_id = ?").bind(sub, id).run();
+      if (!res.meta?.changes) return problem(404, "Session not found");
+      return new Response(null, { status: 204 });
+    }
+    return problem(405, "Method not allowed");
+  }
+  if (part === "session") {
+    if (sub === "rotate" && request.method === "POST") {
+      const limited = await rateLimit(env, "session_rotate", id, 20, 3_600_000);
+      if (limited) return limited;
+      const newToken = random(32);
+      const newHash = await sha256(newToken);
+      const newExpires = now + SESSION_LIFETIME;
+      const res = await env.DB.prepare(
+        "UPDATE sessions SET token_hash = ?, expires_at = ?, last_used_at = ? WHERE token_hash = ? AND account_id = ?"
+      ).bind(newHash, newExpires, now, sess.tokenHash, id).run();
+      if (!res.meta?.changes) return problem(401, "Signed out");
+      return json({ session: newToken, expiresAt: newExpires });
+    }
+    if (!sub && request.method === "DELETE") {
+      await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(sess.tokenHash).run();
+      return new Response(null, { status: 204 });
+    }
+    return problem(405, "Method not allowed");
+  }
+  if (part === "vault" && request.method === "GET") {
+    const row = await env.DB.prepare("SELECT rev, body FROM vaults WHERE account_id = ?").bind(id).first();
+    if (!row) return problem(404, "Nothing saved yet");
+    return new Response(new Uint8Array(row.body), { headers: { "content-type": "application/octet-stream", "x-tempo-rev": String(row.rev), "cache-control": "no-store" } });
+  }
+  if (part === "vault" && request.method === "PUT") {
+    // Atomic optimistic concurrency: update only if expected revision matches, and verify affected rows.
+    const length = Number(request.headers.get("content-length") || 0);
+    if (length > MAX_VAULT) return problem(413, "Too much to save");
+    const body = new Uint8Array(await request.arrayBuffer());
+    if (!body.length || body.length > MAX_VAULT) return problem(413, "Too much to save");
+    const rawRev = request.headers.get("x-tempo-rev");
+    if (rawRev !== null && !/^\d+$/.test(rawRev)) return problem(400, "Invalid revision header");
+    const expected = rawRev === null ? 0 : Number(rawRev);
+    const rev = expected + 1;
+    let res;
+    if (expected === 0) {
+      res = await env.DB.prepare(
+        "INSERT INTO vaults (account_id, rev, body, updated_at) VALUES (?, 1, ?, ?) ON CONFLICT(account_id) DO NOTHING"
+      ).bind(id, body, now).run();
+    } else {
+      res = await env.DB.prepare(
+        "UPDATE vaults SET rev = ?, body = ?, updated_at = ? WHERE account_id = ? AND rev = ?"
+      ).bind(rev, body, now, id, expected).run();
+    }
+    if (!res.meta?.changes) {
+      const current = await env.DB.prepare("SELECT rev FROM vaults WHERE account_id = ?").bind(id).first();
+      const actualRev = current?.rev || 0;
+      logEvent("info", "vault_conflict", { expectedRev: expected, actualRev });
+      return json({ error: "Changed on another device", rev: actualRev }, 412);
+    }
+    return json({ rev });
+  }
+  if (!part && request.method === "DELETE") {
+    // Atomic cleanup across all related tables; owned links & groups become tombstones so other devices remove their copies.
+    await env.DB.batch([
+      env.DB.prepare("UPDATE shares SET body = NULL, size = 0, deleted_at = COALESCE(deleted_at, ?), account_id = NULL WHERE account_id = ?").bind(now, id),
+      env.DB.prepare("DELETE FROM passkeys WHERE account_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM vaults WHERE account_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM friendships WHERE account_id = ? OR friend_id = ?").bind(id, id),
+      env.DB.prepare("DELETE FROM friend_requests WHERE from_account = ? OR to_account = ?").bind(id, id),
+      env.DB.prepare("DELETE FROM invites WHERE account_id = ?").bind(id),
+      env.DB.prepare("UPDATE groups SET rev = rev + 1 WHERE id IN (SELECT group_id FROM group_members WHERE account_id = ?) AND owner_id != ? AND deleted_at IS NULL").bind(id, id),
+      env.DB.prepare("DELETE FROM group_members WHERE account_id = ? OR group_id IN (SELECT id FROM groups WHERE owner_id = ?)").bind(id, id),
+      env.DB.prepare("DELETE FROM handles WHERE account_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM messages WHERE sender_id = ? OR thread_id GLOB ? OR thread_id GLOB ? OR thread_id IN (SELECT id FROM groups WHERE owner_id = ?)").bind(id, `dm:${id}:*`, `dm:*:${id}`, id),
+      env.DB.prepare("UPDATE groups SET deleted_at = COALESCE(deleted_at, ?), name_blob = X'' WHERE owner_id = ?").bind(now, id),
+      env.DB.prepare("DELETE FROM challenges WHERE user_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM sessions WHERE account_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(id),
+    ]);
+    return new Response(null, { status: 204 });
+  }
+  return problem(405, "Method not allowed");
+}
+
+const INVITE_LIFETIME = 14 * DAY;
+const MAX_FRIENDS = 200;
+
+async function friends(request, env, parts) {
+  const me = await account(env, request);
+  if (!me) return problem(401, "Signed out");
+  const now = Date.now();
+  const [, , step, target] = parts; // ["api", "friends", step?, id?]
+  if (!step && request.method === "GET") {
+    const friendRows = await env.DB.prepare(
+      "SELECT a.id, a.profile, a.profile_rev, h.handle, h.display_name FROM friendships f JOIN accounts a ON a.id = f.friend_id LEFT JOIN handles h ON h.account_id = f.friend_id WHERE f.account_id = ?"
+    ).bind(me).all();
+    const incoming = await env.DB.prepare(
+      "SELECT r.id, r.from_account, r.payload, a.profile, h.handle, h.display_name FROM friend_requests r JOIN accounts a ON a.id = r.from_account LEFT JOIN handles h ON h.account_id = r.from_account WHERE r.to_account = ?"
+    ).bind(me).all();
+    const outgoing = await env.DB.prepare("SELECT id, to_account FROM friend_requests WHERE from_account = ?").bind(me).all();
+    const blob = (b) => (b ? b64url(new Uint8Array(b)) : null);
+    return json({
+      friends: friendRows.results.map((r) => ({ accountId: r.id, profile: blob(r.profile), profileRev: r.profile_rev, handle: r.handle || null, displayName: r.display_name || null })),
+      incoming: incoming.results.map((r) => ({ id: r.id, accountId: r.from_account, payload: r.payload, profile: blob(r.profile), handle: r.handle || null, displayName: r.display_name || null })),
+      outgoing: outgoing.results.map((r) => ({ id: r.id, accountId: r.to_account })),
+    });
+  }
+  if (step === "invite" && request.method === "POST") {
+    const limited = await rateLimit(env, "friend_invite", me, 20, 3_600_000);
+    if (limited) return limited;
+    const id = random(16);
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM invites WHERE expires_at < ?").bind(now),
+      env.DB.prepare("INSERT INTO invites (id, account_id, expires_at) VALUES (?, ?, ?)").bind(id, me, now + INVITE_LIFETIME),
+    ]);
+    return json({ inviteId: id, expiresAt: now + INVITE_LIFETIME }, 201);
+  }
+  if (step === "request" && request.method === "POST") {
+    const limited = await rateLimit(env, "friend_request", me, 30, 3_600_000);
+    if (limited) return limited;
+    const body = await request.json().catch(() => ({}));
+    if (typeof body.handle === "string") {
+      const h = cleanHandle(body.handle);
+      if (!HANDLE.test(h)) return problem(400, "Handles use 3–24 lowercase letters, numbers, or underscores.");
+      const targetRow = await env.DB.prepare("SELECT account_id FROM handles WHERE handle = ?").bind(h).first();
+      if (!targetRow) return problem(404, "No account found with that handle.");
+      if (targetRow.account_id === me) return problem(400, "That's your own handle.");
+      const already = await env.DB.prepare("SELECT 1 FROM friendships WHERE account_id = ? AND friend_id = ?").bind(me, targetRow.account_id).first();
+      if (already) return json({ status: "friends", accountId: targetRow.account_id, alreadyFriends: true });
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM friendships WHERE account_id = ?").bind(targetRow.account_id).first();
+      if (count.n >= MAX_FRIENDS) return problem(409, "They have the most friends Tempo allows.");
+      await env.DB.prepare("INSERT OR IGNORE INTO friend_requests (id, from_account, to_account, payload, created_at) VALUES (?, ?, ?, '', ?)")
+        .bind(random(16), me, targetRow.account_id, now).run();
+      return json({ status: "requested", accountId: targetRow.account_id }, 201);
+    }
+    if (typeof body.payload !== "string" || body.payload.length > 300) return problem(400, "Bad request");
+    const invite = await env.DB.prepare("SELECT account_id, expires_at FROM invites WHERE id = ?").bind(body.inviteId || "").first();
+    if (!invite || invite.expires_at < now) return problem(404, "This invite has expired. Ask for a new one.");
+    if (invite.account_id === me) return problem(400, "That's your own invite.");
+    const already = await env.DB.prepare("SELECT 1 FROM friendships WHERE account_id = ? AND friend_id = ?").bind(me, invite.account_id).first();
+    if (already) return json({ status: "friends", accountId: invite.account_id });
+    const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM friendships WHERE account_id = ?").bind(invite.account_id).first();
+    if (count.n >= MAX_FRIENDS) return problem(409, "They have the most friends Tempo allows.");
+    await env.DB.prepare("INSERT OR REPLACE INTO friend_requests (id, from_account, to_account, payload, created_at) VALUES (?, ?, ?, ?, ?)")
+      .bind(random(16), me, invite.account_id, body.payload, now).run();
+    return json({ status: "requested", accountId: invite.account_id }, 201);
+  }
+  if (step === "accept" && request.method === "POST" && target) {
+    const row = await env.DB.prepare("SELECT from_account FROM friend_requests WHERE id = ? AND to_account = ?").bind(target, me).first();
+    if (!row) return problem(404, "That request is no longer there.");
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR IGNORE INTO friendships (account_id, friend_id, created_at) VALUES (?, ?, ?)").bind(me, row.from_account, now),
+      env.DB.prepare("INSERT OR IGNORE INTO friendships (account_id, friend_id, created_at) VALUES (?, ?, ?)").bind(row.from_account, me, now),
+      env.DB.prepare("DELETE FROM friend_requests WHERE (from_account = ? AND to_account = ?) OR (from_account = ? AND to_account = ?)").bind(row.from_account, me, me, row.from_account),
+    ]);
+    return json({ accountId: row.from_account });
+  }
+  if (step === "remove" && request.method === "POST" && target) {
+    // Unfriend, decline or cancel: removes friendship and requests between the two accounts, both ways.
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM friendships WHERE (account_id = ? AND friend_id = ?) OR (account_id = ? AND friend_id = ?)").bind(me, target, target, me),
+      env.DB.prepare("DELETE FROM friend_requests WHERE (from_account = ? AND to_account = ?) OR (from_account = ? AND to_account = ?)").bind(me, target, target, me),
+    ]);
+    return new Response(null, { status: 204 });
+  }
+  return problem(405, "Method not allowed");
+}
+
+const MAX_GROUP_MEMBERS = 30;
+const B64URL = /^[A-Za-z0-9_-]+$/;
+
+function decodeBlob(value, maxBytes) {
+  if (typeof value !== "string" || !value.length || value.length > maxBytes * 2 || !B64URL.test(value)) return null;
+  const bytes = fromB64url(value);
+  return bytes.length > 0 && bytes.length <= maxBytes ? bytes : null;
+}
+
+async function groups(request, env, parts) {
+  const me = await account(env, request);
+  if (!me) return problem(401, "Signed out");
+  const now = Date.now();
+  const [, , id, step, target] = parts; // ["api", "groups", id?, step?, target?]
+  if (!id && request.method === "GET") {
+    const groupRows = await env.DB.prepare(
+      "SELECT g.id, g.owner_id, g.name_blob, g.rev FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.account_id = ? AND g.deleted_at IS NULL ORDER BY g.created_at DESC"
+    ).bind(me).all();
+    const ids = groupRows.results.map((r) => r.id);
+    const membersByGroup = new Map();
+    if (ids.length) {
+      const placeholders = ids.map(() => "?").join(",");
+      const memberRows = await env.DB.prepare(
+        `SELECT group_id, account_id, entry_blob FROM group_members WHERE group_id IN (${placeholders}) ORDER BY joined_at ASC`
+      ).bind(...ids).all();
+      for (const m of memberRows.results) {
+        if (!membersByGroup.has(m.group_id)) membersByGroup.set(m.group_id, []);
+        membersByGroup.get(m.group_id).push({ accountId: m.account_id, entryBlob: b64url(new Uint8Array(m.entry_blob)) });
+      }
+    }
+    return json({
+      groups: groupRows.results.map((g) => ({
+        id: g.id,
+        ownerId: g.owner_id,
+        isOwner: g.owner_id === me,
+        rev: g.rev,
+        nameBlob: b64url(new Uint8Array(g.name_blob)),
+        members: membersByGroup.get(g.id) || [],
+      })),
+    });
+  }
+  if (!id && request.method === "POST") {
+    const limited = await rateLimit(env, "group_create", me, 20, 3_600_000);
+    if (limited) return limited;
+    const body = await request.json().catch(() => ({}));
+    const nameBlob = decodeBlob(body.nameBlob, 512);
+    const entryBlob = decodeBlob(body.entryBlob, 2048);
+    if (!nameBlob || !entryBlob) return problem(400, "Bad request");
+    const newId = random(16);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO groups (id, owner_id, name_blob, rev, created_at) VALUES (?, ?, ?, 1, ?)").bind(newId, me, nameBlob, now),
+      env.DB.prepare("INSERT INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, ?, ?)").bind(newId, me, entryBlob, now),
+    ]);
+    return json({ id: newId, rev: 1 }, 201);
+  }
+  if (!id || !ID.test(id)) return problem(404, "Not found");
+  const group = await env.DB.prepare("SELECT id, owner_id, rev, deleted_at FROM groups WHERE id = ?").bind(id).first();
+  if (!group) return problem(404, "This group invite has expired or doesn't exist");
+  if (group.deleted_at) return problem(410, "The owner deleted this group");
+  if (step === "join" && request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const entryBlob = decodeBlob(body.entryBlob, 2048);
+    if (!entryBlob) return problem(400, "Bad request");
+    const existing = await env.DB.prepare("SELECT 1 FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, me).first();
+    if (!existing) {
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM group_members WHERE group_id = ?").bind(id).first();
+      if (count.n >= MAX_GROUP_MEMBERS) return problem(409, "This group is full (30 members max).");
+    }
+    const rev = group.rev + 1;
+    await env.DB.batch([
+      env.DB.prepare("INSERT OR REPLACE INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, ?, ?)").bind(id, me, entryBlob, now),
+      env.DB.prepare("UPDATE groups SET rev = rev + 1 WHERE id = ? AND deleted_at IS NULL").bind(id),
+    ]);
+    return json({ id, rev });
+  }
+  if (step === "entry" && request.method === "PUT") {
+    const body = await request.json().catch(() => ({}));
+    const entryBlob = decodeBlob(body.entryBlob, 2048);
+    if (!entryBlob) return problem(400, "Bad request");
+    const existing = await env.DB.prepare("SELECT 1 FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, me).first();
+    if (!existing) return problem(403, "Not in this group");
+    const rev = group.rev + 1;
+    await env.DB.batch([
+      env.DB.prepare("UPDATE group_members SET entry_blob = ? WHERE group_id = ? AND account_id = ?").bind(entryBlob, id, me),
+      env.DB.prepare("UPDATE groups SET rev = rev + 1 WHERE id = ? AND deleted_at IS NULL").bind(id),
+    ]);
+    return json({ rev });
+  }
+  if (step === "leave" && request.method === "POST") {
+    if (group.owner_id === me) return problem(400, "Delete the group instead of leaving it.");
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, me),
+      env.DB.prepare("UPDATE groups SET rev = rev + 1 WHERE id = ? AND deleted_at IS NULL").bind(id),
+    ]);
+    return new Response(null, { status: 204 });
+  }
+  if (step === "members" && target && request.method === "DELETE") {
+    if (group.owner_id !== me) return problem(403, "Only the group owner can remove members");
+    if (target === me) return problem(400, "Delete the group instead of removing yourself.");
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, target),
+      env.DB.prepare("UPDATE groups SET rev = rev + 1 WHERE id = ? AND deleted_at IS NULL").bind(id),
+    ]);
+    return new Response(null, { status: 204 });
+  }
+  if (!step && request.method === "DELETE") {
+    if (group.owner_id !== me) return problem(403, "Only the group owner can delete this group");
+    await env.DB.batch([
+      env.DB.prepare("UPDATE groups SET deleted_at = ?, name_blob = X'' WHERE id = ?").bind(now, id),
+      env.DB.prepare("DELETE FROM group_members WHERE group_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM messages WHERE thread_id = ?").bind(id),
+    ]);
+    return new Response(null, { status: 204 });
+  }
+  return problem(405, "Method not allowed");
+}
+
+const MESSAGE_TTL = 30 * DAY;
+const MAX_CHAT_BODY = 4096;
+
+async function authorizeThread(env, me, threadId) {
+  if (!threadId) return false;
+  if (threadId.startsWith("dm:")) {
+    const parts = threadId.split(":");
+    if (parts.length !== 3 || !ID.test(parts[1]) || !ID.test(parts[2]) || parts[1] >= parts[2]) return false;
+    if (me !== parts[1] && me !== parts[2]) return false;
+    const other = me === parts[1] ? parts[2] : parts[1];
+    const rel = await env.DB.prepare("SELECT 1 FROM friendships WHERE account_id = ? AND friend_id = ?").bind(me, other).first();
+    return !!rel;
+  }
+  if (!ID.test(threadId)) return false;
+  const row = await env.DB.prepare(
+    "SELECT 1 FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.group_id = ? AND m.account_id = ? AND g.deleted_at IS NULL"
+  ).bind(threadId, me).first();
+  return !!row;
+}
+
+async function chat(request, env, parts) {
+  const me = await account(env, request);
+  if (!me) return problem(401, "Signed out");
+  const threadId = parts[2];
+  if (!threadId || parts.length > 3) return problem(404, "Not found");
+  const allowed = await authorizeThread(env, me, threadId);
+  if (!allowed) return problem(403, "Not in this thread");
+  const url = new URL(request.url);
+  const now = Date.now();
+  if (request.method === "GET") {
+    const after = Math.max(0, Number(url.searchParams.get("after") || 0) || 0);
+    const rows = await env.DB.prepare(
+      "SELECT id, sender_id, body_blob, created_at FROM messages WHERE thread_id = ? AND created_at > ? AND expires_at > ? ORDER BY created_at ASC LIMIT 50"
+    ).bind(threadId, after, now).all();
+    const list = rows.results || [];
+    const lastId = list.length ? list[list.length - 1].id : "empty";
+    const etag = `"${threadId}:${after}:${lastId}:${list.length}"`;
+    if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
+    return json({
+      messages: list.map((r) => ({
+        id: r.id,
+        senderId: r.sender_id,
+        bodyBlob: b64url(new Uint8Array(r.body_blob)),
+        createdAt: r.created_at,
+      })),
+    }, 200, { etag });
+  }
+  if (request.method === "POST") {
+    const limited = await rateLimit(env, "chat_post", me, 60, 60_000);
+    if (limited) return limited;
+    const body = await request.json().catch(() => ({}));
+    const bodyBlob = decodeBlob(body.bodyBlob, MAX_CHAT_BODY);
+    if (!bodyBlob) return problem(400, "Message missing or larger than 4 KB");
+    const msgId = random(16);
+    await env.DB.prepare(
+      "INSERT INTO messages (id, thread_id, sender_id, body_blob, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
+    ).bind(msgId, threadId, me, bodyBlob, now, now + MESSAGE_TTL).run();
+    return json({ id: msgId, senderId: me, createdAt: now }, 201);
+  }
+  return problem(405, "Method not allowed");
+}
+
+async function handles(request, env, parts) {
+  const me = await account(env, request);
+  if (!me) return problem(401, "Signed out");
+  const raw = decodeURIComponent(parts[2] || "");
+  if (!raw || parts.length > 3) return problem(404, "Not found");
+  const now = Date.now();
+  if (raw === "me") {
+    if (request.method === "GET") {
+      const row = await env.DB.prepare("SELECT handle, display_name FROM handles WHERE account_id = ?").bind(me).first();
+      return json({ handle: row?.handle || null, displayName: row?.display_name || null });
+    }
+    if (request.method === "PUT") {
+      const limited = await rateLimit(env, "handle_set", me, 10, 3_600_000);
+      if (limited) return limited;
+      const body = await request.json().catch(() => ({}));
+      const h = cleanHandle(body.handle);
+      if (!HANDLE.test(h)) return problem(400, "Handles use 3–24 lowercase letters, numbers, or underscores.");
+      const displayName = (typeof body.displayName === "string" ? body.displayName : "").trim().slice(0, 40) || "Tempo user";
+      const existing = await env.DB.prepare("SELECT account_id FROM handles WHERE handle = ?").bind(h).first();
+      if (existing && existing.account_id !== me) return problem(409, "That handle is already taken");
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM handles WHERE account_id = ?").bind(me),
+        env.DB.prepare("INSERT INTO handles (handle, account_id, display_name, updated_at) VALUES (?, ?, ?, ?)").bind(h, me, displayName, now),
+      ]);
+      return json({ handle: h, displayName });
+    }
+    return problem(405, "Method not allowed");
+  }
+  if (request.method !== "GET") return problem(405, "Method not allowed");
+  const limited = await rateLimit(env, "handle_lookup", me, 30, 60_000);
+  if (limited) return limited;
+  const h = cleanHandle(raw);
+  if (!HANDLE.test(h)) return problem(400, "Handles use 3–24 lowercase letters, numbers, or underscores.");
+  const row = await env.DB.prepare("SELECT account_id, handle, display_name FROM handles WHERE handle = ?").bind(h).first();
+  if (!row) return problem(404, "No account found with that handle");
+  const isSelf = row.account_id === me;
+  const rel = isSelf ? null : await env.DB.prepare("SELECT 1 FROM friendships WHERE account_id = ? AND friend_id = ?").bind(me, row.account_id).first();
+  const out = isSelf ? null : await env.DB.prepare("SELECT 1 FROM friend_requests WHERE from_account = ? AND to_account = ?").bind(me, row.account_id).first();
+  return json({
+    accountId: row.account_id,
+    handle: row.handle,
+    displayName: row.display_name,
+    isFriend: !!rel,
+    isSelf,
+    outgoingRequest: !!out,
+  });
 }
 
 async function api(request, env, url) {
   const parts = url.pathname.split("/").filter(Boolean); // ["api", "t", id?]
+  if (parts[1] === "friends") return friends(request, env, parts);
+  if (parts[1] === "handles") return handles(request, env, parts);
+  if (parts[1] === "groups") return groups(request, env, parts);
+  if (parts[1] === "chat") return chat(request, env, parts);
+  if (parts[1] === "auth") return auth(request, env, parts[2]);
+  if (parts[1] === "me") return me(request, env, parts);
   const id = parts[2];
   if (parts[1] !== "t") return problem(404, "Not found");
   const now = Date.now();
 
   if (!id && request.method === "POST") {
+    const limited = await rateLimit(env, "share_create", await clientIpHash(request), 30, 3_600_000);
+    if (limited) return limited;
     const body = await readBody(request);
     if (!body) return problem(413, "Snapshot missing or larger than 64 KB");
     const newId = random(16), token = random(32);
-    await env.DB.prepare("INSERT INTO shares (id, rev, body, size, owner_hash, created_at, updated_at, expires_at) VALUES (?, 1, ?, ?, ?, ?, ?, ?)")
-      .bind(newId, body, body.length, await sha256(token), now, now, now + LIFETIME).run();
+    // Signed in: the link also belongs to the account, so any of its devices can manage it.
+    await env.DB.prepare("INSERT INTO shares (id, rev, body, size, owner_hash, created_at, updated_at, expires_at, account_id) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?)")
+      .bind(newId, body, body.length, await sha256(token), now, now, now + LIFETIME, await account(env, request)).run();
     return json({ id: newId, ownerToken: token, rev: 1 }, 201);
   }
   if (!id || !ID.test(id)) return problem(404, "Not found");
@@ -62,7 +834,7 @@ async function api(request, env, url) {
     const body = await readBody(request);
     if (!body) return problem(413, "Snapshot missing or larger than 64 KB");
     const rev = row.rev + 1;
-    await env.DB.prepare("UPDATE shares SET body = ?, size = ?, rev = ?, updated_at = ?, expires_at = ? WHERE id = ?")
+    await env.DB.prepare("UPDATE shares SET body = ?, size = ?, rev = ?, updated_at = ?, expires_at = ? WHERE id = ? AND deleted_at IS NULL")
       .bind(body, body.length, rev, now, now + LIFETIME, id).run();
     return json({ id, rev });
   }
@@ -75,9 +847,13 @@ async function api(request, env, url) {
 }
 
 function assetLinks(env) {
-  const prints = (env.ANDROID_CERT_FINGERPRINTS || "").split(",").map((s) => s.trim()).filter(Boolean);
-  return json([{ relation: ["delegate_permission/common.handle_all_urls"],
-    target: { namespace: "android_app", package_name: "cc.xdan.tempo", sha256_cert_fingerprints: prints } }], 200, { "cache-control": "max-age=3600" });
+  const list = (v) => (v || "").split(",").map((s) => s.trim()).filter(Boolean);
+  // App links and passkeys (get_login_creds) for the release app; passkeys only for QA builds.
+  const links = [{ relation: ["delegate_permission/common.handle_all_urls", "delegate_permission/common.get_login_creds"],
+    target: { namespace: "android_app", package_name: "cc.xdan.tempo", sha256_cert_fingerprints: list(env.ANDROID_CERT_FINGERPRINTS) } }];
+  if (list(env.QA_CERT_FINGERPRINTS).length) links.push({ relation: ["delegate_permission/common.get_login_creds"],
+    target: { namespace: "android_app", package_name: "cc.xdan.tempo.qa", sha256_cert_fingerprints: list(env.QA_CERT_FINGERPRINTS) } });
+  return json(links, 200, { "cache-control": "max-age=3600" });
 }
 
 // Read-only viewer in the xdan.cc/tempo style. Decrypts in the browser with the key from the #fragment;
@@ -118,7 +894,7 @@ footer{margin:22px 0 32px;text-align:center;color:var(--muted);font-size:13px}fo
 <div class="actions"><a class="btn filled" id="open" href="tempo://t/${id}"><svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7ZM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7Z"/></svg>Open in Tempo</a>
 <a class="btn outlined" href="${INSTALL}"><svg viewBox="0 0 24 24"><path d="M12 16 7 11l1.4-1.45 2.6 2.6V4h2v8.15l2.6-2.6L17 11l-5 5Zm-6 4q-.83 0-1.41-.59Q4 18.83 4 18v-3h2v3h12v-3h2v3q0 .83-.59 1.41Q18.83 20 18 20Z"/></svg>Install Tempo</a></div>
 <p class="small">Free on Android 8.0+ · Your timetables stay private</p></section>
-<section class="week" id="week" aria-live="polite"><svg class="wave" viewBox="0 0 600 12" preserveAspectRatio="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" d="M0 6q6-6 12 0t12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0"/></svg></section>
+<section class="week" id="week" aria-live="polite"><svg class="wave" viewBox="0 0 600 12" preserveAspectRatio="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" d="M0 6q6-6 12 0t12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0"/></svg></section>
 <footer>Shared privately with <a href="https://xdan.cc/tempo">Tempo</a>. Tempo's server can't read it.</footer></main>
 <script>(async()=>{const id=${JSON.stringify(id)};const k=new URLSearchParams(location.hash.slice(1)).get("k");
 const title=document.getElementById("title"),sub=document.getElementById("sub"),week=document.getElementById("week");document.getElementById("open").href="tempo://t/"+id+location.hash;
@@ -143,19 +919,36 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname.startsWith("/api/")) {
-      try { return await api(request, env, url); } catch (e) { return problem(503, "Sharing is busy. Try again later."); }
+      try {
+        const res = await api(request, env, url);
+        if (res.status >= 500) logEvent("error", "api_error", { method: request.method, path: url.pathname, status: res.status });
+        return res;
+      } catch (e) {
+        logEvent("error", "db_error", { method: request.method, path: url.pathname, error: e?.message || "unknown" });
+        return problem(503, "Sharing is busy. Try again later.");
+      }
     }
     if (url.pathname === "/.well-known/assetlinks.json") return assetLinks(env);
     const view = url.pathname.match(/^\/t\/([A-Za-z0-9_-]{22})$/);
     if (view) return new Response(viewer(view[1]), { headers: { "content-type": "text/html; charset=utf-8",
       "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src https://xdan.cc; connect-src 'self'; base-uri 'none'; form-action 'none'",
       "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" } });
+    if (/^\/f\/[A-Za-z0-9_-]{22}$/.test(url.pathname)) return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Tempo friend invite</title><body style="font-family:system-ui;background:#0b0f0a;color:#e2e3dc;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><div><h1 style="font-weight:600">You're invited to be friends on Tempo</h1><p>Open this link on your phone with Tempo installed.</p><p><a style="color:#b7f397" href="https://xdan.cc/tempo">Get Tempo</a></p></div>`, { headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+    if (/^\/g\/[A-Za-z0-9_-]{22}$/.test(url.pathname)) return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Tempo group invite</title><body style="font-family:system-ui;background:#0b0f0a;color:#e2e3dc;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><div><h1 style="font-weight:600">You're invited to a Tempo group</h1><p>Open this link on your phone with Tempo installed to share frees together.</p><p><a style="color:#b7f397" href="https://xdan.cc/tempo">Get Tempo</a></p></div>`, { headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
     if (url.pathname === "/") return Response.redirect("https://xdan.cc/tempo", 302);
     return new Response("Tempo shares timetables privately. Get Tempo at https://xdan.cc/tempo", { status: 404 });
   },
-  // Daily: remove expired snapshots and old tombstones.
+  // Daily: remove expired snapshots, sessions, challenges, invites, rate limits, messages and old tombstones.
   async scheduled(event, env) {
     const now = Date.now();
-    await env.DB.prepare("DELETE FROM shares WHERE (deleted_at IS NULL AND expires_at < ?) OR (deleted_at IS NOT NULL AND deleted_at < ?)").bind(now, now - TOMBSTONE).run();
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM shares WHERE (deleted_at IS NULL AND expires_at < ?) OR (deleted_at IS NOT NULL AND deleted_at < ?)").bind(now, now - TOMBSTONE),
+      env.DB.prepare("DELETE FROM groups WHERE deleted_at IS NOT NULL AND deleted_at < ?").bind(now - TOMBSTONE),
+      env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
+      env.DB.prepare("DELETE FROM challenges WHERE expires_at < ?").bind(now),
+      env.DB.prepare("DELETE FROM invites WHERE expires_at < ?").bind(now),
+      env.DB.prepare("DELETE FROM messages WHERE expires_at < ?").bind(now),
+      env.DB.prepare("DELETE FROM rate_limits WHERE reset_at < ?").bind(now),
+    ]);
   },
 };

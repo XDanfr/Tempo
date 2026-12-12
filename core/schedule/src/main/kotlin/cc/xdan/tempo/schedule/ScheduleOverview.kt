@@ -109,6 +109,37 @@ fun sharedLessons(me: Timetable, people: List<Pair<String, Timetable>>, date: Lo
 fun everyoneFree(me: Timetable, people: List<Timetable>, date: LocalDate): List<TimeSpan> =
     if (people.isEmpty()) emptyList() else mergeSpans(compareTimetables(listOf(me) + people, date).filter { it.sharedFree }.map { it.time })
 
+/** An interval where you and at least one member of a group are free. */
+data class GroupFree(val time: TimeSpan, val freePeople: List<String>, val totalMembers: Int) {
+    val everyoneFree: Boolean get() = totalMembers > 0 && freePeople.size == totalMembers
+}
+
+/**
+ * Intervals on [date] where you and one or more group [members] are free, merged where the same
+ * set of free members continues across adjacent slices.
+ */
+fun groupFrees(me: Timetable, members: List<Pair<String, Timetable>>, date: LocalDate): List<GroupFree> {
+    if (members.isEmpty()) return emptyList()
+    val raw = compareTimetables(listOf(me) + members.map { it.second }, date).mapNotNull { slice ->
+        val myBlocks = slice.blocks[0]
+        if (myBlocks.isEmpty() || myBlocks.any { it !is ScheduleBlock.Free }) return@mapNotNull null
+        val free = members.indices
+            .filter { i -> val b = slice.blocks[i + 1]; b.isNotEmpty() && b.all { it is ScheduleBlock.Free } }
+            .map { members[it].first }
+            .distinct()
+        if (free.isEmpty()) null else GroupFree(slice.time, free, members.size)
+    }
+    return raw.fold(mutableListOf()) { acc, next ->
+        val last = acc.lastOrNull()
+        if (last != null && last.time.end == next.time.start && last.freePeople == next.freePeople) {
+            acc[acc.lastIndex] = last.copy(time = TimeSpan(last.time.start, next.time.end))
+        } else {
+            acc += next
+        }
+        acc
+    }
+}
+
 private fun mergeSpans(spans: List<TimeSpan>): List<TimeSpan> = spans.sortedBy { it.start }.fold(mutableListOf()) { acc, span ->
     val last = acc.lastOrNull()
     if (last != null && last.end >= span.start) acc[acc.lastIndex] = TimeSpan(last.start, maxOf(last.end, span.end)) else acc += span

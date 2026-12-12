@@ -17,7 +17,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import cc.xdan.tempo.model.*
 
-private enum class SettingsPage(val label: String) {
+enum class SettingsPage(val label: String) {
     APPEARANCE("Appearance"), CELEBRATIONS("Progress"), UPDATES("Updates"),
     SCHEDULE("Dates and weeks"), HOURS("Day hours"), PERIODS("Periods")
 }
@@ -31,9 +31,12 @@ private fun ProgressMode.label() = when (this) { ProgressMode.OFF -> "Off"; Prog
 @Composable
 fun SettingsScreen(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit, profileName: String = "", setProfileName: (String) -> Unit = {}, openUpdate: () -> Unit = {},
     progress: ProgressMode = ProgressMode.CELEBRATIONS, setProgress: (ProgressMode) -> Unit = {}, achievements: Boolean = true, setAchievements: (Boolean) -> Unit = {},
-    appearance: Appearance = timetable.appearance, setAppearance: (Appearance) -> Unit = { a -> update { it.copy(appearance = a) } }, editable: Boolean = true) {
+    appearance: Appearance = timetable.appearance, setAppearance: (Appearance) -> Unit = { a -> update { it.copy(appearance = a) } }, editable: Boolean = true,
+    initialPage: SettingsPage? = null,
+    onPageChange: (SettingsPage?) -> Unit = {}) {
     var editingDay by remember { mutableStateOf<DayHours?>(null) }
-    var page by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+    var page by rememberSaveable { mutableStateOf<SettingsPage?>(initialPage) }
+    LaunchedEffect(page) { onPageChange(page) }
     PredictiveSettingsHost(page?.name, { page = null }) { shownPage ->
     val currentPage = shownPage?.let(SettingsPage::valueOf)
     key(currentPage) {
@@ -57,11 +60,6 @@ fun SettingsScreen(timetable: Timetable, update: ((Timetable) -> Timetable) -> U
                 SettingsRow(Icons.Outlined.ViewAgenda, "Periods", if (timetable.periods.isEmpty()) "Off" else countLabel(timetable.periods.size, "period")) { page = SettingsPage.PERIODS }
             }
             item { HorizontalDivider(Modifier.padding(vertical = 8.dp)); Box(Modifier.padding(horizontal = 20.dp)) { AboutTempo() } }
-        } else item {
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FilledTonalIconButton(onClick = { page = null }, shape = CircleShape) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-                Text(currentPage.label, style = MaterialTheme.typography.headlineSmall)
-            }
         }
         val padded = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
         when (currentPage) {

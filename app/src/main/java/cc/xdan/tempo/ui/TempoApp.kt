@@ -1,49 +1,99 @@
 package cc.xdan.tempo.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.CollectionsBookmark
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ViewWeek
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.graphics.luminance
 import androidx.core.view.WindowCompat
 import android.app.Activity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cc.xdan.tempo.TempoViewModel
+import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.TempoTheme
 import cc.xdan.tempo.design.pressScale
 import cc.xdan.tempo.design.rememberTempoHaptics
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import cc.xdan.tempo.model.*
 import java.time.LocalDateTime
 import java.time.LocalDate
 import cc.xdan.tempo.schedule.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-/** Bottom-bar destinations. Today and Timetable were merged into the single day-first Schedule. */
+/** Bottom-bar destinations: Now · Timetable · Meet-ups · Friends; You is opened via the profile avatar. */
 enum class Destination(val label: String, val inBar: Boolean = true) {
-    HOME("Home"), SCHEDULE("Schedule"), WEEK("Week"), LIBRARY("Library"), PROFILE("Profile", false), SETTINGS("Settings", false);
-    /** Where Back goes: Settings returns to Profile, everything else to Home. */
-    val parent: Destination? get() = when (this) { HOME -> null; SETTINGS -> PROFILE; else -> HOME }
+    NOW("Now"),
+    TIMETABLE("Timetable"),
+    MEETUPS("Meet-ups"),
+    FRIENDS("Friends"),
+    YOU("You", false),
+    LIBRARY("Library", false),
+    SETTINGS("Settings", false);
+    /** Where Back goes: Settings returns to You, Library to Timetable, everything else to Now. */
+    val parent: Destination? get() = when (this) {
+        NOW -> null
+        SETTINGS -> YOU
+        LIBRARY -> TIMETABLE
+        else -> NOW
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun TempoApp(model: TempoViewModel) {
+fun TempoApp(
+    model: TempoViewModel,
+    openFriends: Boolean = false,
+    onOpenedFriends: () -> Unit = {},
+    openThreadId: String? = null,
+    onOpenedThread: () -> Unit = {},
+) {
     val state by model.state.collectAsStateWithLifecycle()
     // Celebrations and streaks are app-wide, and never apply to someone else's timetable.
     // Achievements add XP app-wide on top of check-ins.
@@ -70,6 +120,33 @@ fun TempoApp(model: TempoViewModel) {
         var showImageExport by rememberSaveable { mutableStateOf(false) }
         var showProgress by rememberSaveable { mutableStateOf(false) }
         var forceUpdatePrompt by rememberSaveable { mutableStateOf(false) }
+        var viewingFriendTimetableId by rememberSaveable { mutableStateOf<String?>(null) }
+        var timetableIsWeek by rememberSaveable { mutableStateOf(false) }
+        var pendingThreadId by rememberSaveable { mutableStateOf<String?>(null) }
+        var pendingDropPin by rememberSaveable { mutableStateOf(false) }
+        var pendingSettingsPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
+        var destination by rememberSaveable { mutableStateOf(Destination.NOW) }
+        var lastMainTab by rememberSaveable { mutableStateOf(Destination.NOW) }
+        var childOverlayOpen by remember { mutableStateOf(false) }
+        LaunchedEffect(destination) {
+            if (destination.inBar) lastMainTab = destination
+            if (destination != Destination.MEETUPS && destination != Destination.FRIENDS) {
+                childOverlayOpen = false
+            }
+        }
+        LaunchedEffect(openFriends) {
+            if (openFriends) {
+                destination = Destination.FRIENDS
+                onOpenedFriends()
+            }
+        }
+        LaunchedEffect(openThreadId) {
+            if (openThreadId != null) {
+                pendingThreadId = openThreadId
+                destination = Destination.MEETUPS
+                onOpenedThread()
+            }
+        }
         val feedbackHost: @Composable (Modifier) -> Unit = { modifier ->
             FeedbackHost(state.feedback, { model.undo(it) }, { model.redo(it) }, model::dismissFeedback, modifier)
         }
@@ -84,7 +161,6 @@ fun TempoApp(model: TempoViewModel) {
             } else if (!timetable.onboarded) {
                 Onboarding(timetable, model::update, files.import, if ((state.collection?.timetables?.size ?: 0) > 1) ({ showTimetables = true }) else null, progress = state.collection?.progressMode ?: ProgressMode.CELEBRATIONS, setProgress = model::setProgress, achievements = state.collection?.achievements != false, setAchievements = model::setAchievements)
             } else {
-                var destination by rememberSaveable { mutableStateOf(Destination.HOME) }
                 var fabExpanded by remember { mutableStateOf(true) }
                 val navHaptics = rememberTempoHaptics()
                 // Other people's timetables saved on this device, for shared frees.
@@ -116,6 +192,47 @@ fun TempoApp(model: TempoViewModel) {
                     EditScopeControl(scopeDate, datedTarget != null, scopeLocked) { editorDate = if (it) editingBaseDate else null }
                 }
                 val achievementContext = androidx.compose.ui.platform.LocalContext.current
+                val groups = remember(state.collection) { localGroupSnapshots(achievementContext, state.collection) }
+                val signedInAccount = remember(state.collection, destination) {
+                    cc.xdan.tempo.account.AccountStore.current(achievementContext)?.takeIf { it.vaultKey != null }
+                }
+                val hasFollowed = remember(state.collection, destination) {
+                    cc.xdan.tempo.share.ShareStore.followed(achievementContext).isNotEmpty()
+                }
+                val canRefresh = when (destination) {
+                    Destination.NOW, Destination.TIMETABLE, Destination.MEETUPS, Destination.FRIENDS -> signedInAccount != null || hasFollowed
+                    Destination.YOU -> signedInAccount != null
+                    Destination.LIBRARY, Destination.SETTINGS -> false
+                }
+                var refreshing by remember { mutableStateOf(false) }
+                val refreshScope = rememberCoroutineScope()
+                fun triggerRefresh() {
+                    if (refreshing || !canRefresh) return
+                    refreshing = true
+                    refreshScope.launch {
+                        try {
+                            val repo = cc.xdan.tempo.data.TimetableRepository(achievementContext)
+                            val signed = cc.xdan.tempo.account.AccountStore.current(achievementContext)?.takeIf { it.vaultKey != null }
+                            if (signed != null) {
+                                runCatching { cc.xdan.tempo.account.CloudSync.sync(achievementContext) }
+                                runCatching { cc.xdan.tempo.share.ShareSync.pushOwned(achievementContext, repo) }
+                            }
+                            val removed = runCatching { cc.xdan.tempo.share.ShareSync.pullFollowed(achievementContext, repo) }.getOrDefault(emptyList())
+                            if (removed.isNotEmpty()) {
+                                model.info("${removed.joinToString(", ")} stopped sharing, so their timetable was removed")
+                            }
+                            if (signed != null) {
+                                runCatching {
+                                    val snap = cc.xdan.tempo.account.SocialCache.refresh(achievementContext, signed)
+                                    cc.xdan.tempo.account.ChatClient.refreshAll(achievementContext, signed, snap)
+                                    cc.xdan.tempo.account.ThreadNotifications.notifyForSnapshot(achievementContext, signed, snap)
+                                }
+                            }
+                        } finally {
+                            refreshing = false
+                        }
+                    }
+                }
                 // Timetables added from a link follow their owner, so they're view-only here.
                 val readOnly = remember(state.collection) { state.collection?.activeId?.let { cc.xdan.tempo.share.ShareStore.followed(achievementContext).containsKey(it) } == true }
                 fun beginEdit() {
@@ -126,7 +243,9 @@ fun TempoApp(model: TempoViewModel) {
                 val editFree: (LocalDate, TimeSpan) -> Unit = { d, time -> beginEdit(); freeDate = d; slotDay = d.dayOfWeek.value; initialStart = time.start; initialEnd = time.end; showFree = true }
                 val editPause: (ScheduledBreak) -> Unit = { pause -> if (!readOnly) { beginEdit(); breakId = pause.id; initialStart = null; initialEnd = null; showBreak = true } }
                 val editSession: (Session) -> Unit = { session -> if (!readOnly) { beginEdit(); editingSessionId = session.id; initialStart = null; initialEnd = null; showEditor = true } }
-                LaunchedEffect(destination) { if (destination == Destination.WEEK) Achievements.mark(achievementContext, Achievement.WEEK_AT_A_GLANCE) }
+                LaunchedEffect(destination, timetableIsWeek) {
+                    if (destination == Destination.TIMETABLE && timetableIsWeek) Achievements.mark(achievementContext, Achievement.WEEK_AT_A_GLANCE)
+                }
                 LaunchedEffect(state.feedback) {
                     when (val f = state.feedback) {
                         is cc.xdan.tempo.Feedback.Undone -> Achievements.mark(achievementContext, Achievement.SECOND_THOUGHTS)
@@ -137,73 +256,186 @@ fun TempoApp(model: TempoViewModel) {
                 // Minute-aligned clock: past blocks dim and the now-line moves exactly on the minute.
                 LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay(60_000L - System.currentTimeMillis() % 60_000L) } }
                 Scaffold(
-                    // The timetable chip is the only way into the timetable switcher; the overflow
-                    // holds history and sharing so they never compete with the content.
-                    topBar = { TopAppBar(title = { TimetableChip(timetable.name) { showTimetables = true } }, actions = {
-                        if (timetable.progress == ProgressMode.STREAKS && destination in listOf(Destination.HOME, Destination.SCHEDULE, Destination.WEEK)) {
-                            val summary = remember(timetable, now.toLocalDate()) { cc.xdan.tempo.schedule.Progress.summary(timetable, now.toLocalDate()) }
-                            StreakChip(summary) { showProgress = true }
+                    contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
+                    topBar = {
+                        when (destination) {
+                            Destination.TIMETABLE -> TopAppBar(
+                                title = { TimetableChip(timetable.name) { showTimetables = true } },
+                                actions = {
+                                    if (timetable.progress == ProgressMode.STREAKS) {
+                                        val summary = remember(timetable, now.toLocalDate()) { cc.xdan.tempo.schedule.Progress.summary(timetable, now.toLocalDate()) }
+                                        StreakChip(summary) { showProgress = true }
+                                    }
+                                    AppOverflowMenu(
+                                        state.undoLabel, state.redoLabel, state.canUndo, state.canRedo,
+                                        undo = { model.undo() }, redo = { model.redo() },
+                                        openSubjects = { destination = Destination.LIBRARY }, shareImage = { showImageExport = true },
+                                    )
+                                    ExpressiveSurface(
+                                        onClick = { destination = Destination.YOU },
+                                        shape = CircleShape,
+                                        color = Color.Transparent,
+                                        modifier = Modifier.padding(end = 10.dp),
+                                    ) {
+                                        ProfileAvatar(state.collection?.profileName ?: "", 36.dp)
+                                    }
+                                },
+                            )
+                            Destination.YOU -> TopAppBar(
+                                title = { Text("You") },
+                                navigationIcon = {
+                                    IconButton(onClick = { destination = lastMainTab }) {
+                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                                    }
+                                },
+                            )
+                            Destination.LIBRARY -> TopAppBar(
+                                title = { Text("Subjects") },
+                                navigationIcon = {
+                                    IconButton(onClick = { destination = Destination.TIMETABLE }) {
+                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to timetable")
+                                    }
+                                },
+                            )
+                            Destination.SETTINGS -> TopAppBar(
+                                title = { Text(pendingSettingsPage?.label ?: "Settings") },
+                                navigationIcon = {
+                                    IconButton(onClick = { pendingSettingsPage = null; destination = Destination.YOU }) {
+                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to You")
+                                    }
+                                },
+                            )
+                            else -> Unit
                         }
-                        AppOverflowMenu(state.undoLabel, state.redoLabel, state.canUndo, state.canRedo,
-                            undo = { model.undo() }, redo = { model.redo() }, shareImage = { showImageExport = true })
-                        // On the profile itself the avatar would be redundant, so it becomes Settings.
-                        if (destination == Destination.PROFILE) IconButton(onClick = { destination = Destination.SETTINGS }) { Icon(Icons.Outlined.Settings, "Settings") }
-                        else IconButton(onClick = { destination = Destination.PROFILE }) { ProfileAvatar(state.collection?.profileName ?: "", 32.dp) }
-                    }) },
-                    snackbarHost = { feedbackHost(Modifier) },
-                    bottomBar = { NavigationBar {
-                        Destination.entries.filter { it.inBar }.forEach { item ->
-                            val selected = destination == item
-                            NavigationBarItem(selected = selected, onClick = { if (!selected) { navHaptics.tick(); destination = item } },
-                                icon = { Icon(when (item) {
-                                    Destination.HOME -> if (selected) Icons.Filled.Home else Icons.Outlined.Home
-                                    Destination.SCHEDULE -> if (selected) Icons.Filled.CalendarToday else Icons.Outlined.CalendarToday
-                                    Destination.WEEK -> if (selected) Icons.Filled.ViewWeek else Icons.Outlined.ViewWeek
-                                    Destination.LIBRARY -> if (selected) Icons.Filled.CollectionsBookmark else Icons.Outlined.CollectionsBookmark
-                                    else -> Icons.Outlined.Settings
-                                }, null) }, label = { Text(item.label, maxLines = 1) })
-                        }
-                    } },
+                    },
+                    snackbarHost = { feedbackHost(Modifier.navigationBarsPadding().padding(bottom = 86.dp)) },
                     floatingActionButton = {
                         // Shrinks to an icon while scrolling so it never hides the timeline.
-                        if (destination == Destination.SCHEDULE && !readOnly) ExtendedFloatingActionButton(
+                        if (destination == Destination.TIMETABLE && !timetableIsWeek && !readOnly) ExtendedFloatingActionButton(
                             onClick = { navHaptics.press(); beginEdit(); editingSessionId = null; initialStart = null; initialEnd = null; showEditor = true },
-                            expanded = fabExpanded, icon = { Icon(Icons.Outlined.Add, "Add ${timetable.sessionWord}") }, text = { Text("Add ${timetable.sessionWord}") })
+                            expanded = fabExpanded,
+                            modifier = Modifier.navigationBarsPadding().padding(bottom = 86.dp),
+                            icon = { Icon(Icons.Outlined.Add, "Add ${timetable.sessionWord}") }, text = { Text("Add ${timetable.sessionWord}") })
                     },
                 ) { padding ->
                     Box(Modifier.padding(padding).fillMaxSize()) {
-                        PredictiveRouteHost(destination, enabled = !showEditor && !showFree && !showBreak && !showTimetables && !showComparison && state.importPreview == null, navigate = { destination = it }) { shown ->
-                        when (shown) {
-                            Destination.SCHEDULE -> ScheduleScreen(timetable, now, LocalDate.parse(selectedDate), { selectedDate = it.toString() },
-                                editSession, editFree, editPause, onTopChanged = { fabExpanded = it },
-                                people = people,
-                                checkIn = { day, session, on ->
-                                    val subject = timetable.subjects.firstOrNull { it.id == session.subjectId }?.name ?: timetable.sessionWord
-                                    model.update(if (on) "Checked in to $subject" else "Removed check-in") { t ->
-                                        val others = t.checkIns.filterNot { it.date == day.toString() && it.sessionId == session.id }
-                                        t.copy(checkIns = if (on) others + CheckIn(day.toString(), session.id) else others)
-                                    }
-                                })
-                            Destination.WEEK -> WeekScreen(timetable, now, LocalDate.parse(selectedDate), { selectedDate = it.toString() },
-                                { day -> selectedDate = day.toString(); destination = Destination.SCHEDULE }, people)
-                            Destination.LIBRARY -> LibraryScreen(timetable, readOnly) { label, change -> if (!readOnly) model.update(label, change) }
-                            Destination.HOME -> HomeScreen(timetable, now, state.collection?.profileName ?: "", people,
-                                { day -> day?.let { selectedDate = it.toString() }; destination = Destination.SCHEDULE }, { destination = Destination.WEEK },
-                                { destination = Destination.PROFILE }, { showTimetables = true },
-                                editSession, { time -> editFree(now.toLocalDate(), time) }, editPause, model::update)
-                            Destination.PROFILE -> ProfileScreen(timetable, state.collection?.profileName ?: "", model::setProfileName) { destination = Destination.SETTINGS }
-                            Destination.SETTINGS -> SettingsScreen(timetable, model::update, state.collection?.profileName ?: "", model::setProfileName,
-                                progress = state.collection?.progressMode ?: ProgressMode.CELEBRATIONS, setProgress = model::setProgress,
-                                achievements = state.collection?.achievements != false, setAchievements = model::setAchievements, openUpdate = { forceUpdatePrompt = true },
-                                appearance = state.collection?.ownAppearance ?: timetable.appearance, setAppearance = model::setOwnAppearance, editable = !readOnly)
+                        TempoRefreshBox(enabled = canRefresh, refreshing = refreshing, onRefresh = ::triggerRefresh) {
+                            PredictiveRouteHost(
+                                route = destination,
+                                enabled = !childOverlayOpen && !showEditor && !showFree && !showBreak && !showTimetables && !showComparison && viewingFriendTimetableId == null && state.importPreview == null,
+                                navigate = { destination = it },
+                                parentOverride = if (destination == Destination.YOU) lastMainTab else null,
+                            ) { shown ->
+                            when (shown) {
+                                Destination.TIMETABLE -> TimetableHubScreen(
+                                    timetable = timetable,
+                                    now = now,
+                                    selectedDate = LocalDate.parse(selectedDate),
+                                    selectDate = { selectedDate = it.toString() },
+                                    isWeekView = timetableIsWeek,
+                                    setIsWeekView = { timetableIsWeek = it },
+                                    people = people,
+                                    groups = groups,
+                                    editSession = editSession,
+                                    editFree = editFree,
+                                    editBreak = editPause,
+                                    checkIn = { day, session, on ->
+                                        val subject = timetable.subjects.firstOrNull { it.id == session.subjectId }?.name ?: timetable.sessionWord
+                                        model.update(if (on) "Checked in to $subject" else "Removed check-in") { t ->
+                                            val others = t.checkIns.filterNot { it.date == day.toString() && it.sessionId == session.id }
+                                            t.copy(checkIns = if (on) others + CheckIn(day.toString(), session.id) else others)
+                                        }
+                                    },
+                                    onTopChanged = { fabExpanded = it },
+                                    openSubjects = { destination = Destination.LIBRARY },
+                                )
+                                Destination.MEETUPS -> FriendsScreen(
+                                    timetable = timetable,
+                                    collection = state.collection,
+                                    profileName = state.collection?.profileName ?: "",
+                                    openTimetable = { id -> viewingFriendTimetableId = id },
+                                    openProfile = { destination = Destination.YOU },
+                                    mode = SocialTabMode.MEETUPS,
+                                    onOpenPeopleTab = { destination = Destination.FRIENDS },
+                                    onOverlayOpenChanged = { childOverlayOpen = it },
+                                    openThreadIdRequest = pendingThreadId,
+                                    onOpenedThreadRequest = { pendingThreadId = null },
+                                    openDropPinRequest = pendingDropPin,
+                                    onOpenedDropPinRequest = { pendingDropPin = false },
+                                )
+                                Destination.FRIENDS -> FriendsScreen(
+                                    timetable = timetable,
+                                    collection = state.collection,
+                                    profileName = state.collection?.profileName ?: "",
+                                    openTimetable = { id -> viewingFriendTimetableId = id },
+                                    openProfile = { destination = Destination.YOU },
+                                    mode = SocialTabMode.FRIENDS,
+                                    onOpenPeopleTab = { destination = Destination.FRIENDS },
+                                    onOverlayOpenChanged = { childOverlayOpen = it },
+                                    openThreadIdRequest = pendingThreadId,
+                                    onOpenedThreadRequest = { pendingThreadId = null },
+                                    openDropPinRequest = pendingDropPin,
+                                    onOpenedDropPinRequest = { pendingDropPin = false },
+                                )
+                                Destination.LIBRARY -> LibraryScreen(timetable, readOnly) { label, change -> if (!readOnly) model.update(label, change) }
+                                Destination.NOW -> HomeScreen(
+                                    timetable = timetable,
+                                    now = now,
+                                    profileName = state.collection?.profileName ?: "",
+                                    people = people,
+                                    openSchedule = { day -> day?.let { selectedDate = it.toString() }; timetableIsWeek = false; destination = Destination.TIMETABLE },
+                                    openWeek = { timetableIsWeek = true; destination = Destination.TIMETABLE },
+                                    openProfile = { destination = Destination.YOU },
+                                    openFriends = { destination = Destination.MEETUPS },
+                                    edit = editSession,
+                                    editFree = { time -> editFree(now.toLocalDate(), time) },
+                                    editBreak = editPause,
+                                    update = model::update,
+                                    groups = groups,
+                                    openTimetableSwitcher = { showTimetables = true },
+                                    openDropPin = { _ -> pendingDropPin = true; destination = Destination.MEETUPS },
+                                    openThread = { threadId -> pendingThreadId = threadId; destination = Destination.MEETUPS },
+                                    openPeopleTab = { destination = Destination.FRIENDS },
+                                    achievementsEnabled = state.collection?.achievements != false,
+                                )
+                                Destination.YOU -> ProfileScreen(timetable, state.collection?.profileName ?: "", model::setProfileName, state.collection) { page ->
+                                    pendingSettingsPage = page
+                                    destination = Destination.SETTINGS
+                                }
+                                Destination.SETTINGS -> SettingsScreen(
+                                    timetable, model::update, state.collection?.profileName ?: "", model::setProfileName,
+                                    progress = state.collection?.progressMode ?: ProgressMode.CELEBRATIONS, setProgress = model::setProgress,
+                                    achievements = state.collection?.achievements != false, setAchievements = model::setAchievements, openUpdate = { forceUpdatePrompt = true },
+                                    appearance = state.collection?.ownAppearance ?: timetable.appearance, setAppearance = model::setOwnAppearance, editable = !readOnly,
+                                    initialPage = pendingSettingsPage,
+                                    onPageChange = { pendingSettingsPage = it },
+                                )
+                            }
+                            }
                         }
+                        AnimatedVisibility(
+                            visible = destination.inBar && !childOverlayOpen && viewingFriendTimetableId == null && !showComparison,
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                            enter = slideInVertically(TempoMotion.fastSpatial()) { it } + fadeIn(TempoMotion.effects()),
+                            exit = slideOutVertically(tween(160)) { it } + fadeOut(tween(120)),
+                        ) {
+                            FloatingNavBar(
+                                destination = destination,
+                                onSelect = { item -> if (destination != item) { navHaptics.tick(); destination = item } },
+                            )
                         }
                     }
                 }
                 if (showEditor) SessionEditor(editorTable, editingSession, datedTarget?.dayOfWeek?.value ?: if (initialStart != null) slotDay else visibleDate.dayOfWeek.value,
                     initialTime = initialStart?.let { a -> initialEnd?.let { b -> TimeSpan(a, b) } },
                     onDismiss = { showEditor = false },
-                    onSave = { session -> model.update(sessionLabel(if (editingSession == null) "Added" else "Updated", session.subjectId, editorTable)) { it.editSessions(datedTarget) { sessions -> sessions.filterNot { s -> s.id == session.id } + session } }; showEditor = false },
+                    onSave = { session ->
+                        model.update(sessionLabel(if (editingSession == null) "Added" else "Updated", session.subjectId, editorTable)) { table ->
+                            table.editSessions(datedTarget) { sessions -> sessions.filterNot { s -> s.id == session.id } + session }
+                                .let { if (datedTarget == null) it.ensureDayEnabled(session.day, session.time) else it }
+                        }
+                        showEditor = false
+                    },
                     onDelete = { id -> model.update(sessionLabel("Deleted", editorTable.sessions.firstOrNull { s -> s.id == id }?.subjectId, editorTable)) { it.editSessions(datedTarget) { sessions -> sessions.filterNot { s -> s.id == id } } }; showEditor = false },
                     onAddSubject = { subject -> model.update("Added ${subject.name}") { it.copy(subjects = it.subjects + subject) } },
                     initialCycleWeek = ScheduleResolver.cycleWeek(timetable, visibleDate), dated = datedTarget != null,
@@ -223,8 +455,13 @@ fun TempoApp(model: TempoViewModel) {
                     initialCycleWeek = ScheduleResolver.cycleWeek(timetable, visibleDate), dated = datedTarget != null, scopeControls = scopeControls)
             }
             }
-            if (showComparison) state.collection?.let { ComparisonScreen(it) { showComparison = false } }
-            WhatsNewOnUpdate(state.collection)
+            PredictiveOverlayHost(
+                targetState = if (showComparison) state.collection else null,
+                onDismiss = { showComparison = false },
+            ) { col ->
+                ComparisonScreen(col, asDialog = false) { showComparison = false }
+            }
+            WhatsNewOnUpdate(state.collection, onOpenAccount = { destination = Destination.YOU })
             val progressSummary = timetable?.takeIf { it.onboarded && it.progress == ProgressMode.STREAKS }?.let { t ->
                 remember(t) { cc.xdan.tempo.schedule.Progress.summary(t, java.time.LocalDate.now()) } }
             val (achievementQueue, consumeAchievement) = rememberAchievementQueue(state.collection.takeIf { timetable?.onboarded == true },
@@ -235,6 +472,12 @@ fun TempoApp(model: TempoViewModel) {
             state.sharePreview?.let { SharePreviewDialog(it, {
                 model.acceptShare(true) { id, link -> cc.xdan.tempo.share.ShareStore.follow(shareContext, id, link); cc.xdan.tempo.share.ShareSync.ensureScheduled(shareContext) }
             }, { model.acceptShare(false) }, model::dismissSharePreview) }
+            // Cloud saving: on open, and shortly after edits settle. Quiet when signed out.
+            LaunchedEffect(Unit) { runCatching { cc.xdan.tempo.account.CloudSync.sync(shareContext) } }
+            LaunchedEffect(state.collection) {
+                if (state.collection == null) return@LaunchedEffect
+                delay(15_000); runCatching { cc.xdan.tempo.account.CloudSync.sync(shareContext) }
+            }
             // Sync shared timetables: on open, and shortly after your edits settle.
             LaunchedEffect(Unit) { cc.xdan.tempo.share.ShareSync.ensureScheduled(shareContext); cc.xdan.tempo.share.ShareSync.soon(shareContext, 0) }
             LaunchedEffect(state.collection) {
@@ -259,7 +502,56 @@ fun TempoApp(model: TempoViewModel) {
                 }
             }
             if (showImageExport && timetable != null) PngExportSheet(timetable, { showImageExport = false }, model::info)
-            if (showTimetables) state.collection?.let { TimetableManager(it, model, files, { showComparison = true }) { showTimetables = false } }
+            if (showTimetables) state.collection?.let {
+                TimetableManager(
+                    collection = it,
+                    model = model,
+                    files = files,
+                    compare = { showComparison = true },
+                    openFriends = { destination = Destination.FRIENDS },
+                    openFriendTimetable = { id -> viewingFriendTimetableId = id },
+                ) { showTimetables = false }
+            }
+            PredictiveOverlayHost(
+                targetState = viewingFriendTimetableId?.let { id ->
+                    state.collection?.timetables?.firstOrNull { it.id == id }
+                },
+                onDismiss = { viewingFriendTimetableId = null },
+            ) { friendSaved ->
+                var friendDate by rememberSaveable(friendSaved.id) { mutableStateOf(LocalDate.now().toString()) }
+                val friendTimetable = remember(friendSaved, state.collection?.ownAppearance) {
+                    friendSaved.timetable.copy(
+                        progress = ProgressMode.OFF,
+                        appearance = state.collection?.ownAppearance ?: friendSaved.timetable.appearance,
+                    )
+                }
+                Scaffold(
+                    topBar = {
+                        TopAppBar(
+                            title = {
+                                Text(friendSaved.timetable.person?.ifBlank { null } ?: friendSaved.timetable.name)
+                            },
+                            navigationIcon = {
+                                IconButton(onClick = { viewingFriendTimetableId = null }) {
+                                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                                }
+                            },
+                        )
+                    },
+                ) { innerPadding ->
+                    Box(Modifier.padding(innerPadding).fillMaxSize()) {
+                        ScheduleScreen(
+                            timetable = friendTimetable,
+                            now = LocalDateTime.now(),
+                            date = LocalDate.parse(friendDate),
+                            selectDate = { friendDate = it.toString() },
+                            edit = {},
+                            editFree = { _, _ -> },
+                            editBreak = {},
+                        )
+                    }
+                }
+            }
             if (state.fileBusy) Surface(Modifier.align(Alignment.BottomCenter).safeDrawingPadding().padding(20.dp), shape = MaterialTheme.shapes.medium) {
                 Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     LoadingIndicator(Modifier.size(32.dp)); Text("Working with your timetable file…")
@@ -283,7 +575,7 @@ private fun sessionLabel(verb: String, subjectId: String?, table: Timetable): St
 
 /** The single entry point to switching and managing timetables. */
 @Composable
-private fun TimetableChip(name: String, open: () -> Unit) {
+internal fun TimetableChip(name: String, open: () -> Unit) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     Surface(onClick = open, shape = androidx.compose.foundation.shape.CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh, interactionSource = interaction,
@@ -300,7 +592,7 @@ private fun TimetableChip(name: String, open: () -> Unit) {
 /** History and sharing, kept out of the way. Undo/Redo stay here after a snackbar has gone. */
 @Composable
 private fun AppOverflowMenu(undoLabel: String?, redoLabel: String?, canUndo: Boolean, canRedo: Boolean,
-    undo: () -> Unit, redo: () -> Unit, shareImage: () -> Unit) {
+    undo: () -> Unit, redo: () -> Unit, openSubjects: () -> Unit, shareImage: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, "More options") }
@@ -310,6 +602,8 @@ private fun AppOverflowMenu(undoLabel: String?, redoLabel: String?, canUndo: Boo
             DropdownMenuItem(text = { MenuLabel("Redo", redoLabel) }, enabled = canRedo, onClick = { open = false; redo() },
                 leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Redo, null) })
             HorizontalDivider()
+            DropdownMenuItem(text = { Text("Subjects") }, onClick = { open = false; openSubjects() },
+                leadingIcon = { Icon(Icons.Outlined.CollectionsBookmark, null) })
             DropdownMenuItem(text = { Text("Share as image") }, onClick = { open = false; shareImage() },
                 leadingIcon = { Icon(Icons.Outlined.Image, null) })
         }
@@ -322,5 +616,211 @@ private fun MenuLabel(action: String, detail: String?) {
         Text(action)
         if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
+    }
+}
+
+/**
+ * Lifted, rounded Material 3 Expressive floating navigation bar with an expanding pill fill
+ * and a tab-specific spring micro-interaction on selection/focus.
+ */
+@Composable
+internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) -> Unit, modifier: Modifier = Modifier) {
+    val bg = MaterialTheme.colorScheme.background
+    Box(
+        modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.85f), bg)))
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(32.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 6.dp,
+            tonalElevation = 2.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Destination.entries.filter { it.inBar }.forEach { item ->
+                    val isSelected = destination == item ||
+                        (item == Destination.TIMETABLE && destination == Destination.LIBRARY) ||
+                        (item == Destination.YOU && destination == Destination.SETTINGS)
+                    FloatingNavItem(item, isSelected, Modifier.weight(1f)) { onSelect(item) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FloatingNavItem(item: Destination, isSelected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val focused by interaction.collectIsFocusedAsState()
+
+    val pillFill by animateFloatAsState(
+        targetValue = when {
+            isSelected -> 1f
+            pressed || focused -> 0.55f
+            else -> 0f
+        },
+        animationSpec = TempoMotion.fastSpatial(),
+        label = "pillFill",
+    )
+    val pillAlpha by animateFloatAsState(
+        targetValue = when {
+            isSelected -> 1f
+            pressed || focused -> 0.45f
+            else -> 0f
+        },
+        animationSpec = TempoMotion.effects(),
+        label = "pillAlpha",
+    )
+    val tint by animateColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = TempoMotion.effects(),
+        label = "tint",
+    )
+
+    // Tab-specific spring micro-interaction when selected.
+    val iconScaleX = remember { Animatable(1f) }
+    val iconScaleY = remember { Animatable(1f) }
+    val iconTilt = remember { Animatable(0f) }
+    val iconHop = remember { Animatable(0f) }
+    var wasSelected by remember { mutableStateOf(isSelected) }
+    LaunchedEffect(isSelected) {
+        kotlinx.coroutines.coroutineScope {
+            if (isSelected && !wasSelected) {
+                when (item) {
+                    Destination.NOW -> {
+                        launch { iconHop.animateTo(-7f, TempoMotion.fastSpatial()); iconHop.animateTo(0f, TempoMotion.spatial()) }
+                        launch { iconScaleX.animateTo(1.18f, TempoMotion.fastSpatial()); iconScaleX.animateTo(1f, TempoMotion.spatial()) }
+                        launch { iconScaleY.animateTo(1.18f, TempoMotion.fastSpatial()); iconScaleY.animateTo(1f, TempoMotion.spatial()) }
+                    }
+                    Destination.TIMETABLE -> {
+                        iconTilt.animateTo(-14f, TempoMotion.fastSpatial())
+                        iconTilt.animateTo(8f, TempoMotion.fastSpatial())
+                        iconTilt.animateTo(0f, TempoMotion.spatial())
+                    }
+                    Destination.MEETUPS -> {
+                        launch { iconScaleX.animateTo(1.18f, TempoMotion.fastSpatial()); iconScaleX.animateTo(1f, TempoMotion.spatial()) }
+                        launch { iconScaleY.animateTo(1.18f, TempoMotion.fastSpatial()); iconScaleY.animateTo(1f, TempoMotion.spatial()) }
+                        launch { iconHop.animateTo(-6f, TempoMotion.fastSpatial()); iconHop.animateTo(0f, TempoMotion.spatial()) }
+                    }
+                    Destination.FRIENDS -> {
+                        launch { iconScaleX.animateTo(1.18f, TempoMotion.fastSpatial()); iconScaleX.animateTo(1f, TempoMotion.spatial()) }
+                        launch { iconScaleY.animateTo(1.18f, TempoMotion.fastSpatial()); iconScaleY.animateTo(1f, TempoMotion.spatial()) }
+                        iconTilt.animateTo(-10f, TempoMotion.fastSpatial())
+                        iconTilt.animateTo(0f, TempoMotion.spatial())
+                    }
+                    Destination.YOU -> {
+                        launch { iconScaleX.animateTo(1.20f, TempoMotion.fastSpatial()); iconScaleX.animateTo(1f, TempoMotion.spatial()) }
+                        launch { iconScaleY.animateTo(1.20f, TempoMotion.fastSpatial()); iconScaleY.animateTo(1f, TempoMotion.spatial()) }
+                    }
+                    else -> Unit
+                }
+            } else if (!isSelected) {
+                launch { iconHop.animateTo(0f, TempoMotion.fastSpatial()) }
+                launch { iconScaleX.animateTo(1f, TempoMotion.fastSpatial()) }
+                launch { iconScaleY.animateTo(1f, TempoMotion.fastSpatial()) }
+                launch { iconTilt.animateTo(0f, TempoMotion.fastSpatial()) }
+            }
+        }
+        wasSelected = isSelected
+    }
+
+    Column(
+        modifier
+            .clip(RoundedCornerShape(24.dp))
+            .pressScale(interaction)
+            .clickable(interactionSource = interaction, indication = ripple(), onClick = onClick)
+            .semantics {
+                selected = isSelected
+                role = Role.Tab
+            }
+            .padding(vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Box(Modifier.height(34.dp).width(62.dp), contentAlignment = Alignment.Center) {
+            if (pillAlpha > 0.01f) {
+                Box(
+                    Modifier
+                        .fillMaxHeight()
+                        .fillMaxWidth(pillFill.coerceIn(0.3f, 1f))
+                        .graphicsLayer {
+                            alpha = pillAlpha
+                            scaleY = 0.72f + 0.28f * pillFill
+                        }
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                )
+            }
+            Icon(
+                imageVector = when (item) {
+                    Destination.NOW -> if (isSelected) Icons.Filled.Explore else Icons.Outlined.Explore
+                    Destination.TIMETABLE -> if (isSelected) Icons.Filled.CalendarToday else Icons.Outlined.CalendarToday
+                    Destination.MEETUPS -> if (isSelected) Icons.Filled.LocationOn else Icons.Outlined.LocationOn
+                    Destination.FRIENDS -> if (isSelected) Icons.Filled.Group else Icons.Outlined.Group
+                    Destination.YOU -> if (isSelected) Icons.Filled.Person else Icons.Outlined.Person
+                    else -> Icons.Outlined.Settings
+                },
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.graphicsLayer {
+                    scaleX = iconScaleX.value
+                    scaleY = iconScaleY.value
+                    rotationZ = iconTilt.value
+                    translationY = iconHop.value
+                },
+            )
+        }
+        Text(
+            item.label,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = tint,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Contained Material 3 Expressive pull-to-refresh wrapper. Disabled completely on screens where
+ * nothing can update from the server (e.g. purely local timetables or offline-only pages).
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun TempoRefreshBox(
+    enabled: Boolean,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    if (!enabled) {
+        Box(Modifier.fillMaxSize()) { content() }
+        return
+    }
+    val pullState = rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = onRefresh,
+        state = pullState,
+        modifier = Modifier.fillMaxSize(),
+        indicator = {
+            PullToRefreshDefaults.LoadingIndicator(
+                state = pullState,
+                isRefreshing = refreshing,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        },
+    ) {
+        content()
     }
 }

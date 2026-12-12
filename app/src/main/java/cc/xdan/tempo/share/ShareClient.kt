@@ -34,6 +34,14 @@ object ShareStore {
         key.removePrefix("follow:") to Followed(ShareLink(parts[0], parts[1]), parts[2].toLongOrNull() ?: 0)
     }.toMap()
     fun unfollow(context: Context, timetableId: String) = prefs(context).edit().remove("follow:$timetableId").apply()
+    /** Owned and followed links as stored, for the encrypted cloud copy. Upload hashes stay per device. */
+    fun exportRaw(context: Context): Map<String, String> = prefs(context).all
+        .filter { (k, v) -> (k.startsWith("own:") || k.startsWith("follow:")) && v is String }.mapValues { it.value as String }
+    /** Adds links from the cloud copy that this device doesn't know yet; never overwrites local ones. */
+    fun importRaw(context: Context, entries: Map<String, String>) {
+        val prefs = prefs(context)
+        prefs.edit().apply { entries.filterKeys { (it.startsWith("own:") || it.startsWith("follow:")) && !prefs.contains(it) }.forEach { (k, v) -> putString(k, v) } }.apply()
+    }
     fun allOwned(context: Context): Map<String, OwnedShare> = prefs(context).all.keys.filter { it.startsWith("own:") }
         .mapNotNull { key -> owned(context, key.removePrefix("own:"))?.let { key.removePrefix("own:") to it } }.toMap()
 }
@@ -44,6 +52,8 @@ class ShareException(message: String, val gone: Boolean = false) : Exception(mes
 /** Talks to the share Worker. Only ciphertext and the owner token are ever sent. */
 object ShareClient {
     private const val API = "https://${ShareLink.HOST}/api/t"
+    /** The signed-in account's session; new links are then account-owned too. */
+    @Volatile var session: String? = null
 
     private suspend fun call(method: String, path: String = "", body: ByteArray? = null, token: String? = null): Pair<Int, ByteArray> = withContext(Dispatchers.IO) {
         val connection = URL(API + path).openConnection() as HttpURLConnection
@@ -52,6 +62,7 @@ object ShareClient {
             connection.connectTimeout = 15_000; connection.readTimeout = 20_000
             connection.setRequestProperty("User-Agent", "Tempo-Android")
             token?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+            session?.let { connection.setRequestProperty("X-Tempo-Session", it) }
             if (body != null) { connection.doOutput = true; connection.setRequestProperty("Content-Type", "application/octet-stream"); connection.outputStream.use { it.write(body) } }
             val code = connection.responseCode
             val stream = if (code >= 400) connection.errorStream else connection.inputStream

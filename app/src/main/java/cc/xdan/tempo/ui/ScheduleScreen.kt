@@ -305,7 +305,7 @@ private fun DayTimeline(timetable: Timetable, date: LocalDate, now: LocalDateTim
     CompositionLocalProvider(LocalStreakBonus provides streakBonus) {
     LazyColumn(Modifier.fillMaxSize(), state = list,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item(key = "summary") { DaySummary(timetable, date, lessons) }
+        item(key = "summary") { DaySummary(timetable, date, lessons, shared.size) }
         if (isToday) item(key = "now") { NowCard(timetable, blocks, date, edit, editFree, editBreak, selectDate, shared) }
         if (conflicts) item(key = "conflicts") {
             Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium) {
@@ -346,17 +346,18 @@ private fun blockKey(block: ScheduleBlock) = when (block) {
 }
 
 @Composable
-private fun DaySummary(timetable: Timetable, date: LocalDate, lessons: List<ScheduleBlock.Lesson>) {
+private fun DaySummary(timetable: Timetable, date: LocalDate, lessons: List<ScheduleBlock.Lesson>, sharedCount: Int = 0) {
     val minutes = lessons.sumOf { it.time.minutes }
     val exception = timetable.exceptions.firstOrNull { it.date == date.toString() }
     val holiday = if (exception == null) timetable.holidays.firstOrNull {
         !date.isBefore(LocalDate.parse(it.startDate)) && !date.isAfter(LocalDate.parse(it.endDate))
     } else null
-    if (lessons.isEmpty() && timetable.cycle.weeks <= 1 && exception == null && holiday == null) return
+    if (lessons.isEmpty() && timetable.cycle.weeks <= 1 && exception == null && holiday == null && sharedCount == 0) return
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         // Empty days say so once, in the empty state below; the summary only counts real sessions.
         Text(if (lessons.isEmpty()) "" else "${countLabel(lessons.size, timetable.sessionWord)} · ${durationLabel(minutes)} scheduled",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        if (sharedCount > 0) InfoPill("$sharedCount shared free${if (sharedCount == 1) "" else "s"}", meetupTeal().copy(alpha = 0.18f), meetupTeal())
         // Cycle weeks only matter when the timetable actually alternates.
         if (timetable.cycle.weeks > 1) InfoPill("Week ${ScheduleResolver.cycleWeek(timetable, date)} of ${timetable.cycle.weeks}")
         when {
@@ -367,8 +368,8 @@ private fun DaySummary(timetable: Timetable, date: LocalDate, lessons: List<Sche
 }
 
 @Composable
-private fun InfoPill(text: String, color: Color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-    Surface(shape = CircleShape, color = color) {
+private fun InfoPill(text: String, color: Color = MaterialTheme.colorScheme.surfaceContainerHigh, ink: Color = MaterialTheme.colorScheme.onSurface) {
+    Surface(shape = CircleShape, color = color, contentColor = ink) {
         Text(text, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
@@ -383,11 +384,24 @@ fun durationLabel(minutes: Int): String = when {
 @Composable
 private fun EmptyDay(timetable: Timetable, date: LocalDate) {
     val closed = timetable.exceptions.firstOrNull { it.date == date.toString() }?.closed == true
+    val owner = timetable.person?.ifBlank { null }
+    val title = when {
+        owner != null && closed -> "$owner is off"
+        owner != null -> "Nothing scheduled"
+        closed -> "A day off"
+        else -> "A little breathing room"
+    }
+    val subtitle = when {
+        owner != null && closed -> "Nothing scheduled for this day."
+        owner != null -> "$owner has nothing on this day."
+        closed -> "Enjoy the time off."
+        else -> "Tap Add session to plan something."
+    }
     Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SpinningShapeBadge(Icons.Outlined.EventAvailable)
-        Text(if (closed) "A day off" else "A little breathing room", style = MaterialTheme.typography.titleLarge)
-        Text(if (closed) "Enjoy the time off." else "Tap Add session to plan something.",
+        Text(title, style = MaterialTheme.typography.titleLarge)
+        Text(subtitle,
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
@@ -697,7 +711,7 @@ private fun CountdownText(secondsLeft: Int, suffix: String, content: Color) {
 /** A scalloped badge with a check that springs in once when the day completes. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun DoneBadge(content: Color) {
+internal fun DoneBadge(content: Color) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val scale by animateFloatAsState(if (shown) 1f else .4f, TempoMotion.fastSpatial(), label = "done badge")
@@ -721,7 +735,7 @@ private class ConfettiPiece(val shape: androidx.compose.ui.graphics.Shape, val c
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun DayCompleteConfetti(date: LocalDate, colours: List<Color>, modifier: Modifier) {
+internal fun DayCompleteConfetti(date: LocalDate, colours: List<Color>, modifier: Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val animationsOn = remember {
         android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f

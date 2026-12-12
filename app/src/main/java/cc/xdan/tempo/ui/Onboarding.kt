@@ -152,7 +152,7 @@ fun Onboarding(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit,
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 when (shown) {
-                    Step.WELCOME -> Welcome(importTimetable, manageTimetables)
+                    Step.WELCOME -> Welcome(importTimetable, manageTimetables, ::next)
                     Step.PURPOSE -> {
                         Question("What's this timetable for?", "Tempo uses this to pick sensible defaults and words. You can change it later.")
                         TimetablePurpose.entries.forEach { purpose ->
@@ -170,6 +170,8 @@ fun Onboarding(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit,
                                 update { it.copy(purpose = purpose, periods = if (purpose == TimetablePurpose.WORK || purpose == TimetablePurpose.PERSONAL) emptyList() else it.periods) }
                             }
                         }
+                        // Importing lives here rather than on the first screen, so the account choice comes first.
+                        TextButton(onClick = importTimetable) { Icon(Icons.Outlined.FileOpen, null); Spacer(Modifier.width(8.dp)); Text("Import a Tempo timetable instead") }
                     }
                     Step.DAYS -> {
                         Question("Name it and pick your days", "Each day's hours can be adjusted later.")
@@ -265,7 +267,8 @@ fun Onboarding(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit,
             Step.DONE -> "Open my schedule"
             else -> "Continue"
         }
-        Button(enabled = canContinue, onClick = {
+        // The welcome screen has its own three choices instead of one button.
+        if (step != Step.WELCOME) Button(enabled = canContinue, onClick = {
             if (step == Step.DONE) { haptics.confirm(); update { it.copy(onboarded = true) } } else next()
         }, modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp).height(56.dp)) {
             Text(label, style = MaterialTheme.typography.titleMedium)
@@ -327,7 +330,8 @@ private fun DayToggle(letter: String, name: String, on: Boolean, modifier: Modif
 }
 
 @Composable
-private fun Welcome(importTimetable: () -> Unit, manageTimetables: (() -> Unit)?) {
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun Welcome(importTimetable: () -> Unit, manageTimetables: (() -> Unit)?, next: () -> Unit) {
     Spacer(Modifier.height(24.dp))
     // A small stack of sample blocks springs into place, previewing what Tempo makes.
     val sample = listOf(Triple("Maths", 0xFFA2DFFF, Icons.Outlined.Calculate), Triple("Break", 0xFFFFB6C6, Icons.Outlined.Coffee),
@@ -349,9 +353,28 @@ private fun Welcome(importTimetable: () -> Unit, manageTimetables: (() -> Unit)?
     }
     Spacer(Modifier.height(16.dp))
     Text("Your week, in view.", style = MaterialTheme.typography.displaySmall)
-    Text("A timetable for school, college, work or anything that fills your days. It stays on your device.",
+    Text("A timetable for school, college, work or anything that fills your days.",
         style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    TextButton(onClick = importTimetable) { Icon(Icons.Outlined.FileOpen, null); Spacer(Modifier.width(8.dp)); Text("Import a Tempo timetable") }
+    // Three ways in: sign in (brings saved timetables back and skips setup), create an account, or carry on without one.
+    val account = rememberAccountFlow("") { next() }
+    account.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+    if (account.busy) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(48.dp)) }
+    else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Button(onClick = account::signInAccount, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Icon(Icons.Outlined.Key, null); Spacer(Modifier.width(8.dp)); Text("Sign in", style = MaterialTheme.typography.titleMedium)
+        }
+        FilledTonalButton(onClick = account::createAccount, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Text("Create account", style = MaterialTheme.typography.titleMedium)
+        }
+        OutlinedButton(onClick = next, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Text("Continue without an account", style = MaterialTheme.typography.titleMedium)
+        }
+        Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Outlined.Fingerprint, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("No password: one tap with your fingerprint, face or screen lock. An account saves your timetables and is optional.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
     manageTimetables?.let { TextButton(onClick = it) { Text("Choose another timetable") } }
 }
 
@@ -451,8 +474,13 @@ private fun NumberToggle(label: String, selected: Boolean, hint: String?, modifi
             modifier = Modifier.fillMaxWidth().aspectRatio(1f).semantics { this.selected = selected; role = Role.RadioButton; if (hint != null) contentDescription = "$label, $hint" }) {
             Box(contentAlignment = Alignment.Center) { Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
         }
-        // A dot marks the suggested choice; its name is announced instead of squeezed under the number.
-        Box(Modifier.size(6.dp).clip(CircleShape).background(if (hint != null) MaterialTheme.colorScheme.primary else Color.Transparent))
+        if (hint != null) {
+            Box(Modifier.wrapContentWidth(unbounded = true)) {
+                Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+            }
+        } else {
+            Spacer(Modifier.height(16.dp))
+        }
     }
 }
 

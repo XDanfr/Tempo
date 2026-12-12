@@ -1,0 +1,23 @@
+name: Worker
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server/share/**'
+      - '.github/workflows/worker.yml'
+  pull_request:
+    paths:
+      - 'server/share/**'
+      - '.github/workflows/worker.yml'
+permissions:
+  contents: read
+jobs:
+  worker-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Run Worker integration tests
+        run: node --test server/share/test/worker.test.mjs

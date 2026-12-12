@@ -103,7 +103,7 @@ class EditingIntegrationTest {
 
     @Test fun comparisonDateNavigationKeepsBothModesWorking() {
         val collection = TimetableCollection(timetables = listOf(SavedTimetable("local", table))).add("other", table.copy(name = "Other", cycle = WeekCycle(2)))
-        compose.setContent { TempoTheme(table.appearance) { ComparisonScreen(collection, {}) } }
+        compose.setContent { TempoTheme(table.appearance) { ComparisonScreen(collection, dismiss = {}) } }
         compose.onNodeWithContentDescription("Next week").performClick()
         compose.onNodeWithText("Together").performClick()
         compose.onNodeWithText("Side by side").performClick()
