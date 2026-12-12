@@ -1,137 +1,589 @@
 package cc.xdan.tempo.ui
 
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.Celebration
+import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.DateRange
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.LocalFireDepartment
+import androidx.compose.material.icons.outlined.MilitaryTech
+import androidx.compose.material.icons.outlined.NearMe
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.SystemUpdate
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.subjectForeground
-import cc.xdan.tempo.model.*
+import cc.xdan.tempo.model.ProgressMode
+import cc.xdan.tempo.model.Timetable
+import cc.xdan.tempo.model.TimetableCollection
+import cc.xdan.tempo.model.minuteLabel
+import cc.xdan.tempo.model.ownAppearance
+import cc.xdan.tempo.model.progressMode
 import cc.xdan.tempo.schedule.Progress
+import cc.xdan.tempo.schedule.ScheduleBlock
+import cc.xdan.tempo.schedule.ScheduleResolver
+import java.time.DayOfWeek
 import java.time.LocalDate
-import kotlinx.coroutines.launch
 
 /** Your initial on a slowly turning cookie shape. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun ProfileAvatar(name: String, size: androidx.compose.ui.unit.Dp, spin: Boolean = false) {
+    val feel = cc.xdan.tempo.design.LocalExpressiveFeel.current
+    val expressive = feel == cc.xdan.tempo.model.ExpressiveFeel.EXPRESSIVE
     val colour = personColour(name.ifBlank { "Tempo" })
-    val turn = androidx.compose.animation.core.rememberInfiniteTransition(label = "avatar")
-    val rotation by turn.animateFloat(0f, if (spin) 360f else 0f,
-        androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(30_000, easing = androidx.compose.animation.core.LinearEasing)), label = "spin")
+    val turn = rememberInfiniteTransition(label = "avatar")
+    val rotation by turn.animateFloat(
+        0f,
+        if (spin && expressive) 360f else 0f,
+        infiniteRepeatable(tween(30_000, easing = androidx.compose.animation.core.LinearEasing)),
+        label = "spin",
+    )
     Box(Modifier.size(size), contentAlignment = Alignment.Center) {
-        Box(Modifier.matchParentSize().graphicsLayer { rotationZ = rotation }.clip(MaterialShapes.Cookie9Sided.toShape()).background(colour))
+        Box(
+            Modifier.matchParentSize()
+                .graphicsLayer { rotationZ = rotation }
+                .clip(if (expressive) MaterialShapes.Cookie9Sided.toShape() else CircleShape)
+                .background(colour),
+        )
         if (name.isBlank()) Icon(Icons.Outlined.Person, null, Modifier.size(size * .5f), tint = subjectForeground(colour))
-        else Text(name.take(1).uppercase(), style = if (size > 60.dp) MaterialTheme.typography.displaySmall else MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold, color = subjectForeground(colour))
+        else Text(
+            name.take(1).uppercase(),
+            style = if (size > 60.dp) MaterialTheme.typography.displaySmall else MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = subjectForeground(colour),
+        )
     }
 }
 
-/** Profile: your name, progress, achievements and settings. Everything here stays on this device. */
+/**
+ * You tab (matching Stitch `you_profile_progress/code.html`):
+ * Scalloped profile header + Themes CTA, XP progress, 2x2 bento stats, Achievements preview,
+ * Tempo account passkey management, and direct Settings sections.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ProfileScreen(timetable: Timetable, profileName: String, setProfileName: (String) -> Unit, collection: TimetableCollection? = null, openSettings: () -> Unit) {
+fun ProfileScreen(
+    timetable: Timetable,
+    profileName: String,
+    setProfileName: (String) -> Unit,
+    collection: TimetableCollection? = null,
+    openSettings: (SettingsPage?) -> Unit,
+) {
     val context = LocalContext.current
+    val today = remember { LocalDate.now() }
     val unlocked = remember(timetable) { Achievements.unlocked(context) }
-    var opened by remember { mutableStateOf<Achievement?>(null) }
+    val summary = remember(timetable, today) { Progress.summary(timetable, today) }
+    var showAllAchievements by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf(profileName) }
-    LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 112.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ProfileAvatar(profileName, 112.dp, spin = true)
-                Surface(onClick = { draft = profileName; editing = true }, shape = RoundedCornerShape(16.dp), color = androidx.compose.ui.graphics.Color.Transparent) {
-                    Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(profileName.ifBlank { "Add your name" }, style = MaterialTheme.typography.headlineMedium)
-                        Icon(Icons.Outlined.Edit, "Edit name", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    val signedInAccount = remember(collection?.activeId) { cc.xdan.tempo.account.AccountStore.current(context) }
+    var headerHandle by remember(signedInAccount?.accountId) { mutableStateOf<String?>(null) }
+    var editingHeaderHandle by remember { mutableStateOf(false) }
+    var handleSavedCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
+    LaunchedEffect(signedInAccount?.accountId) {
+        val acc = signedInAccount ?: return@LaunchedEffect
+        headerHandle = runCatching { cc.xdan.tempo.account.Accounts.myHandle(acc) }.getOrNull()
+    }
+
+    val weeklyMinutes = remember(timetable, today) {
+        val monday = today.with(DayOfWeek.MONDAY)
+        (0 until 7).sumOf { offset ->
+            ScheduleResolver.resolve(timetable, monday.plusDays(offset.toLong()))
+                .filterIsInstance<ScheduleBlock.Lesson>()
+                .sumOf { it.time.minutes }
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            item(key = "header") {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        ProfileAvatar(profileName, 60.dp, spin = true)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            ExpressiveSurface(
+                                onClick = { draft = profileName; editing = true },
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.Transparent,
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        profileName.ifBlank { "Add your name" },
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Icon(Icons.Outlined.Edit, "Edit name", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            ExpressiveSurface(
+                                onClick = {
+                                    if (signedInAccount != null) {
+                                        handleSavedCallback = null
+                                        editingHeaderHandle = true
+                                    }
+                                },
+                                enabled = signedInAccount != null,
+                                shape = CircleShape,
+                                color = Color.Transparent,
+                            ) {
+                                Text(
+                                    buildString {
+                                        if (!headerHandle.isNullOrBlank()) append("@$headerHandle · ")
+                                        if (timetable.progress == ProgressMode.STREAKS) append("Level ${summary.level} · ")
+                                        append("${unlocked.size} badges")
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                    ExpressiveSurface(
+                        onClick = { openSettings(SettingsPage.APPEARANCE) },
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(Icons.Outlined.Palette, null, Modifier.size(16.dp))
+                        Text("Themes", style = MaterialTheme.typography.labelLarge)
                     }
                 }
-                Text("${unlocked.size} of ${Achievement.entries.size} achievements", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
-        if (timetable.progress == ProgressMode.STREAKS) item(span = { GridItemSpan(maxLineSpan) }) {
-            val summary = remember(timetable) { Progress.summary(timetable, LocalDate.now()) }
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
-                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text("Level ${summary.level}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text("${summary.xp} XP · ${summary.streak}-day streak", style = MaterialTheme.typography.labelLarge)
+
+        if (timetable.progress == ProgressMode.STREAKS) {
+            item(key = "xpCard") {
+                Surface(
+                    shape = RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                "+${summary.xpToday} XP today",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text("Level ${summary.level}", style = MaterialTheme.typography.titleMedium)
+                        }
+                        val fraction by animateFloatAsState(
+                            summary.levelXp.toFloat() / summary.levelGoal,
+                            TempoMotion.spatial(cc.xdan.tempo.design.LocalExpressiveFeel.current),
+                            label = "level",
+                        )
+                        LinearWavyProgressIndicator(
+                            progress = { fraction },
+                            modifier = Modifier.fillMaxWidth(),
+                            waveSpeed = 0.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                        )
+                        Text(
+                            "${summary.levelGoal - summary.levelXp} XP to level ${summary.level + 1} · Best streak ${summary.bestStreak} days",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    val fraction by androidx.compose.animation.core.animateFloatAsState(summary.levelXp.toFloat() / summary.levelGoal, TempoMotion.spatial(), label = "level")
-                    LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), waveSpeed = 0.dp,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer, trackColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = .2f))
-                    Text("${summary.levelGoal - summary.levelXp} XP to level ${summary.level + 1} · best streak ${summary.bestStreak}", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) { AccountCard(profileName, timetable, unlocked.size, collection) }
-        item(span = { GridItemSpan(maxLineSpan) }) {
-            Surface(onClick = openSettings, shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.padding(top = 8.dp)) {
-                Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Icon(Icons.Outlined.Settings, null)
-                    Column(Modifier.weight(1f)) {
-                        Text("Settings", style = MaterialTheme.typography.titleMedium)
-                        Text("Appearance, schedule, celebrations and updates", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        item(key = "bentoStats") {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        Modifier.weight(1f),
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Outlined.LocalFireDepartment, null, tint = MaterialTheme.colorScheme.primary)
+                            Text("${summary.streak} days", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("Current streak", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, null)
+                    Surface(
+                        onClick = { showAllAchievements = true },
+                        Modifier.weight(1f),
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Outlined.MilitaryTech, null, tint = meetupTeal())
+                            Text("${unlocked.size} of ${Achievement.entries.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("Achievements", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        Modifier.weight(1f),
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Outlined.Schedule, null, tint = MaterialTheme.colorScheme.secondary)
+                            Text(durationLabel(weeklyMinutes), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("Scheduled this week", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Surface(
+                        Modifier.weight(1f),
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Icon(Icons.Outlined.NearMe, null, tint = MaterialTheme.colorScheme.tertiary)
+                            Text("${timetable.checkIns.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("Total check-ins", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) { Text("Achievements", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp, start = 4.dp)) }
-        items(Achievement.entries, key = { it.name }) { achievement ->
-            val done = achievement in unlocked
-            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { opened = achievement }.alpha(if (done) 1f else .7f).padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AchievementBadge(achievement, done, size = 60.dp)
-                Text(achievement.title, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 2)
-                Text(achievement.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 3)
+
+        item(key = "achievementsSummary") {
+            val latest = unlocked.maxByOrNull { it.value }?.key
+            val next = Achievement.entries.firstOrNull { it !in unlocked }
+            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Achievements", style = MaterialTheme.typography.titleMedium)
+                        TextButton(onClick = { showAllAchievements = true }) {
+                            Text("View all ${Achievement.entries.size} →")
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        listOfNotNull(latest?.let { it to true }, next?.let { it to false }).forEach { (achievement, done) ->
+                            Surface(
+                                onClick = { showAllAchievements = true },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AchievementBadge(achievement, done, size = 44.dp)
+                                    Text(
+                                        if (done) "Latest" else "Up next",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (done) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(achievement.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item(key = "account") {
+            AccountCard(profileName, timetable, unlocked.size, collection)
+        }
+
+        item(key = "settings") {
+            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Settings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 4.dp))
+                    YouSettingsRow(
+                        icon = Icons.Outlined.Palette,
+                        title = "Appearance",
+                        subtitle = "${(collection?.ownAppearance ?: timetable.appearance).selectedPreset.label()} · ${(collection?.ownAppearance ?: timetable.appearance).mode.name.lowercase().replaceFirstChar { it.titlecase() }}",
+                        onClick = { openSettings(SettingsPage.APPEARANCE) },
+                    )
+                    YouSettingsRow(
+                        icon = Icons.Outlined.DateRange,
+                        title = "Dates, weeks & day hours",
+                        subtitle = timetable.days.sortedBy { it.day }.let { days ->
+                            if (days.isEmpty()) "Off" else days.joinToString(" ") { weekdayNames[it.day - 1].take(3) }
+                        },
+                        onClick = { openSettings(SettingsPage.HOURS) },
+                    )
+                    YouSettingsRow(
+                        icon = Icons.Outlined.Celebration,
+                        title = "Progress & celebrations",
+                        subtitle = when (collection?.progressMode ?: timetable.progress) {
+                            ProgressMode.OFF -> "Off"
+                            ProgressMode.CELEBRATIONS -> "Celebrations"
+                            ProgressMode.STREAKS -> "Streaks & XP"
+                        },
+                        onClick = { openSettings(SettingsPage.CELEBRATIONS) },
+                    )
+                    YouSettingsRow(
+                        icon = Icons.Outlined.SystemUpdate,
+                        title = "All settings & updates",
+                        subtitle = "Periods, exceptions, holidays & app info",
+                        onClick = { openSettings(null) },
+                    )
+                }
+            }
+        }
+        }
+
+        PredictiveOverlayHost(
+            targetState = if (editingHeaderHandle && signedInAccount != null) Unit else null,
+            onDismiss = { editingHeaderHandle = false },
+        ) {
+            PickHandleDialog(
+                account = signedInAccount!!,
+                currentHandle = headerHandle,
+                displayName = profileName,
+                asDialog = false,
+                onSaved = { saved ->
+                    headerHandle = saved
+                    handleSavedCallback?.invoke(saved)
+                    handleSavedCallback = null
+                    editingHeaderHandle = false
+                },
+                onDismiss = { editingHeaderHandle = false },
+            )
+        }
+        PredictiveOverlayHost(
+            targetState = if (showAllAchievements) Unit else null,
+            onDismiss = { showAllAchievements = false },
+        ) {
+            AllAchievementsDialog(
+                timetable = timetable,
+                unlocked = unlocked,
+                level = summary.level,
+                asDialog = false,
+                onDismiss = { showAllAchievements = false },
+            )
+        }
+    }
+
+    if (editing) AlertDialog(
+        onDismissRequest = { editing = false },
+        title = { Text("Your name") },
+        text = {
+            OutlinedTextField(
+                draft,
+                { draft = it.take(40) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                supportingText = { Text("Shown to people you share with. Stays on this device.") },
+            )
+        },
+        confirmButton = { Button(onClick = { setProfileName(draft); editing = false }) { Text("Save") } },
+    )
+}
+
+@Composable
+private fun YouSettingsRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    ExpressiveSurface(
+        onClick = onClick,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AllAchievementsDialog(
+    timetable: Timetable,
+    unlocked: Map<Achievement, Long>,
+    level: Int,
+    asDialog: Boolean = true,
+    onDismiss: () -> Unit,
+) {
+    var opened by remember { mutableStateOf<Achievement?>(null) }
+    val content: @Composable () -> Unit = {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.surface,
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("Achievements")
+                            Text("${unlocked.size} of ${Achievement.entries.size} unlocked", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                    },
+                    actions = {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(end = 12.dp),
+                        ) {
+                            Text("Level $level", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                        }
+                    },
+                )
+            },
+        ) { padding ->
+            LazyVerticalGrid(
+                GridCells.Fixed(2),
+                Modifier.padding(padding).fillMaxSize(),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(Achievement.entries, key = { it.name }) { achievement ->
+                    val done = achievement in unlocked
+                    Surface(
+                        onClick = { opened = achievement },
+                        shape = RoundedCornerShape(24.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(16.dp).alpha(if (done) 1f else .75f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            AchievementBadge(achievement, done, size = 56.dp)
+                            Text(achievement.title, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 2)
+                            Text(achievement.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
+                        }
+                    }
+                }
             }
         }
     }
+
     opened?.let { achievement ->
         val done = achievement in unlocked
         val progress = remember(timetable, achievement) { achievementProgress(achievement, timetable) }
         EditorSheet(achievement.title, { opened = null }) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AchievementBadge(achievement, done, size = 88.dp) }
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(achievement.detail, textAlign = TextAlign.Center)
-                    if (done) Text("Unlocked ${java.time.Instant.ofEpochMilli(unlocked.getValue(achievement)).atZone(java.time.ZoneId.systemDefault()).toLocalDate().let { friendlyDate(it) }} · +${Achievements.XP} XP",
-                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
-                    else {
-                        progress?.let { (have, need) ->
-                            LinearWavyProgressIndicator(progress = { have.coerceAtMost(need).toFloat() / need }, modifier = Modifier.fillMaxWidth(), waveSpeed = 0.dp)
-                            Text("${have.coerceAtMost(need)} of $need", style = MaterialTheme.typography.labelLarge)
-                        }
-                        Text("Worth ${Achievements.XP} XP", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(achievement.detail, textAlign = TextAlign.Center)
+                if (done) Text(
+                    "Unlocked ${java.time.Instant.ofEpochMilli(unlocked.getValue(achievement)).atZone(java.time.ZoneId.systemDefault()).toLocalDate().let { friendlyDate(it) }} · +${Achievements.XP} XP",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                )
+                else {
+                    progress?.let { (have, need) ->
+                        LinearWavyProgressIndicator(progress = { have.coerceAtMost(need).toFloat() / need }, modifier = Modifier.fillMaxWidth(), waveSpeed = 0.dp)
+                        Text("${have.coerceAtMost(need)} of $need", style = MaterialTheme.typography.labelLarge)
                     }
+                    Text("Worth ${Achievements.XP} XP", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+            }
         }
     }
-    if (editing) AlertDialog(onDismissRequest = { editing = false }, title = { Text("Your name") },
-        text = { OutlinedTextField(draft, { draft = it.take(40) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            supportingText = { Text("Shown to people you share with. Stays on this device.") }) },
-        confirmButton = { Button(onClick = { setProfileName(draft); editing = false }) { Text("Save") } })
+    if (asDialog) {
+        Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            content()
+        }
+    } else {
+        content()
+    }
 }
 
 /** How far along a countable achievement is, as (have, need); null for one-off actions. */
@@ -153,8 +605,14 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
     val flow = rememberAccountFlow(profileName)
     val account = flow.account
     var confirmDelete by remember { mutableStateOf(false) }
+    var editingHandle by remember { mutableStateOf(false) }
+    var myHandle by remember(account?.accountId) { mutableStateOf<String?>(null) }
     val level = remember(timetable) { if (timetable.progress == ProgressMode.STREAKS) Progress.summary(timetable, LocalDate.now()).level else 1 }
     var profileVersion by remember { mutableIntStateOf(0) }
+    LaunchedEffect(account?.accountId) {
+        val signedIn = account ?: return@LaunchedEffect
+        myHandle = runCatching { cc.xdan.tempo.account.Accounts.myHandle(signedIn) }.getOrNull()
+    }
     // Keep the encrypted profile current while signed in (name, level, achievements and the timetable friends see).
     LaunchedEffect(account, profileName, level, achievements, profileVersion) {
         val signedIn = account ?: return@LaunchedEffect
@@ -165,63 +623,129 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
     }
     val synced = remember(account, timetable) { cc.xdan.tempo.account.CloudSync.lastSynced(context) }
     Column {
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.padding(top = 8.dp)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Icon(if (account?.vaultKey != null) Icons.Outlined.CloudDone else if (account != null) Icons.Outlined.CloudOff else Icons.Outlined.Key, null)
-                Column(Modifier.weight(1f)) {
-                    Text(when { account == null -> "Tempo account"; account.vaultKey == null -> "Cloud saving is off"; else -> "Saved to your account" },
-                        style = MaterialTheme.typography.titleMedium)
-                    Text(when {
-                        account == null -> "Optional. Sign in with a passkey to save your timetables and use them on any phone."
-                        account.vaultKey == null -> "Sign in again on this phone to unlock your saved timetables."
-                        synced > 0 -> "Encrypted on this phone before saving · last saved ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(synced))}"
-                        else -> "Encrypted on this phone before saving."
-                    }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Icon(if (account?.vaultKey != null) Icons.Outlined.CloudDone else if (account != null) Icons.Outlined.CloudOff else Icons.Outlined.Key, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            when {
+                                account == null -> "Tempo account"
+                                account.vaultKey == null -> "Cloud saving is off"
+                                else -> "Saved to your account"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        Text(
+                            when {
+                                account == null -> "Optional. Sign in with a passkey to save your timetables and use Meet-ups."
+                                account.vaultKey == null -> "Sign in again on this phone to unlock your saved timetables."
+                                synced > 0 -> "Encrypted on this phone · last saved ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(synced))}"
+                                else -> "Encrypted on this phone before saving."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-            }
-            flow.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-            if (flow.busy) LoadingIndicator(Modifier.size(36.dp).align(Alignment.CenterHorizontally))
-            else if (account == null) {
-                val createPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                val signInPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = flow::createAccount,
-                        modifier = squishWeight(createPress, base = 1.55f),
-                        interactionSource = createPress,
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                    ) { Text("Create account", maxLines = 1, softWrap = false) }
-                    OutlinedButton(
-                        onClick = flow::signInAccount,
-                        modifier = squishWeight(signInPress, base = 1f),
-                        interactionSource = signInPress,
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                    ) { Text("Sign in", maxLines = 1, softWrap = false) }
-                }
-            } else {
-                if (account.vaultKey == null) Button(onClick = flow::signInAccount, modifier = Modifier.fillMaxWidth()) { Text("Unlock cloud saving") }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { flow.run {
-                        cc.xdan.tempo.account.Accounts.signOut(account); cc.xdan.tempo.account.AccountStore.clear(context); flow.account = null
-                    } }, modifier = Modifier.weight(1f)) { Text("Sign out") }
-                    TextButton(onClick = { confirmDelete = true }, modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("Delete account") }
+                flow.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                if (flow.busy) LoadingIndicator(Modifier.size(36.dp).align(Alignment.CenterHorizontally))
+                else if (account == null) {
+                    val createPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val signInPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = flow::createAccount,
+                            modifier = squishWeight(createPress, base = 1.65f),
+                            interactionSource = createPress,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) { Text("Create account", maxLines = 1, softWrap = false) }
+                        OutlinedButton(
+                            onClick = flow::signInAccount,
+                            modifier = squishWeight(signInPress, base = 1f),
+                            interactionSource = signInPress,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) { Text("Sign in", maxLines = 1, softWrap = false) }
+                    }
+                } else {
+                    if (account.vaultKey == null) Button(onClick = flow::signInAccount, modifier = Modifier.fillMaxWidth()) { Text("Unlock cloud saving") }
+                    Surface(
+                        onClick = { editingHandle = true },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Outlined.AlternateEmail, null, tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f)) {
+                                Text("Handle", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    myHandle?.let { "@$it · Visible to friends" } ?: "Set a @handle so friends can add you",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                flow.run {
+                                    cc.xdan.tempo.account.Accounts.signOut(account)
+                                    cc.xdan.tempo.account.AccountStore.clear(context)
+                                    flow.account = null
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) { Text("Sign out") }
+                        TextButton(
+                            onClick = { confirmDelete = true },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        ) { Text("Delete account") }
+                    }
                 }
             }
         }
     }
+    if (editingHandle && account != null) {
+        PickHandleDialog(
+            account = account,
+            currentHandle = myHandle,
+            displayName = profileName,
+            onSaved = { saved ->
+                myHandle = saved
+                editingHandle = false
+            },
+            onDismiss = { editingHandle = false },
+        )
     }
     if (confirmDelete) EditorSheet("Delete your account?", { confirmDelete = false }) {
-        Text("This removes your profile, your saved timetables in the cloud and every link your account owns, straight away. Friends' copies of your timetables disappear the next time they open Tempo. " +
-            "Your timetables stay on this phone. Remove the passkey from your password manager afterwards if you like.")
-        Button(onClick = { val signedIn = account!!; confirmDelete = false; flow.run {
-            // Forget the links the server is about to remove, so nothing tries to update them afterwards.
-            val owned = runCatching { cc.xdan.tempo.account.Accounts.ownedShares(signedIn) }.getOrDefault(emptySet())
-            cc.xdan.tempo.account.Accounts.delete(signedIn)
-            cc.xdan.tempo.share.ShareStore.allOwned(context).filterValues { it.id in owned }.keys.forEach { cc.xdan.tempo.share.ShareStore.forget(context, it) }
-            cc.xdan.tempo.account.AccountStore.clear(context); flow.account = null
-        } }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) {
+        Text(
+            "This removes your profile, your saved timetables in the cloud and every link your account owns, straight away. Friends' copies of your timetables disappear the next time they open Tempo. " +
+                "Your timetables stay on this phone. Remove the passkey from your password manager afterwards if you like.",
+        )
+        Button(
+            onClick = {
+                val signedIn = account!!
+                confirmDelete = false
+                flow.run {
+                    val owned = runCatching { cc.xdan.tempo.account.Accounts.ownedShares(signedIn) }.getOrDefault(emptySet())
+                    cc.xdan.tempo.account.Accounts.delete(signedIn)
+                    cc.xdan.tempo.share.ShareStore.allOwned(context).filterValues { it.id in owned }.keys.forEach { cc.xdan.tempo.share.ShareStore.forget(context, it) }
+                    cc.xdan.tempo.account.AccountStore.clear(context)
+                    flow.account = null
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
+        ) {
             Text("Delete account")
         }
     }

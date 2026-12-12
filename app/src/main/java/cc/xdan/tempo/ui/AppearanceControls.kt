@@ -32,8 +32,9 @@ private val themePresetOptions = listOf(ThemePreset.FOREST, ThemePreset.MATERIAL
 @Composable
 fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Appearance", style = MaterialTheme.typography.titleLarge)
+        Text("Theme presets", style = MaterialTheme.typography.titleLarge)
         ThemeSelector(appearance, change)
+        FeelSelector(appearance.feel) { change(appearance.copy(feel = it)) }
         PillChoiceField("Subject blocks", appearance.blockStyle, BlockStyle.entries,
             { if (it == BlockStyle.FILLED) "Filled" else "Outlines" },
             { change(appearance.copy(blockStyle = it, breakStyle = appearance.effectiveBreakStyle)) })
@@ -68,6 +69,38 @@ fun ThemeSelector(appearance: Appearance, change: (Appearance) -> Unit) {
                 FilterChip(appearance.mode == mode, { change(appearance.copy(mode = mode)) },
                     label = { Text(mode.name.lowercase().replaceFirstChar { it.titlecase() }, Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
                     modifier = squishWeight(press), interactionSource = press)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeelSelector(feel: ExpressiveFeel, onSelect: (ExpressiveFeel) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Motion & feel", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf(
+                Triple(ExpressiveFeel.EXPRESSIVE, "Expressive", "Bouncy springs & playful shapes"),
+                Triple(ExpressiveFeel.CALM, "Calm", "Crisp motion & quieter surfaces"),
+            ).forEach { (option, title, subtitle) ->
+                val active = feel == option
+                Surface(
+                    onClick = { onSelect(option) },
+                    modifier = Modifier.weight(1f).fillMaxHeight().semantics { selected = active },
+                    color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    shape = MaterialTheme.shapes.large,
+                    border = if (active) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(title, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (active) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     }

@@ -84,6 +84,7 @@ fun GroupsCard(
     onCreateConsumed: () -> Unit = {},
     externalGroups: List<Accounts.Group>? = null,
     externalBusy: Boolean = false,
+    onOpenGroup: ((Accounts.Group) -> Unit)? = null,
     onChanged: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -153,7 +154,7 @@ fun GroupsCard(
             list.orEmpty().forEach { group ->
                 val memberNames = group.members.map { m -> m.entry?.name?.ifBlank { null } ?: "Member" }
                 Surface(
-                    onClick = { openedGroupId = group.id },
+                    onClick = { if (onOpenGroup != null) onOpenGroup(group) else openedGroupId = group.id },
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
@@ -254,6 +255,31 @@ fun GroupsCard(
             onAction = { action -> act(action) },
         )
     }
+}
+
+@Composable
+internal fun GroupInfoSheet(
+    group: Accounts.Group,
+    account: SignedIn,
+    collection: TimetableCollection?,
+    profileName: String,
+    dismiss: () -> Unit,
+    onGroupChanged: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    GroupDetailSheet(
+        group = group,
+        account = account,
+        collection = collection,
+        profileName = profileName,
+        dismiss = dismiss,
+        onAction = { action ->
+            scope.launch {
+                runCatching { action() }
+                onGroupChanged()
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

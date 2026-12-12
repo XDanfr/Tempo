@@ -29,7 +29,7 @@ import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ComparisonScreen(collection: TimetableCollection, dismiss: () -> Unit) {
+fun ComparisonScreen(collection: TimetableCollection, asDialog: Boolean = true, dismiss: () -> Unit) {
     val segmentHaptics = cc.xdan.tempo.design.rememberTempoHaptics()
     var selected by rememberSaveable { mutableStateOf(collection.timetables.take(2).map { it.id }) }
     var day by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfWeek.value) }
@@ -40,7 +40,7 @@ fun ComparisonScreen(collection: TimetableCollection, dismiss: () -> Unit) {
     val tables = collection.timetables.filter { it.id in selected }
     val datedTables = remember(tables, date) { tables.map { it.copy(timetable = ScheduleResolver.resolvedTemplate(it.timetable, date)) } }
     val slices = remember(tables, date) { if (tables.size >= 2) compareTimetables(tables.map { it.timetable }, date) else emptyList() }
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    val content: @Composable () -> Unit = {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Scaffold(modifier = Modifier.safeDrawingPadding(), topBar = {
                 TopAppBar(title = { Text("Compare timetables") }, navigationIcon = { IconButton(onClick = dismiss) { Icon(Icons.Outlined.ArrowBack, "Back to timetables") } },
@@ -85,6 +85,14 @@ fun ComparisonScreen(collection: TimetableCollection, dismiss: () -> Unit) {
                 }
             }
         }
+    }
+
+    if (asDialog) {
+        Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+            content()
+        }
+    } else {
+        content()
     }
 }
 
