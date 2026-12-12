@@ -97,3 +97,24 @@ CREATE TABLE IF NOT EXISTS group_members (
   PRIMARY KEY (group_id, account_id)
 );
 CREATE INDEX IF NOT EXISTS group_members_account ON group_members (account_id);
+
+-- Encrypted group & direct messages (meet-up threads, quick notes, spot pins).
+CREATE TABLE IF NOT EXISTS messages (
+  id TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL,      -- groupId, or sorted "dm:<minId>:<maxId>"
+  sender_id TEXT NOT NULL,
+  body_blob BLOB NOT NULL,      -- AES-256-GCM ciphertext (<= 4 KB)
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL   -- auto-deleted after 30 days
+);
+CREATE INDEX IF NOT EXISTS messages_thread_time ON messages (thread_id, created_at);
+CREATE INDEX IF NOT EXISTS messages_expiry ON messages (expires_at);
+
+-- Optional unique @handles for friend lookup (never required; users can still use invite links).
+CREATE TABLE IF NOT EXISTS handles (
+  handle TEXT PRIMARY KEY,      -- lowercase 3..24 [a-z0-9_]
+  account_id TEXT NOT NULL UNIQUE,
+  display_name TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS handles_account ON handles (account_id);

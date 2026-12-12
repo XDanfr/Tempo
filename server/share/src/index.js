@@ -5,6 +5,8 @@ const DAY = 86_400_000;
 const LIFETIME = 180 * DAY;
 const TOMBSTONE = 30 * DAY;
 const ID = /^[A-Za-z0-9_-]{22}$/;
+const HANDLE = /^[a-z0-9_]{3,24}$/;
+const cleanHandle = (raw) => (typeof raw === "string" ? raw.trim().replace(/^@+/, "").toLowerCase() : "");
 
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const random = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
@@ -246,6 +248,8 @@ async function me(request, env, part) {
       env.DB.prepare("DELETE FROM friend_requests WHERE from_account = ? OR to_account = ?").bind(id, id),
       env.DB.prepare("DELETE FROM invites WHERE account_id = ?").bind(id),
       env.DB.prepare("DELETE FROM group_members WHERE account_id = ? OR group_id IN (SELECT id FROM groups WHERE owner_id = ?)").bind(id, id),
+      env.DB.prepare("DELETE FROM handles WHERE account_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM messages WHERE sender_id = ? OR thread_id LIKE ? OR thread_id LIKE ? OR thread_id IN (SELECT id FROM groups WHERE owner_id = ?)").bind(id, `dm:${id}:%`, `dm:%:${id}`, id),
       env.DB.prepare("UPDATE groups SET deleted_at = ? WHERE owner_id = ? AND deleted_at IS NULL").bind(now, id),
       env.DB.prepare("DELETE FROM sessions WHERE account_id = ?").bind(id),
       env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(id),
@@ -264,13 +268,17 @@ async function friends(request, env, parts) {
   const now = Date.now();
   const [, , step, target] = parts; // ["api", "friends", step?, id?]
   if (!step && request.method === "GET") {
-    const friendRows = await env.DB.prepare("SELECT a.id, a.profile, a.profile_rev FROM friendships f JOIN accounts a ON a.id = f.friend_id WHERE f.account_id = ?").bind(me).all();
-    const incoming = await env.DB.prepare("SELECT r.id, r.from_account, r.payload, a.profile FROM friend_requests r JOIN accounts a ON a.id = r.from_account WHERE r.to_account = ?").bind(me).all();
+    const friendRows = await env.DB.prepare(
+      "SELECT a.id, a.profile, a.profile_rev, h.handle, h.display_name FROM friendships f JOIN accounts a ON a.id = f.friend_id LEFT JOIN handles h ON h.account_id = f.friend_id WHERE f.account_id = ?"
+    ).bind(me).all();
+    const incoming = await env.DB.prepare(
+      "SELECT r.id, r.from_account, r.payload, a.profile, h.handle, h.display_name FROM friend_requests r JOIN accounts a ON a.id = r.from_account LEFT JOIN handles h ON h.account_id = r.from_account WHERE r.to_account = ?"
+    ).bind(me).all();
     const outgoing = await env.DB.prepare("SELECT id, to_account FROM friend_requests WHERE from_account = ?").bind(me).all();
     const blob = (b) => (b ? b64url(new Uint8Array(b)) : null);
     return json({
-      friends: friendRows.results.map((r) => ({ accountId: r.id, profile: blob(r.profile), profileRev: r.profile_rev })),
-      incoming: incoming.results.map((r) => ({ id: r.id, accountId: r.from_account, payload: r.payload, profile: blob(r.profile) })),
+      friends: friendRows.results.map((r) => ({ accountId: r.id, profile: blob(r.profile), profileRev: r.profile_rev, handle: r.handle || null, displayName: r.display_name || null })),
+      incoming: incoming.results.map((r) => ({ id: r.id, accountId: r.from_account, payload: r.payload, profile: blob(r.profile), handle: r.handle || null, displayName: r.display_name || null })),
       outgoing: outgoing.results.map((r) => ({ id: r.id, accountId: r.to_account })),
     });
   }
@@ -284,6 +292,20 @@ async function friends(request, env, parts) {
   }
   if (step === "request" && request.method === "POST") {
     const body = await request.json().catch(() => ({}));
+    if (typeof body.handle === "string") {
+      const h = cleanHandle(body.handle);
+      if (!HANDLE.test(h)) return problem(400, "Handles use 3–24 lowercase letters, numbers, or underscores.");
+      const targetRow = await env.DB.prepare("SELECT account_id FROM handles WHERE handle = ?").bind(h).first();
+      if (!targetRow) return problem(404, "No account found with that handle.");
+      if (targetRow.account_id === me) return problem(400, "That's your own handle.");
+      const already = await env.DB.prepare("SELECT 1 FROM friendships WHERE account_id = ? AND friend_id = ?").bind(me, targetRow.account_id).first();
+      if (already) return json({ status: "friends", accountId: targetRow.account_id, alreadyFriends: true });
+      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM friendships WHERE account_id = ?").bind(targetRow.account_id).first();
+      if (count.n >= MAX_FRIENDS) return problem(409, "They have the most friends Tempo allows.");
+      await env.DB.prepare("INSERT OR IGNORE INTO friend_requests (id, from_account, to_account, payload, created_at) VALUES (?, ?, ?, '', ?)")
+        .bind(random(16), me, targetRow.account_id, now).run();
+      return json({ status: "requested", accountId: targetRow.account_id }, 201);
+    }
     if (typeof body.payload !== "string" || body.payload.length > 300) return problem(400, "Bad request");
     const invite = await env.DB.prepare("SELECT account_id, expires_at FROM invites WHERE id = ?").bind(body.inviteId || "").first();
     if (!invite || invite.expires_at < now) return problem(404, "This invite has expired. Ask for a new one.");
@@ -427,16 +449,123 @@ async function groups(request, env, parts) {
     await env.DB.batch([
       env.DB.prepare("UPDATE groups SET deleted_at = ? WHERE id = ?").bind(now, id),
       env.DB.prepare("DELETE FROM group_members WHERE group_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM messages WHERE thread_id = ?").bind(id),
     ]);
     return new Response(null, { status: 204 });
   }
   return problem(405, "Method not allowed");
 }
 
+const MESSAGE_TTL = 30 * DAY;
+const MAX_CHAT_BODY = 4096;
+
+async function authorizeThread(env, me, threadId) {
+  if (!threadId) return false;
+  if (threadId.startsWith("dm:")) {
+    const parts = threadId.split(":");
+    if (parts.length !== 3 || !ID.test(parts[1]) || !ID.test(parts[2]) || parts[1] >= parts[2]) return false;
+    if (me !== parts[1] && me !== parts[2]) return false;
+    const other = me === parts[1] ? parts[2] : parts[1];
+    const rel = await env.DB.prepare("SELECT 1 FROM friendships WHERE account_id = ? AND friend_id = ?").bind(me, other).first();
+    return !!rel;
+  }
+  if (!ID.test(threadId)) return false;
+  const row = await env.DB.prepare(
+    "SELECT 1 FROM group_members m JOIN groups g ON g.id = m.group_id WHERE m.group_id = ? AND m.account_id = ? AND g.deleted_at IS NULL"
+  ).bind(threadId, me).first();
+  return !!row;
+}
+
+async function chat(request, env, parts) {
+  const me = await account(env, request);
+  if (!me) return problem(401, "Signed out");
+  const threadId = parts[2];
+  if (!threadId || parts.length > 3) return problem(404, "Not found");
+  const allowed = await authorizeThread(env, me, threadId);
+  if (!allowed) return problem(403, "Not in this thread");
+  const url = new URL(request.url);
+  const now = Date.now();
+  if (request.method === "GET") {
+    const after = Math.max(0, Number(url.searchParams.get("after") || 0) || 0);
+    const rows = await env.DB.prepare(
+      "SELECT id, sender_id, body_blob, created_at FROM messages WHERE thread_id = ? AND created_at > ? AND expires_at > ? ORDER BY created_at ASC LIMIT 50"
+    ).bind(threadId, after, now).all();
+    const list = rows.results || [];
+    const lastId = list.length ? list[list.length - 1].id : "empty";
+    const etag = `"${threadId}:${after}:${lastId}:${list.length}"`;
+    if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
+    return json({
+      messages: list.map((r) => ({
+        id: r.id,
+        senderId: r.sender_id,
+        bodyBlob: b64url(new Uint8Array(r.body_blob)),
+        createdAt: r.created_at,
+      })),
+    }, 200, { etag });
+  }
+  if (request.method === "POST") {
+    const body = await request.json().catch(() => ({}));
+    const bodyBlob = decodeBlob(body.bodyBlob, MAX_CHAT_BODY);
+    if (!bodyBlob) return problem(400, "Message missing or larger than 4 KB");
+    const msgId = random(16);
+    await env.DB.prepare(
+      "INSERT INTO messages (id, thread_id, sender_id, body_blob, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
+    ).bind(msgId, threadId, me, bodyBlob, now, now + MESSAGE_TTL).run();
+    return json({ id: msgId, senderId: me, createdAt: now }, 201);
+  }
+  return problem(405, "Method not allowed");
+}
+
+async function handles(request, env, parts) {
+  const me = await account(env, request);
+  if (!me) return problem(401, "Signed out");
+  const raw = decodeURIComponent(parts[2] || "");
+  if (!raw || parts.length > 3) return problem(404, "Not found");
+  const now = Date.now();
+  if (raw === "me") {
+    if (request.method === "GET") {
+      const row = await env.DB.prepare("SELECT handle, display_name FROM handles WHERE account_id = ?").bind(me).first();
+      return json({ handle: row?.handle || null, displayName: row?.display_name || null });
+    }
+    if (request.method === "PUT") {
+      const body = await request.json().catch(() => ({}));
+      const h = cleanHandle(body.handle);
+      if (!HANDLE.test(h)) return problem(400, "Handles use 3–24 lowercase letters, numbers, or underscores.");
+      const displayName = (typeof body.displayName === "string" ? body.displayName : "").trim().slice(0, 40) || "Tempo user";
+      const existing = await env.DB.prepare("SELECT account_id FROM handles WHERE handle = ?").bind(h).first();
+      if (existing && existing.account_id !== me) return problem(409, "That handle is already taken");
+      await env.DB.batch([
+        env.DB.prepare("DELETE FROM handles WHERE account_id = ?").bind(me),
+        env.DB.prepare("INSERT INTO handles (handle, account_id, display_name, updated_at) VALUES (?, ?, ?, ?)").bind(h, me, displayName, now),
+      ]);
+      return json({ handle: h, displayName });
+    }
+    return problem(405, "Method not allowed");
+  }
+  if (request.method !== "GET") return problem(405, "Method not allowed");
+  const h = cleanHandle(raw);
+  if (!HANDLE.test(h)) return problem(400, "Handles use 3–24 lowercase letters, numbers, or underscores.");
+  const row = await env.DB.prepare("SELECT account_id, handle, display_name FROM handles WHERE handle = ?").bind(h).first();
+  if (!row) return problem(404, "No account found with that handle");
+  const isSelf = row.account_id === me;
+  const rel = isSelf ? null : await env.DB.prepare("SELECT 1 FROM friendships WHERE account_id = ? AND friend_id = ?").bind(me, row.account_id).first();
+  const out = isSelf ? null : await env.DB.prepare("SELECT 1 FROM friend_requests WHERE from_account = ? AND to_account = ?").bind(me, row.account_id).first();
+  return json({
+    accountId: row.account_id,
+    handle: row.handle,
+    displayName: row.display_name,
+    isFriend: !!rel,
+    isSelf,
+    outgoingRequest: !!out,
+  });
+}
+
 async function api(request, env, url) {
   const parts = url.pathname.split("/").filter(Boolean); // ["api", "t", id?]
   if (parts[1] === "friends") return friends(request, env, parts);
+  if (parts[1] === "handles") return handles(request, env, parts);
   if (parts[1] === "groups") return groups(request, env, parts);
+  if (parts[1] === "chat") return chat(request, env, parts);
   if (parts[1] === "auth") return auth(request, env, parts[2]);
   if (parts[1] === "me") return me(request, env, parts[2]);
   const id = parts[2];
@@ -575,6 +704,7 @@ export default {
       env.DB.prepare("DELETE FROM groups WHERE deleted_at IS NOT NULL AND deleted_at < ?").bind(now - TOMBSTONE),
       env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM challenges WHERE expires_at < ?").bind(now),
+      env.DB.prepare("DELETE FROM messages WHERE expires_at < ?").bind(now),
     ]);
   },
 };

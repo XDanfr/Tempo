@@ -46,6 +46,8 @@ data class PeriodTemplate(val id: String, val name: String, val time: TimeSpan, 
 enum class ThemePreset { FOREST, OCEAN, AMBER, MATERIAL_YOU, RED, VIOLET, ROSE }
 @Serializable
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
+@Serializable
+enum class ExpressiveFeel { EXPRESSIVE, CALM }
 
 @Serializable
 data class Appearance(
@@ -56,6 +58,7 @@ data class Appearance(
     val blockStyle: BlockStyle = BlockStyle.FILLED,
     val breakStyle: BlockStyle? = null,
     val showLocations: Boolean = true,
+    val feel: ExpressiveFeel = ExpressiveFeel.EXPRESSIVE,
 ) {
     // Keep the first milestone's wallpaper switch readable when migrating saved state.
     val effectiveBreakStyle: BlockStyle get() = breakStyle ?: blockStyle
