@@ -333,7 +333,7 @@ test("Account deletion cleans up all related D1 tables atomically", async () => 
   // u1 creates share, vault, handle, invite, friend with u2, group owned by u1, joins group owned by u2, and DMs
   await req(env, "PUT", "/api/me/vault", { body: new Uint8Array([1, 2, 3]), session: u1.session, headers: { "x-tempo-rev": "0" } });
   await req(env, "PUT", "/api/handles/me", { body: { handle: "alice_1", displayName: "Alice" }, session: u1.session });
-  await req(env, "POST", "/api/t", { body: new Uint8Array([9, 9]), session: u1.session });
+  const s1 = await (await req(env, "POST", "/api/t", { body: new Uint8Array([9, 9]), session: u1.session })).json();
   const inv = await (await req(env, "POST", "/api/friends/invite", { session: u1.session })).json();
   await req(env, "POST", "/api/friends/request", { body: { inviteId: inv.inviteId, payload: "abc" }, session: u2.session });
   const fList = await (await req(env, "GET", "/api/friends", { session: u1.session })).json();
@@ -360,7 +360,12 @@ test("Account deletion cleans up all related D1 tables atomically", async () => 
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM group_members WHERE account_id = ?").get(u1.accountId).n, 0);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM messages WHERE thread_id = ? OR sender_id = ?").get(dmThread, u1.accountId).n, 0);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM shares WHERE account_id = ?").get(u1.accountId).n, 0);
-  assert.ok(sqlite.prepare("SELECT deleted_at FROM groups WHERE id = ?").get(g1.id).deleted_at > 0);
+  const s1Row = sqlite.prepare("SELECT deleted_at, owner_hash FROM shares WHERE id = ?").get(s1.id);
+  assert.ok(s1Row.deleted_at > 0);
+  assert.equal(s1Row.owner_hash, "");
+  const g1Row = sqlite.prepare("SELECT deleted_at, owner_id FROM groups WHERE id = ?").get(g1.id);
+  assert.ok(g1Row.deleted_at > 0);
+  assert.equal(g1Row.owner_id, "");
   // g2 rev bumped when u1 left via deletion
   assert.equal(sqlite.prepare("SELECT rev FROM groups WHERE id = ?").get(g2.id).rev, 3);
 });
@@ -396,4 +401,65 @@ test("Rate limiting returns 429 with Retry-After", async () => {
   const blocked = await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.5" });
   assert.equal(blocked.status, 429);
   assert.ok(Number(blocked.headers.get("retry-after")) >= 1);
+});
+
+test("Single-use challenges cannot be replayed and mutating endpoints are rate-limited", async () => {
+  const { env } = makeEnv();
+  const user = await registerUser(env, "203.0.113.10");
+
+  // Challenge replay must fail
+  const c = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.10" })).json();
+  const a1 = await buildAssertion(user.passkey, c.challenge, { signCount: 2 });
+  assert.equal((await req(env, "POST", "/api/auth/login", { body: { challengeId: c.challengeId, credentialId: user.passkey.credIdB64, response: a1 }, ip: "203.0.113.10" })).status, 200);
+  const a2 = await buildAssertion(user.passkey, c.challenge, { signCount: 3 });
+  assert.equal((await req(env, "POST", "/api/auth/login", { body: { challengeId: c.challengeId, credentialId: user.passkey.credIdB64, response: a2 }, ip: "203.0.113.10" })).status, 400);
+
+  // Vault PUT rate limit (60 per 10 min)
+  for (let i = 0; i < 60; i++) {
+    const r = await req(env, "PUT", "/api/me/vault", {
+      body: new Uint8Array([1, 2, 3]),
+      session: user.session,
+      headers: { "x-tempo-rev": String(i) },
+      ip: "203.0.113.10",
+    });
+    assert.equal(r.status, 200);
+  }
+  const vaultLimited = await req(env, "PUT", "/api/me/vault", {
+    body: new Uint8Array([1, 2, 3]),
+    session: user.session,
+    headers: { "x-tempo-rev": "60" },
+    ip: "203.0.113.10",
+  });
+  assert.equal(vaultLimited.status, 429);
+
+  // Share PUT rate limit (60 per 10 min per IP)
+  const created = await (await req(env, "POST", "/api/t", { body: new Uint8Array([1, 2]), ip: "203.0.113.11" })).json();
+  for (let i = 0; i < 60; i++) {
+    const r = await req(env, "PUT", `/api/t/${created.id}`, {
+      body: new Uint8Array([1, 2, i & 0xff]),
+      headers: { authorization: `Bearer ${created.ownerToken}` },
+      ip: "203.0.113.11",
+    });
+    assert.equal(r.status, 200);
+  }
+  const shareLimited = await req(env, "PUT", `/api/t/${created.id}`, {
+    body: new Uint8Array([9, 9]),
+    headers: { authorization: `Bearer ${created.ownerToken}` },
+    ip: "203.0.113.11",
+  });
+  assert.equal(shareLimited.status, 429);
+
+  // Public share GET rate limit (120 per min per IP)
+  for (let i = 0; i < 120; i++) {
+    const r = await req(env, "GET", `/api/t/${created.id}`, { ip: "203.0.113.12" });
+    assert.equal(r.status, 200);
+  }
+  assert.equal((await req(env, "GET", `/api/t/${created.id}`, { ip: "203.0.113.12" })).status, 429);
+
+  // Authenticated GET /api/friends rate limit (60 per min)
+  for (let i = 0; i < 60; i++) {
+    const r = await req(env, "GET", "/api/friends", { session: user.session, ip: "203.0.113.13" });
+    assert.equal(r.status, 200);
+  }
+  assert.equal((await req(env, "GET", "/api/friends", { session: user.session, ip: "203.0.113.13" })).status, 429);
 });

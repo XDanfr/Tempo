@@ -144,10 +144,11 @@ function allowedOrigins(env) {
 }
 
 async function takeChallenge(env, id) {
-  const row = await env.DB.prepare("SELECT challenge, user_id, expires_at, kind FROM challenges WHERE id = ?").bind(id || "").first();
-  if (!row) return null;
-  await env.DB.prepare("DELETE FROM challenges WHERE id = ?").bind(id).run();
-  return row.expires_at < Date.now() ? null : row;
+  if (!id) return null;
+  const row = await env.DB.prepare(
+    "DELETE FROM challenges WHERE id = ? RETURNING challenge, user_id, expires_at, kind"
+  ).bind(id).first();
+  return !row || row.expires_at < Date.now() ? null : row;
 }
 
 /** Checks clientDataJSON: type, single-use challenge and origin. Returns its SHA-256. */
@@ -319,6 +320,8 @@ async function me(request, env, parts) {
       profile: row.profile ? b64url(new Uint8Array(row.profile)) : null, shares: shares.results.map((r) => r.id) });
   }
   if (part === "profile" && request.method === "PUT") {
+    const limited = await rateLimit(env, "profile_put", id, 30, 10 * 60_000);
+    if (limited) return limited;
     const body = await readBody(request);
     if (!body || body.length > 8 * 1024) return problem(413, "Profile missing or too large");
     await env.DB.prepare("UPDATE accounts SET profile = ?, profile_rev = profile_rev + 1 WHERE id = ?").bind(body, id).run();
@@ -397,10 +400,14 @@ async function me(request, env, parts) {
       });
     }
     if (!sub && request.method === "DELETE") {
+      const limited = await rateLimit(env, "session_revoke", id, 30, 10 * 60_000);
+      if (limited) return limited;
       await env.DB.prepare("DELETE FROM sessions WHERE account_id = ? AND token_hash != ?").bind(id, sess.tokenHash).run();
       return new Response(null, { status: 204 });
     }
     if (sub && request.method === "DELETE") {
+      const limited = await rateLimit(env, "session_revoke", id, 30, 10 * 60_000);
+      if (limited) return limited;
       const res = await env.DB.prepare("DELETE FROM sessions WHERE id = ? AND account_id = ?").bind(sub, id).run();
       if (!res.meta?.changes) return problem(404, "Session not found");
       return new Response(null, { status: 204 });
@@ -432,6 +439,8 @@ async function me(request, env, parts) {
     return new Response(new Uint8Array(row.body), { headers: { "content-type": "application/octet-stream", "x-tempo-rev": String(row.rev), "cache-control": "no-store" } });
   }
   if (part === "vault" && request.method === "PUT") {
+    const limited = await rateLimit(env, "vault_put", id, 60, 10 * 60_000);
+    if (limited) return limited;
     // Atomic optimistic concurrency: update only if expected revision matches, and verify affected rows.
     const length = Number(request.headers.get("content-length") || 0);
     if (length > MAX_VAULT) return problem(413, "Too much to save");
@@ -462,7 +471,7 @@ async function me(request, env, parts) {
   if (!part && request.method === "DELETE") {
     // Atomic cleanup across all related tables; owned links & groups become tombstones so other devices remove their copies.
     await env.DB.batch([
-      env.DB.prepare("UPDATE shares SET body = NULL, size = 0, deleted_at = COALESCE(deleted_at, ?), account_id = NULL WHERE account_id = ?").bind(now, id),
+      env.DB.prepare("UPDATE shares SET body = NULL, size = 0, owner_hash = '', deleted_at = COALESCE(deleted_at, ?), account_id = NULL WHERE account_id = ?").bind(now, id),
       env.DB.prepare("DELETE FROM passkeys WHERE account_id = ?").bind(id),
       env.DB.prepare("DELETE FROM vaults WHERE account_id = ?").bind(id),
       env.DB.prepare("DELETE FROM friendships WHERE account_id = ? OR friend_id = ?").bind(id, id),
@@ -472,7 +481,7 @@ async function me(request, env, parts) {
       env.DB.prepare("DELETE FROM group_members WHERE account_id = ? OR group_id IN (SELECT id FROM groups WHERE owner_id = ?)").bind(id, id),
       env.DB.prepare("DELETE FROM handles WHERE account_id = ?").bind(id),
       env.DB.prepare("DELETE FROM messages WHERE sender_id = ? OR thread_id GLOB ? OR thread_id GLOB ? OR thread_id IN (SELECT id FROM groups WHERE owner_id = ?)").bind(id, `dm:${id}:*`, `dm:*:${id}`, id),
-      env.DB.prepare("UPDATE groups SET deleted_at = COALESCE(deleted_at, ?), name_blob = X'' WHERE owner_id = ?").bind(now, id),
+      env.DB.prepare("UPDATE groups SET deleted_at = COALESCE(deleted_at, ?), name_blob = X'', owner_id = '' WHERE owner_id = ?").bind(now, id),
       env.DB.prepare("DELETE FROM challenges WHERE user_id = ?").bind(id),
       env.DB.prepare("DELETE FROM sessions WHERE account_id = ?").bind(id),
       env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(id),
@@ -491,6 +500,8 @@ async function friends(request, env, parts) {
   const now = Date.now();
   const [, , step, target] = parts; // ["api", "friends", step?, id?]
   if (!step && request.method === "GET") {
+    const limited = await rateLimit(env, "friends_get", me, 60, 60_000);
+    if (limited) return limited;
     const friendRows = await env.DB.prepare(
       "SELECT a.id, a.profile, a.profile_rev, h.handle, h.display_name FROM friendships f JOIN accounts a ON a.id = f.friend_id LEFT JOIN handles h ON h.account_id = f.friend_id WHERE f.account_id = ?"
     ).bind(me).all();
@@ -546,6 +557,8 @@ async function friends(request, env, parts) {
     return json({ status: "requested", accountId: invite.account_id }, 201);
   }
   if (step === "accept" && request.method === "POST" && target) {
+    const limited = await rateLimit(env, "friend_mutate", me, 60, 10 * 60_000);
+    if (limited) return limited;
     const row = await env.DB.prepare("SELECT from_account FROM friend_requests WHERE id = ? AND to_account = ?").bind(target, me).first();
     if (!row) return problem(404, "That request is no longer there.");
     await env.DB.batch([
@@ -556,6 +569,8 @@ async function friends(request, env, parts) {
     return json({ accountId: row.from_account });
   }
   if (step === "remove" && request.method === "POST" && target) {
+    const limited = await rateLimit(env, "friend_mutate", me, 60, 10 * 60_000);
+    if (limited) return limited;
     // Unfriend, decline or cancel: removes friendship and requests between the two accounts, both ways.
     await env.DB.batch([
       env.DB.prepare("DELETE FROM friendships WHERE (account_id = ? AND friend_id = ?) OR (account_id = ? AND friend_id = ?)").bind(me, target, target, me),
@@ -581,6 +596,8 @@ async function groups(request, env, parts) {
   const now = Date.now();
   const [, , id, step, target] = parts; // ["api", "groups", id?, step?, target?]
   if (!id && request.method === "GET") {
+    const limited = await rateLimit(env, "groups_get", me, 60, 60_000);
+    if (limited) return limited;
     const groupRows = await env.DB.prepare(
       "SELECT g.id, g.owner_id, g.name_blob, g.rev FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.account_id = ? AND g.deleted_at IS NULL ORDER BY g.created_at DESC"
     ).bind(me).all();
@@ -626,6 +643,8 @@ async function groups(request, env, parts) {
   if (!group) return problem(404, "This group invite has expired or doesn't exist");
   if (group.deleted_at) return problem(410, "The owner deleted this group");
   if (step === "join" && request.method === "POST") {
+    const limited = await rateLimit(env, "group_mutate", me, 60, 10 * 60_000);
+    if (limited) return limited;
     const body = await request.json().catch(() => ({}));
     const entryBlob = decodeBlob(body.entryBlob, 2048);
     if (!entryBlob) return problem(400, "Bad request");
@@ -642,6 +661,8 @@ async function groups(request, env, parts) {
     return json({ id, rev });
   }
   if (step === "entry" && request.method === "PUT") {
+    const limited = await rateLimit(env, "group_mutate", me, 60, 10 * 60_000);
+    if (limited) return limited;
     const body = await request.json().catch(() => ({}));
     const entryBlob = decodeBlob(body.entryBlob, 2048);
     if (!entryBlob) return problem(400, "Bad request");
@@ -655,6 +676,8 @@ async function groups(request, env, parts) {
     return json({ rev });
   }
   if (step === "leave" && request.method === "POST") {
+    const limited = await rateLimit(env, "group_mutate", me, 60, 10 * 60_000);
+    if (limited) return limited;
     if (group.owner_id === me) return problem(400, "Delete the group instead of leaving it.");
     await env.DB.batch([
       env.DB.prepare("DELETE FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, me),
@@ -663,6 +686,8 @@ async function groups(request, env, parts) {
     return new Response(null, { status: 204 });
   }
   if (step === "members" && target && request.method === "DELETE") {
+    const limited = await rateLimit(env, "group_mutate", me, 60, 10 * 60_000);
+    if (limited) return limited;
     if (group.owner_id !== me) return problem(403, "Only the group owner can remove members");
     if (target === me) return problem(400, "Delete the group instead of removing yourself.");
     await env.DB.batch([
@@ -672,6 +697,8 @@ async function groups(request, env, parts) {
     return new Response(null, { status: 204 });
   }
   if (!step && request.method === "DELETE") {
+    const limited = await rateLimit(env, "group_mutate", me, 60, 10 * 60_000);
+    if (limited) return limited;
     if (group.owner_id !== me) return problem(403, "Only the group owner can delete this group");
     await env.DB.batch([
       env.DB.prepare("UPDATE groups SET deleted_at = ?, name_blob = X'' WHERE id = ?").bind(now, id),
@@ -713,6 +740,8 @@ async function chat(request, env, parts) {
   const url = new URL(request.url);
   const now = Date.now();
   if (request.method === "GET") {
+    const limited = await rateLimit(env, "chat_get", me, 120, 60_000);
+    if (limited) return limited;
     const after = Math.max(0, Number(url.searchParams.get("after") || 0) || 0);
     const rows = await env.DB.prepare(
       "SELECT id, sender_id, body_blob, created_at FROM messages WHERE thread_id = ? AND created_at > ? AND expires_at > ? ORDER BY created_at ASC LIMIT 50"
@@ -819,6 +848,8 @@ async function api(request, env, url) {
   if (!id || !ID.test(id)) return problem(404, "Not found");
 
   if (request.method === "GET" || request.method === "HEAD") {
+    const limited = await rateLimit(env, "share_get", await clientIpHash(request), 120, 60_000);
+    if (limited) return limited;
     const row = await env.DB.prepare("SELECT rev, body, deleted_at, expires_at FROM shares WHERE id = ?").bind(id).first();
     if (!row || (!row.deleted_at && row.expires_at < now)) return problem(404, "This link has expired or never existed");
     if (row.deleted_at) return problem(410, "The owner stopped sharing this timetable");
@@ -829,6 +860,8 @@ async function api(request, env, url) {
       headers: { "content-type": "application/octet-stream", etag, "x-tempo-rev": String(row.rev), "cache-control": "no-cache" } });
   }
   if (request.method === "PUT") {
+    const limited = await rateLimit(env, "share_mutate", await clientIpHash(request), 60, 10 * 60_000);
+    if (limited) return limited;
     const row = await owner(env, request, id);
     if (!row) return problem(403, "Not the owner of this link");
     const body = await readBody(request);
@@ -839,8 +872,10 @@ async function api(request, env, url) {
     return json({ id, rev });
   }
   if (request.method === "DELETE") {
+    const limited = await rateLimit(env, "share_mutate", await clientIpHash(request), 60, 10 * 60_000);
+    if (limited) return limited;
     if (!await owner(env, request, id)) return problem(403, "Not the owner of this link");
-    await env.DB.prepare("UPDATE shares SET body = NULL, size = 0, deleted_at = ? WHERE id = ?").bind(now, id).run();
+    await env.DB.prepare("UPDATE shares SET body = NULL, size = 0, owner_hash = '', deleted_at = ? WHERE id = ?").bind(now, id).run();
     return new Response(null, { status: 204 });
   }
   return problem(405, "Method not allowed");
