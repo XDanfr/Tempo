@@ -90,7 +90,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -1619,7 +1618,6 @@ internal fun FriendProfileScreen(
     }
 }
 
-@Preview(showBackground = true, widthDp = 360, heightDp = 820)
 @Composable
 fun FriendProfilePreview() {
     val dummyLink = ShareLink("aaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb")
@@ -1641,7 +1639,6 @@ fun FriendProfilePreview() {
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Preview(showBackground = true, widthDp = 360, heightDp = 960)
 @Composable
 fun FriendsPopulatedPreview() {
     val timetable = Timetable(name = "Dan College", onboarded = true)
