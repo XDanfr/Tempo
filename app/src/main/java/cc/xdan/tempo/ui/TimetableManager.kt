@@ -40,6 +40,7 @@ fun TimetableManager(
     var personName by rememberSaveable { mutableStateOf("") }
     val own = remember(collection) { collection.timetables.filter { it.timetable.person == null } }
     val others = remember(collection) { collection.timetables.filter { it.timetable.person != null } }
+    val context = androidx.compose.ui.platform.LocalContext.current
     val now = remember { LocalDateTime.now() }
     EditorSheet("Your timetables", dismiss) {
         own.forEach { saved ->
@@ -129,6 +130,11 @@ fun TimetableManager(
                             "View $personName's timetable",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (collection.timetables.size > 1) {
+                            IconButton(onClick = { deleteId = saved.id }) {
+                                Icon(Icons.Outlined.Delete, "Delete $personName's timetable", tint = MaterialTheme.colorScheme.error)
+                            }
+                        }
                     }
                 }
             }
@@ -163,11 +169,17 @@ fun TimetableManager(
         dismissButton = { TextButton(onClick = { naming = false }) { Text("Cancel") } })
     deleteId?.let { id ->
         val saved = collection.timetables.firstOrNull { it.id == id }
+        val isFriend = saved?.timetable?.person != null
         // Deleting a whole timetable is the one delete that still confirms first.
         AlertDialog(onDismissRequest = { deleteId = null }, icon = { Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Delete ${saved?.timetable?.name}?") },
-            text = { Text("This removes its subjects, sessions, breaks and settings from this device. You can undo it until Tempo closes; export a copy to keep it longer.") },
-            confirmButton = { Button(onClick = { model.delete(id); deleteId = null }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
+            title = { Text("Delete ${saved?.timetable?.person?.ifBlank { null } ?: saved?.timetable?.name}?") },
+            text = {
+                Text(
+                    if (isFriend) "This removes their shared timetable from this device."
+                    else "This removes its subjects, sessions, breaks and settings from this device. You can undo it until Tempo closes; export a copy to keep it longer."
+                )
+            },
+            confirmButton = { Button(onClick = { model.delete(id); cc.xdan.tempo.share.ShareStore.unfollow(context, id); deleteId = null }, colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
                 contentColor = MaterialTheme.colorScheme.onError)) { Text("Delete timetable") } },
             dismissButton = { TextButton(onClick = { deleteId = null }) { Text("Keep") } })
     }

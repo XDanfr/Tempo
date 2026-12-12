@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.DirectionsWalk
 import androidx.compose.material.icons.outlined.Group
@@ -151,6 +152,7 @@ fun FriendsScreen(
     profileName: String,
     openTimetable: (String) -> Unit,
     openProfile: () -> Unit,
+    onDeleteTimetable: (String) -> Unit = {},
     mode: SocialTabMode = SocialTabMode.MEETUPS,
     onOpenPeopleTab: () -> Unit = {},
     onOverlayOpenChanged: (Boolean) -> Unit = {},
@@ -1091,6 +1093,11 @@ fun FriendsScreen(
                                     if (account?.vaultKey != null) {
                                         FilledTonalIconButton(onClick = ::inviteFriend) {
                                             Icon(Icons.Outlined.PersonAdd, "Invite $personName as friend")
+                                        }
+                                    }
+                                    if ((collection?.timetables?.size ?: 0) > 1) {
+                                        androidx.compose.material3.IconButton(onClick = { onDeleteTimetable(saved.id) }) {
+                                            Icon(Icons.Outlined.Delete, "Delete $personName's timetable", tint = MaterialTheme.colorScheme.error)
                                         }
                                     }
                                 }

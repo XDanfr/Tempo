@@ -16,10 +16,12 @@
                 <data android:scheme="https" android:host="tempo.xdan.cc" android:pathPrefix="/t/"/>
                 <data android:pathPrefix="/f/"/>
                 <data android:pathPrefix="/g/"/>
+                <data android:pathPrefix="/@"/>
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="tempo" android:host="t"/>
+                <data android:scheme="tempo" android:host="add"/>
             </intent-filter>
         </activity>
         <activity

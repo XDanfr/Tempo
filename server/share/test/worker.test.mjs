@@ -463,3 +463,29 @@ test("Single-use challenges cannot be replayed and mutating endpoints are rate-l
   }
   assert.equal((await req(env, "GET", "/api/friends", { session: user.session, ip: "203.0.113.13" })).status, 429);
 });
+
+test("Short friend handle preview /@handle renders escaped HTML, 404s when missing, and rate-limits", async () => {
+  const { env } = makeEnv();
+  const user = await registerUser(env, "203.0.113.20");
+  await req(env, "PUT", "/api/handles/me", {
+    body: { handle: "alice_1", displayName: "Alice <script>alert(1)</script>" },
+    session: user.session,
+    ip: "203.0.113.20",
+  });
+
+  const ok = await req(env, "GET", "/@Alice_1", { ip: "203.0.113.21" });
+  assert.equal(ok.status, 200);
+  const html = await ok.text();
+  assert.ok(html.includes("Alice &lt;script&gt;alert(1)&lt;/script&gt; is<br><span>on Tempo</span>"));
+  assert.ok(html.includes('href="tempo://add/@alice_1"'));
+  assert.ok(html.includes('href="https://xdan.cc/tempo/releases/"'));
+  assert.ok(!html.includes("<script>alert(1)</script>"));
+
+  const missing = await req(env, "GET", "/@nobody_here", { ip: "203.0.113.21" });
+  assert.equal(missing.status, 404);
+
+  for (let i = 2; i < 60; i++) {
+    assert.equal((await req(env, "GET", "/@alice_1", { ip: "203.0.113.21" })).status, 200);
+  }
+  assert.equal((await req(env, "GET", "/@alice_1", { ip: "203.0.113.21" })).status, 429);
+});

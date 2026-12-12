@@ -90,8 +90,8 @@ Agreed November 2026 after a device review of 0.5.2: remove duplicate controls, 
 
 ## 0.8.1 — fixes, friend links & linked-timetable cleanup
 
-- [ ] Allow deleting friends' timetables that were added from a share link
-- [ ] Short friend-request links (`tempo.xdan.cc/@handle`) with a minimal web preview ("[Name] is on Tempo", download and open buttons) while keeping encrypted timetable share links and security intact
+- [x] Allow deleting friends' timetables that were added from a share link
+- [x] Short friend-request links (`tempo.xdan.cc/@handle`) with a minimal web preview ("[Name] is on Tempo", download and open buttons) while keeping encrypted timetable share links and security intact
 
 ## Redesign — still open
 

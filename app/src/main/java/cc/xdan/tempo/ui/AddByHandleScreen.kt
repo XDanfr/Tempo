@@ -390,7 +390,7 @@ fun AddByHandleDialog(
                                     style = MaterialTheme.typography.titleMedium,
                                 )
                                 Text(
-                                    if (myHandle != null) "Tell friends to add @$myHandle"
+                                    if (myHandle != null) "tempo.xdan.cc/@$myHandle"
                                     else "Pick a handle so friends can find you without a link",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -400,8 +400,8 @@ fun AddByHandleDialog(
                                 Surface(
                                     onClick = {
                                         val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        clip?.setPrimaryClip(ClipData.newPlainText("Tempo handle", "@$myHandle"))
-                                        sentNotice = "Copied @$myHandle"
+                                        clip?.setPrimaryClip(ClipData.newPlainText("Tempo friend link", "https://tempo.xdan.cc/@$myHandle"))
+                                        sentNotice = "Copied tempo.xdan.cc/@$myHandle"
                                     },
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,

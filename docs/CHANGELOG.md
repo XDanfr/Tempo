@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.1 — Security hardening, friend links & linked-timetable cleanup
+
+- **Short friend-request links**: Share your profile at `tempo.xdan.cc/@handle` with a minimal web preview ("[Name] is on Tempo", Open in Tempo, and Get Tempo) that opens directly in the app.
+- **Delete linked timetables**: Friends' timetables added from a share link or file can now be deleted from the timetable switcher and the Friends tab, unfollowing the link cleanly.
+- **Security & rate-limit hardening**: Atomic single-use WebAuthn challenge consumption, complete rate-limit coverage across mutating and read endpoints, and cleared `owner_hash` / `owner_id` on deleted share and group tombstones.
+
 ## Unreleased
 
 - **Friends tab & sharing overhaul**: Friends and groups now live in their own bottom-bar tab (while Subjects moved into Schedule's top bar and overflow menu), making Friends & Groups the main way to share timetables. Existing 0.7.0 share links are automatically migrated into friend sharing (when you have an owned link) and listed under From share links & files so accepting a friend invite adopts them without duplicates.

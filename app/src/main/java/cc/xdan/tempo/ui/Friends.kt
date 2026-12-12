@@ -181,3 +181,92 @@ fun FriendInviteSheet(inviteId: String, theirKey: String, dismiss: () -> Unit) {
         }
     }
 }
+
+/** Opened from a short @handle link (`tempo.xdan.cc/@handle`): look up and send a friend request. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun HandleFriendSheet(handle: String, dismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val flow = rememberAccountFlow("")
+    var profile by remember { mutableStateOf<Accounts.HandleProfile?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var sent by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val account = flow.account
+    LaunchedEffect(account?.accountId, account?.vaultKey, handle) {
+        if (account?.vaultKey == null) return@LaunchedEffect
+        loading = true
+        error = null
+        runCatching { Accounts.lookupHandle(account, handle) }
+            .onSuccess { res ->
+                profile = res
+                if (res == null) error = "No Tempo account found for @$handle."
+            }
+            .onFailure { error = it.message }
+        loading = false
+    }
+    EditorSheet("@$handle", dismiss) {
+        when {
+            sent -> {
+                Text("Request sent to @$handle. You'll see each other's profile once they accept.")
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+            }
+            account?.vaultKey == null -> {
+                Text("Sign in to your Tempo account to add @$handle as a friend.")
+                (flow.error ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (flow.busy) LoadingIndicator(Modifier.size(36.dp))
+                else {
+                    val signInPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val createPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = flow::signInAccount,
+                            modifier = squishWeight(signInPress, base = 1f),
+                            interactionSource = signInPress,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) { Text("Sign in", maxLines = 1, softWrap = false) }
+                        OutlinedButton(
+                            onClick = flow::createAccount,
+                            modifier = squishWeight(createPress, base = 1.55f),
+                            interactionSource = createPress,
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) { Text("Create account", maxLines = 1, softWrap = false) }
+                    }
+                }
+            }
+            loading -> LoadingIndicator(Modifier.size(36.dp))
+            profile?.isSelf == true -> {
+                Text("That's your own Tempo handle.")
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+            }
+            profile?.isFriend == true -> {
+                Text("You and ${profile?.displayName ?: "@$handle"} are already friends.")
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+            }
+            profile?.outgoingRequest == true -> {
+                Text("You've already sent a friend request to @$handle.")
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+            }
+            profile != null -> {
+                val target = profile!!
+                Text("Send a friend request to ${target.displayName} (@${target.handle})?")
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                if (busy) LoadingIndicator(Modifier.size(36.dp))
+                else Button(onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            Accounts.requestByHandle(account, target.handle)
+                            sent = true
+                        } catch (e: Exception) { error = e.message } finally { busy = false }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PersonAdd, null); Spacer(Modifier.width(8.dp)); Text("Send request") }
+            }
+            else -> {
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+            }
+        }
+    }
+}
