@@ -88,6 +88,11 @@ Agreed November 2026 after a device review of 0.5.2: remove duplicate controls, 
 - [x] Settings redesign, quick Add session, Your week editor, streak on widgets
 - [x] Same-lesson and shared-free details with friends
 
+## 0.8.1 — fixes, friend links & linked-timetable cleanup
+
+- [ ] Allow deleting friends' timetables that were added from a share link
+- [ ] Short friend-request links (`tempo.xdan.cc/@handle`) with a minimal web preview ("[Name] is on Tempo", download and open buttons) while keeping encrypted timetable share links and security intact
+
 ## Redesign — still open
 
 - [ ] Check-in action on widgets where hosts allow it
@@ -107,9 +112,10 @@ Optional, end-to-end encrypted and free-tier only. Full plan, privacy rules and 
 - [ ] Optional “Alex also has a free at 13:10” notification before a shared free
 - [x] Encrypted share links at `tempo.xdan.cc/t/<id>#<key>` (Worker + D1), app links and a web viewer — service live; app support shipped in 0.7
 - [x] Live updates, and removal from other devices when the owner stops sharing
-- [ ] Optional accounts (passkey sign-in): profile, account-owned links, friends and one-tap delete account
-- [ ] Groups for tracking shared frees (account-owned)
-- [ ] Sync between your own devices
+- [x] Optional accounts (passkey sign-in): profile, account-owned links, friends and one-tap delete account
+- [x] Groups for tracking shared frees (account-owned)
+- [x] Sync between your own devices
+- [ ] Per-timetable social spaces: associate friends, groups, and shared timetable links with a specific personal timetable (e.g. College vs Work) so shared-free and Home cards only show people linked to the active timetable
 
 ## Next — interaction feedback and safe recovery
 
