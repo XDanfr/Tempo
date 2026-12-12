@@ -1,15 +1,27 @@
 # Tempo share service: stores end-to-end encrypted timetable snapshots only.
-# Live at https://tempo.xdan.cc (deployed November 2026). Free plan: D1 stops at its limits instead of billing.
+# Live at https://tempo.xdan.cc. Free plan: D1 stops at its limits instead of billing.
 name = "tempo-share"
 main = "src/index.js"
-compatibility_date = "2026-11-01"
+compatibility_date = "2026-12-12"
 workers_dev = false
 routes = [{ pattern = "tempo.xdan.cc", custom_domain = true }]
 
 [[d1_databases]]
 binding = "DB"
-database_name = "tempo-share"
-database_id = "d7e62b00-248e-437a-aff8-86505602f646"
+database_name = "tempo-share-eu"
+database_id = "3508e43b-6b4a-43b6-bd98-390bb9e154f1"
+migrations_dir = "migrations"
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
 
 [triggers]
 crons = ["17 3 * * *"]

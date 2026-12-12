@@ -30,18 +30,51 @@ object CloudSync {
     }
 
     /**
-     * Union by timetable ID. Where both sides have a timetable, [preferLocal] decides; the local selection is
-     * kept when it still exists. A timetable deleted on another device can come back if this one also changed.
+     * Merges [remote] and [local] by timetable ID, honoring deletion [TimetableCollection.tombstones] and
+     * per-timetable [cc.xdan.tempo.model.SavedTimetable.updatedAt] timestamps so deleted timetables do not reappear.
      */
     fun merge(remote: TimetableCollection, local: TimetableCollection, preferLocal: Boolean): TimetableCollection {
+        val tombstones = LinkedHashMap<String, Long>()
+        remote.tombstones.forEach { (id, ts) -> tombstones[id] = ts }
+        local.tombstones.forEach { (id, ts) -> tombstones[id] = maxOf(tombstones[id] ?: 0L, ts) }
+
+        val remoteById = remote.timetables.associateBy { it.id }
+        val localById = local.timetables.associateBy { it.id }
+        val allIds = (remoteById.keys + localById.keys).distinct()
         val byId = LinkedHashMap<String, cc.xdan.tempo.model.SavedTimetable>()
-        remote.timetables.forEach { byId[it.id] = it }
-        local.timetables.forEach { if (preferLocal || it.id !in byId) byId[it.id] = it }
-        val all = byId.values.toList()
+        for (id in allIds) {
+            val r = remoteById[id]
+            val l = localById[id]
+            val chosen = when {
+                r != null && l != null -> when {
+                    r.updatedAt != l.updatedAt && (r.updatedAt > 0L || l.updatedAt > 0L) ->
+                        if (l.updatedAt > r.updatedAt) l else r
+                    preferLocal -> l
+                    else -> r
+                }
+                else -> l ?: r!!
+            }
+            val deletedAt = tombstones[id]
+            if (deletedAt != null && deletedAt >= chosen.updatedAt) {
+                continue
+            }
+            if (deletedAt != null && chosen.updatedAt > deletedAt) {
+                tombstones.remove(id)
+            }
+            byId[id] = chosen
+        }
+        val all = byId.values.toList().ifEmpty {
+            listOf(cc.xdan.tempo.model.SavedTimetable(java.util.UUID.randomUUID().toString(), cc.xdan.tempo.model.Timetable()))
+        }
         val active = local.activeId.takeIf { id -> all.any { it.id == id } && local.timetables.firstOrNull { it.id == id }?.timetable?.let { it.onboarded && it.person == null } == true }
             ?: remote.activeId.takeIf { id -> all.any { it.id == id } && remote.timetables.firstOrNull { it.id == id }?.timetable?.person == null }
-            ?: all.firstOrNull { it.timetable.person == null }?.id ?: all.firstOrNull()?.id ?: local.activeId
-        return remote.copy(timetables = all, activeId = active, profileName = local.profileName.ifBlank { remote.profileName })
+            ?: all.firstOrNull { it.timetable.person == null }?.id ?: all.firstOrNull()?.id ?: all.first().id
+        return remote.copy(
+            timetables = all,
+            activeId = active,
+            profileName = local.profileName.ifBlank { remote.profileName },
+            tombstones = tombstones,
+        )
     }
 
     /**
@@ -69,10 +102,9 @@ object CloudSync {
             repository.updateCollection { local ->
                 val localDirty = hash(TimetableCollectionCodec.encode(local)) != savedHash
                 val nothingLocal = local.timetables.none { it.timetable.onboarded }
-                // Untouched or empty here: take the cloud copy; otherwise keep both, local edits winning.
+                // Untouched or empty here: take the cloud copy; otherwise merge honoring tombstones.
                 when {
-                    // A blank setup here is replaced outright, so no empty timetable is left behind.
-                    nothingLocal -> remote.copy(profileName = local.profileName.ifBlank { remote.profileName })
+                    nothingLocal && local.tombstones.isEmpty() -> remote.copy(profileName = local.profileName.ifBlank { remote.profileName })
                     !localDirty -> merge(remote, local, preferLocal = false)
                     else -> merge(remote, local, preferLocal = true)
                 }
@@ -86,10 +118,12 @@ object CloudSync {
             return true
         }
         pull()
+        // Rotate session token periodically if older than 7 days.
+        val activeAccount = Accounts.maybeRotateSession(context, account)
         // Push: whatever is here now, if it differs from what was last saved.
-        repeat(2) {
+        repeat(3) {
             val current = repository.collection.first()
-            if (current.timetables.none { it.timetable.onboarded }) return@withLock changed
+            if (current.timetables.none { it.timetable.onboarded } && current.tombstones.isEmpty()) return@withLock changed
             val encoded = TimetableCollectionCodec.encode(current)
             val currentHash = hash(encoded)
             // Links, friends and groups travel in the same payload; a change to any also needs saving.
@@ -99,12 +133,12 @@ object CloudSync {
                 .put("shares", JSONObject(ShareStore.exportRaw(context) as Map<*, *>))
                 .put("friends", JSONObject(FriendStore.exportRaw(context) as Map<*, *>))
                 .put("groups", JSONObject(GroupStore.exportRaw(context) as Map<*, *>)).toString().toByteArray()
-            val newRev = Accounts.putVault(account, rev, ShareCrypto.seal(payload, key))
+            val newRev = Accounts.putVault(activeAccount, rev, ShareCrypto.seal(payload, key))
             if (newRev != null) {
                 prefs.edit().putLong(revKey, newRev).putString(hashKey, currentHash).putString(extrasKey, extrasHash).putLong(syncedKey, System.currentTimeMillis()).apply()
                 return@withLock changed
             }
-            // Another device saved first: bring its changes in, then try once more.
+            // Another device saved first: bring its changes in, then try again.
             pull()
         }
         changed

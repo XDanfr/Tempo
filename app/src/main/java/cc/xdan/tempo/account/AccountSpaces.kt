@@ -66,7 +66,7 @@ object AccountSpaces {
         TimetableRepository(context).clearSpace(space)
         val sp = spacePrefs(context)
         sp.edit().apply {
-            sp.all.keys.filter { it.startsWith("$space:") }.forEach { remove(it) }
+            sp.all.keys.filter { it.startsWith("$space:") || it.startsWith("enc:$space:") }.forEach { remove(it) }
         }.apply()
         val cloud = context.getSharedPreferences("cloud", Context.MODE_PRIVATE)
         cloud.edit().apply {
@@ -86,19 +86,22 @@ object AccountSpaces {
         val editor = sp.edit()
         listOf("friends", "groups", "shares").forEach { name ->
             val p = context.getSharedPreferences(name, Context.MODE_PRIVATE)
-            editor.putString("$fromSpace:$name", encodePrefs(p))
+            val spaceKey = "$fromSpace:$name"
+            SecretPrefs.putSealed(editor, "enc:$spaceKey", encodePrefs(p), spaceKey)
         }
         editor.putString("active_space", targetSpace)
         editor.apply()
 
-        val hasSavedTargetShares = sp.contains("$targetSpace:shares")
+        val hasSavedTargetShares = sp.contains("enc:$targetSpace:shares") || sp.contains("$targetSpace:shares")
         storeNames(seedShares = seedFromCurrentIfEmpty && !hasSavedTargetShares).forEach { name ->
             val p = context.getSharedPreferences(name, Context.MODE_PRIVATE)
-            restorePrefs(p, sp.getString("$targetSpace:$name", null))
+            val spaceKey = "$targetSpace:$name"
+            restorePrefs(p, SecretPrefs.getOrMigrate(sp, "enc:$spaceKey", spaceKey))
         }
         if (seedFromCurrentIfEmpty && hasSavedTargetShares) {
             val shares = context.getSharedPreferences("shares", Context.MODE_PRIVATE)
-            restorePrefs(shares, sp.getString("$targetSpace:shares", null))
+            val spaceKey = "$targetSpace:shares"
+            restorePrefs(shares, SecretPrefs.getOrMigrate(sp, "enc:$spaceKey", spaceKey))
         }
 
         SocialCache.clear()

@@ -66,8 +66,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -611,6 +613,7 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
     val account = flow.account
     var confirmDelete by remember { mutableStateOf(false) }
     var editingHandle by remember { mutableStateOf(false) }
+    var managingSecurity by remember { mutableStateOf(false) }
     var myHandle by remember(account?.accountId) { mutableStateOf<String?>(null) }
     val level = remember(timetable) { if (timetable.progress == ProgressMode.STREAKS) Progress.summary(timetable, LocalDate.now()).level else 1 }
     var profileVersion by remember { mutableIntStateOf(0) }
@@ -698,6 +701,30 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
                             Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
+                    Surface(
+                        onClick = { managingSecurity = true },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(Icons.Outlined.Key, null, tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f)) {
+                                Text("Passkeys & devices", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    "Add passkeys, rotate recovery code, or sign out other devices",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
@@ -732,6 +759,12 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
             onDismiss = { editingHandle = false },
         )
     }
+    if (managingSecurity && account != null) {
+        AccountSecuritySheet(
+            account = account,
+            onDismiss = { managingSecurity = false },
+        )
+    }
     if (confirmDelete) EditorSheet("Delete your account?", { confirmDelete = false }) {
         Text(
             "This removes your profile, your saved timetables in the cloud and every link your account owns, straight away. Friends' copies of your timetables disappear the next time they open Tempo. " +
@@ -754,6 +787,143 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
         ) {
             Text("Delete account")
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AccountSecuritySheet(account: cc.xdan.tempo.account.SignedIn, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val activity = context as? android.app.Activity
+    val scope = rememberCoroutineScope()
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+    var passkeys by remember { mutableStateOf<List<cc.xdan.tempo.account.Accounts.PasskeyInfo>>(emptyList()) }
+    var sessions by remember { mutableStateOf<List<cc.xdan.tempo.account.Accounts.SessionInfo>>(emptyList()) }
+    var busy by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var newRecoveryCode by remember { mutableStateOf<String?>(null) }
+
+    fun reload() {
+        busy = true; error = null
+        scope.launch {
+            try {
+                passkeys = cc.xdan.tempo.account.Accounts.passkeys(account).passkeys
+                sessions = cc.xdan.tempo.account.Accounts.sessions(account)
+            } catch (e: Exception) {
+                error = e.message ?: "Couldn't load security settings"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    LaunchedEffect(account.accountId) { reload() }
+
+    EditorSheet("Passkeys & devices", onDismiss) {
+        error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        newRecoveryCode?.let { code ->
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("New recovery code (save this now)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(code, style = MaterialTheme.typography.titleMedium, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontWeight = FontWeight.Bold)
+                    OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(code)) }, modifier = Modifier.fillMaxWidth()) { Text("Copy code") }
+                }
+            }
+        }
+        if (busy) {
+            LoadingIndicator(Modifier.size(32.dp).align(Alignment.CenterHorizontally))
+        } else {
+            Text("Passkeys", style = MaterialTheme.typography.titleSmall)
+            passkeys.forEach { pk ->
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(pk.label ?: "Passkey", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(if (pk.hasWrappedVault) "Unlocks vault automatically" else "Requires recovery code", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (passkeys.size > 1) {
+                            TextButton(onClick = {
+                                busy = true; error = null
+                                scope.launch {
+                                    try {
+                                        cc.xdan.tempo.account.Accounts.removePasskey(account, pk.id)
+                                        reload()
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Couldn't remove passkey"
+                                        busy = false
+                                    }
+                                }
+                            }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        val act = activity ?: return@Button
+                        busy = true; error = null
+                        scope.launch {
+                            try {
+                                cc.xdan.tempo.account.Accounts.addPasskey(act, account)
+                                reload()
+                            } catch (e: cc.xdan.tempo.account.AccountException) {
+                                if (!e.cancelled) error = e.message
+                                busy = false
+                            } catch (e: Exception) {
+                                error = e.message ?: "Couldn't add passkey"
+                                busy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Add passkey") }
+                if (account.vaultKey != null) {
+                    OutlinedButton(
+                        onClick = {
+                            busy = true; error = null
+                            scope.launch {
+                                try {
+                                    newRecoveryCode = cc.xdan.tempo.account.Accounts.regenerateRecoveryCode(account)
+                                } catch (e: Exception) {
+                                    error = e.message ?: "Couldn't generate recovery code"
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("New recovery code") }
+                }
+            }
+            Spacer(Modifier.size(4.dp))
+            Text("Signed-in devices", style = MaterialTheme.typography.titleSmall)
+            sessions.forEach { sess ->
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(if (sess.current) "${sess.deviceName} (This device)" else sess.deviceName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(sess.lastUsedAt.takeIf { it > 0 } ?: sess.createdAt))
+                            Text("Last active $date", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (!sess.current) {
+                            TextButton(onClick = {
+                                busy = true; error = null
+                                scope.launch {
+                                    try {
+                                        cc.xdan.tempo.account.Accounts.revokeSession(account, sess.id)
+                                        reload()
+                                    } catch (e: Exception) {
+                                        error = e.message ?: "Couldn't sign out device"
+                                        busy = false
+                                    }
+                                }
+                            }) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+            }
         }
     }
 }
