@@ -5,7 +5,11 @@
 <div align="center">
 
 [![Sponsor Tempo](https://emblem.xdan.cc/s/github/sponsors/XDanfr?palette=green&logo=github&label=Sponsor&font=outfit&theme=light&color=%23386A25&textColor=%23FFFFFF&labelColor=%23B7F397&labelTextColor=%230F2A06)](https://github.com/sponsors/XDanfr)
+[![Tempo Discord](https://emblem.xdan.cc/s/discord/1525645205720662117?palette=green&logo=discord&label=Discord&font=outfit&theme=dark&color=%23B7F397&textColor=%230F2A06&labelColor=%2322451A&labelTextColor=%23D4F8BD)](https://discord.gg/fuxMAVBccK)
 [![Download Tempo APK — total downloads](https://emblem.xdan.cc/s/github/downloads/XDanfr/Tempo/total?palette=green&logo=android&label=Downloads&font=outfit&theme=light&color=%232D4A22&textColor=%23FFFFFF&labelColor=%23D4F8BD&labelTextColor=%230F2A06)](https://github.com/XDanfr/Tempo/releases/latest)
+<br>
+<a href="https://xdan.cc/tempo"><img src="docs/readme/badges/website.svg" alt="Tempo website" /></a>
+<a href="https://instagram.com/axis.eco"><img src="docs/readme/badges/instagram.svg" alt="Instagram: axis.eco" /></a>
 
 </div>
 
