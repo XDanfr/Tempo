@@ -200,8 +200,14 @@ fun Modifier.hapticToggleable(value: Boolean, enabled: Boolean = true, role: Rol
  */
 @Composable
 fun androidx.compose.foundation.layout.RowScope.squishWeight(interactionSource: MutableInteractionSource, base: Float = 1f): Modifier {
+    val feel = cc.xdan.tempo.design.LocalExpressiveFeel.current
     val pressed by interactionSource.collectIsPressedAsState()
-    val weight by androidx.compose.animation.core.animateFloatAsState(if (pressed) base * 1.22f else base,
-        androidx.compose.animation.core.spring(dampingRatio = .45f, stiffness = 700f), label = "squish")
+    val factor = if (feel == cc.xdan.tempo.model.ExpressiveFeel.EXPRESSIVE) 1.22f else 1.06f
+    val spec = if (feel == cc.xdan.tempo.model.ExpressiveFeel.EXPRESSIVE) {
+        androidx.compose.animation.core.spring<Float>(dampingRatio = .45f, stiffness = 700f)
+    } else {
+        androidx.compose.animation.core.spring<Float>(dampingRatio = .9f, stiffness = 1400f)
+    }
+    val weight by androidx.compose.animation.core.animateFloatAsState(if (pressed) base * factor else base, spec, label = "squish")
     return Modifier.weight(weight)
 }

@@ -1,0 +1,1402 @@
+package cc.xdan.tempo.ui
+
+import android.app.Person
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.view.textclassifier.ConversationAction
+import android.view.textclassifier.ConversationActions
+import android.view.textclassifier.TextClassificationManager
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Chat
+import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.outlined.AddLocationAlt
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Directions
+import androidx.compose.material.icons.outlined.Group
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LocationOn
+import androidx.compose.material.icons.outlined.MeetingRoom
+import androidx.compose.material.icons.outlined.PinDrop
+import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import cc.xdan.tempo.account.ActivePin
+import cc.xdan.tempo.account.AccountStore
+import cc.xdan.tempo.account.Accounts
+import cc.xdan.tempo.account.ChatClient
+import cc.xdan.tempo.account.ChatMessage
+import cc.xdan.tempo.account.ChatPayload
+import cc.xdan.tempo.account.GroupStore
+import cc.xdan.tempo.account.MeetupPin
+import cc.xdan.tempo.account.SignedIn
+import cc.xdan.tempo.account.SocialSnapshot
+import cc.xdan.tempo.account.ThreadNotifications
+import cc.xdan.tempo.model.TimeSpan
+import cc.xdan.tempo.model.Timetable
+import cc.xdan.tempo.model.TimetableCollection
+import cc.xdan.tempo.model.minuteLabel
+import cc.xdan.tempo.schedule.ScheduleBlock
+import cc.xdan.tempo.schedule.groupFrees
+import cc.xdan.tempo.schedule.overview
+import cc.xdan.tempo.design.TempoMotion
+import cc.xdan.tempo.design.pressScale
+import cc.xdan.tempo.ui.map.MapPlace
+import cc.xdan.tempo.ui.map.SpotIcon
+import cc.xdan.tempo.ui.map.formatDistance
+import cc.xdan.tempo.ui.map.readLastCoarseLocation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+fun openDirections(context: Context, name: String, lat: Double?, lon: Double?) {
+    val uri = if (lat != null && lon != null) {
+        Uri.parse("geo:$lat,$lon?q=$lat,$lon(${Uri.encode(name)})")
+    } else {
+        Uri.parse("geo:0,0?q=${Uri.encode(name)}")
+    }
+    val intent = Intent(Intent.ACTION_VIEW, uri)
+    runCatching { context.startActivity(intent) }.onFailure {
+        val fallback = if (lat != null && lon != null) {
+            "https://www.openstreetmap.org/?mlat=$lat&mlon=$lon#map=17/$lat/$lon"
+        } else {
+            "https://www.openstreetmap.org/search?query=${Uri.encode(name)}"
+        }
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(fallback))) }
+    }
+}
+
+private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
+internal fun formatEpochTime(epochMs: Long): String =
+    Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalTime().format(timeFormatter)
+
+internal fun remainingLabel(untilEpochMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+    if (untilEpochMs <= 0L) return "No expiry"
+    val mins = ((untilEpochMs - nowMs) / 60_000L).toInt().coerceAtLeast(0)
+    return if (mins == 0) "Ending" else "${durationLabel(mins)} left"
+}
+
+/** Full-screen group workspace matching Stitch `group_detail_study_group/code.html`. */
+@Composable
+fun GroupDetailDialog(
+    group: Accounts.Group,
+    account: SignedIn,
+    timetable: Timetable,
+    collection: TimetableCollection?,
+    profileName: String,
+    snapshot: SocialSnapshot?,
+    onOpenThread: () -> Unit,
+    onOpenMemberTimetable: (String) -> Unit,
+    onDropPin: (TimeSpan?) -> Unit,
+    onGroupChanged: () -> Unit,
+    modifier: Modifier = Modifier,
+    asDialog: Boolean = true,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    var showGroupInfo by remember { mutableStateOf(false) }
+    val now = remember { LocalDateTime.now() }
+    val today = now.toLocalDate()
+    val minuteNow = now.hour * 60 + now.minute
+    val deviceLocation = remember { readLastCoarseLocation(context) }
+
+    val byId = remember(collection) { collection?.timetables.orEmpty().associateBy { it.id } }
+    val memberTimetables = remember(group, collection) {
+        GroupStore.syncedMembers(context, group.id).mapNotNull { (_, ttId) ->
+            val saved = byId[ttId] ?: return@mapNotNull null
+            if (!saved.timetable.onboarded || saved.id == collection?.activeId) return@mapNotNull null
+            (saved.timetable.person ?: saved.timetable.name) to saved.timetable
+        }
+    }
+    val todayGroupFrees = remember(timetable, memberTimetables, today, minuteNow) {
+        if (memberTimetables.isEmpty()) emptyList()
+        else groupFrees(timetable, memberTimetables, today).filter { it.time.end > minuteNow }
+    }
+
+    LaunchedEffect(group.id) {
+        runCatching { ChatClient.fetch(context, account, group.id) }
+    }
+    val messages = ChatClient.threads[group.id].orEmpty()
+    val activePins = remember(messages) { ChatClient.activePins(messages) }
+    val latestPin = activePins.firstOrNull()
+
+    val freeNowCount = remember(group, collection, minuteNow) {
+        val meFree = overview(timetable, now).current is ScheduleBlock.Free || overview(timetable, now).current == null
+        var count = if (meFree) 1 else 0
+        group.members.filter { it.accountId != account.accountId }.forEach { m ->
+            val ttId = GroupStore.timetableFor(context, group.id, m.accountId)
+            val tt = ttId?.let { byId[it]?.timetable }
+            if (tt != null) {
+                val cur = overview(tt, now).current
+                if (cur is ScheduleBlock.Free || cur == null) count++
+            }
+        }
+        count
+    }
+
+    val groupContent: @Composable () -> Unit = {
+        Scaffold(
+            modifier = modifier,
+            containerColor = MaterialTheme.colorScheme.surface,
+            topBar = {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ExpressiveSurface(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                        }
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Text(group.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${group.members.size} members · $freeNowCount free now",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = meetupTeal(),
+                        )
+                    }
+                    Button(
+                        onClick = { onDropPin(todayGroupFrees.firstOrNull()?.time) },
+                        shape = CircleShape,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Drop pin")
+                    }
+                    IconButton(onClick = { showGroupInfo = true }) {
+                        Icon(Icons.Outlined.Info, "Group info")
+                    }
+                }
+            },
+        ) { innerPadding ->
+            LazyColumn(
+                Modifier.padding(innerPadding).fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                item(key = "frees") {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Shared free windows today",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (todayGroupFrees.isEmpty()) {
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth().dashedBorder(MaterialTheme.colorScheme.outlineVariant, 20.dp),
+                            ) {
+                                Text(
+                                    "No overlapping free windows left today — drop a pin anytime.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(16.dp),
+                                )
+                            }
+                        } else {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                todayGroupFrees.take(2).forEachIndexed { idx, free ->
+                                    val activeNow = minuteNow in free.time.start until free.time.end
+                                    if (activeNow || idx == 0) {
+                                        Surface(
+                                            onClick = { onDropPin(free.time) },
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(22.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        ) {
+                                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text(if (activeNow) "Active now" else "Next overlap", style = MaterialTheme.typography.labelMedium)
+                                                    Icon(Icons.Outlined.Bolt, null, Modifier.size(16.dp))
+                                                }
+                                                Text(
+                                                    "${minuteLabel(free.time.start)}–${minuteLabel(free.time.end)}",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Text(
+                                                    "${free.freePeople.size + 1} of ${free.totalMembers + 1} free",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                )
+                                            }
+                                        }
+                                    } else {
+                                        Surface(
+                                            onClick = { onDropPin(free.time) },
+                                            modifier = Modifier.weight(1f).dashedBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), 22.dp),
+                                            shape = RoundedCornerShape(22.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                        ) {
+                                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text("Later · Pin spot", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                                    Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                                }
+                                                Text(
+                                                    "${minuteLabel(free.time.start)}–${minuteLabel(free.time.end)}",
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                                Text(
+                                                    if (free.everyoneFree) "All ${free.totalMembers + 1} free"
+                                                    else "${free.freePeople.size + 1} free",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "threadPreview") {
+                    val teal = meetupTeal()
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = if (latestPin != null) BorderStroke(1.5.dp, teal.copy(alpha = 0.6f)) else null,
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (latestPin != null) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.Top,
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Icon(Icons.Outlined.LocationOn, null, Modifier.size(16.dp), tint = teal)
+                                            Text(
+                                                "Live meet-up · ${latestPin.pin.name}",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = teal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        val timeMeta = if (latestPin.pin.untilEpochMs > 0) "Until ${formatEpochTime(latestPin.pin.untilEpochMs)}" else "No expiry"
+                                        val distMeta = if (deviceLocation != null && latestPin.pin.latitude != null && latestPin.pin.longitude != null) {
+                                            formatDistance(deviceLocation, MapPlace("p", latestPin.pin.name, latestPin.pin.latitude, latestPin.pin.longitude))
+                                        } else null
+                                        Text(
+                                            listOfNotNull(
+                                                timeMeta,
+                                                distMeta,
+                                                if (latestPin.pin.kind == "spot") "Spot" else "${latestPin.goingIds.size} going",
+                                            ).joinToString(" · "),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text("Group thread", style = MaterialTheme.typography.titleMedium)
+                                }
+                            }
+
+                            val previewMsgs = messages.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }.takeLast(3)
+                            if (previewMsgs.isEmpty()) {
+                                Text(
+                                    "No messages yet. Say hi or drop a meet-up spot for the group.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                previewMsgs.forEach { msg ->
+                                    val senderName = if (msg.senderId == account.accountId) "You"
+                                    else group.members.firstOrNull { it.accountId == msg.senderId }?.entry?.name?.ifBlank { null } ?: "Member"
+                                    val isMe = msg.senderId == account.accountId
+                                    Surface(
+                                        shape = if (isMe) RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
+                                        else RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp),
+                                        color = if (isMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        contentColor = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(senderName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                                Text(formatEpochTime(msg.createdAt), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Text(msg.payload.text.ifBlank { msg.payload.pin?.name.orEmpty() }, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                    }
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Button(
+                                    onClick = onOpenThread,
+                                    modifier = Modifier.weight(1f),
+                                    shape = CircleShape,
+                                ) {
+                                    Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Open thread")
+                                }
+                                if (latestPin != null) {
+                                    Surface(
+                                        onClick = { openDirections(context, latestPin.pin.name, latestPin.pin.latitude, latestPin.pin.longitude) },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        border = BorderStroke(1.dp, teal.copy(alpha = 0.6f)),
+                                    ) {
+                                        Row(
+                                            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.Directions, null, Modifier.size(18.dp), tint = teal)
+                                            Text("Directions", style = MaterialTheme.typography.labelLarge, color = teal)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                item(key = "members") {
+                    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Members", style = MaterialTheme.typography.titleMedium)
+                            group.members.forEach { member ->
+                                val isMe = member.accountId == account.accountId
+                                val name = member.entry?.name?.ifBlank { null } ?: if (isMe) profileName.ifBlank { "You" } else "Member"
+                                val ttId = if (isMe) collection?.activeId else GroupStore.timetableFor(context, group.id, member.accountId)
+                                val memberTt = if (isMe) timetable else ttId?.let { byId[it]?.timetable }
+                                val statusText = when {
+                                    memberTt == null -> "Timetable not shared"
+                                    else -> when (val cur = overview(memberTt, now).current) {
+                                        is ScheduleBlock.Lesson -> {
+                                            val room = cur.location.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+                                            "In ${cur.subject.name}$room"
+                                        }
+                                        is ScheduleBlock.Break -> "On ${cur.scheduled.name.lowercase()}"
+                                        is ScheduleBlock.Free -> "Free ${durationLabel((cur.time.end - minuteNow).coerceAtLeast(1))}"
+                                        null -> "Free now"
+                                    }
+                                }
+                                val going = latestPin?.goingIds?.contains(member.accountId) == true
+                                Surface(
+                                    onClick = { if (!isMe && ttId != null) onOpenMemberTimetable(ttId) },
+                                    enabled = !isMe && ttId != null,
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        PersonAvatar(name)
+                                        Column(Modifier.weight(1f)) {
+                                            Text(if (isMe) "$name (You)" else name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(
+                                                statusText,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = if (statusText.startsWith("Free")) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (going) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            ) {
+                                                Text("Going", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (asDialog) {
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            groupContent()
+        }
+    } else {
+        groupContent()
+    }
+
+    if (showGroupInfo) {
+        GroupInfoSheet(
+            group = group,
+            account = account,
+            collection = collection,
+            profileName = profileName,
+            dismiss = { showGroupInfo = false },
+            onGroupChanged = {
+                showGroupInfo = false
+                onGroupChanged()
+                onDismiss()
+            },
+        )
+    }
+}
+
+/**
+ * Uses Android's on-device TextClassifier ConversationActions (API 29+) to generate
+ * dynamic reply suggestions from recent incoming messages in the thread.
+ */
+internal suspend fun suggestConversationReplies(
+    context: Context,
+    messages: List<ChatMessage>,
+    myAccountId: String,
+    memberNames: Map<String, String>,
+): List<String> = withContext(Dispatchers.Default) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@withContext emptyList()
+    val recent = messages.filter { it.payload.text.isNotBlank() }.takeLast(8)
+    if (recent.isEmpty() || recent.last().senderId == myAccountId) return@withContext emptyList()
+    runCatching {
+        val manager = context.getSystemService(TextClassificationManager::class.java)
+            ?: return@runCatching emptyList()
+        val conversation = recent.map { msg ->
+            val person = if (msg.senderId == myAccountId) {
+                ConversationActions.Message.PERSON_USER_SELF
+            } else {
+                Person.Builder()
+                    .setName(memberNames[msg.senderId] ?: "Friend")
+                    .setKey(msg.senderId)
+                    .build()
+            }
+            ConversationActions.Message.Builder(person)
+                .setText(msg.payload.text)
+                .setReferenceTime(Instant.ofEpochMilli(msg.createdAt).atZone(ZoneId.systemDefault()))
+                .build()
+        }
+        val request = ConversationActions.Request.Builder(conversation)
+            .setMaxSuggestions(4)
+            .setHints(listOf(ConversationActions.Request.HINT_FOR_IN_APP))
+            .build()
+        manager.textClassifier
+            .suggestConversationActions(request)
+            .conversationActions
+            .mapNotNull { action ->
+                action.textReply?.toString()?.trim()?.takeIf {
+                    it.isNotEmpty() && action.type == ConversationAction.TYPE_TEXT_REPLY
+                } ?: action.textReply?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+            }
+            .distinct()
+            .take(4)
+    }.getOrDefault(emptyList())
+}
+
+@Composable
+private fun AnimatedMessageBubble(
+    isNew: Boolean,
+    isMe: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val progress = remember { Animatable(if (isNew) 0f else 1f) }
+    LaunchedEffect(isNew) {
+        if (isNew && progress.value < 1f) {
+            progress.animateTo(
+                1f,
+                spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+            )
+        }
+    }
+    val p = progress.value.coerceIn(0f, 1.15f)
+    val slideX = (if (isMe) 28f else -28f) * (1f - p.coerceAtMost(1f))
+    val slideY = 20f * (1f - p.coerceAtMost(1f))
+    val scale = 0.88f + 0.12f * p
+    Box(
+        modifier = modifier.graphicsLayer {
+            alpha = p.coerceIn(0f, 1f)
+            scaleX = scale
+            scaleY = scale
+            translationX = slideX
+            translationY = slideY
+            transformOrigin = TransformOrigin(if (isMe) 1f else 0f, 1f)
+        },
+    ) {
+        content()
+    }
+}
+
+internal fun isOmwQuickReply(text: String): Boolean {
+    val lower = text.lowercase()
+    return "on my way" in lower || "omw" in lower || "coming" in lower || "be there" in lower || "see you" in lower
+}
+
+/**
+ * Shared thread card action row: Open thread + dynamic Android ConversationActions quick-reply button
+ * (hidden unless an incoming reply suggestion is available).
+ */
+@Composable
+internal fun ThreadCardActions(
+    threadId: String,
+    activePin: ActivePin?,
+    account: SignedIn?,
+    messages: List<ChatMessage>,
+    memberNames: Map<String, String>,
+    onOpenThread: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var quickReply by remember(threadId) { mutableStateOf<String?>(null) }
+    var sendingQuick by remember(threadId) { mutableStateOf(false) }
+
+    val lastMsgId = messages.lastOrNull()?.id
+    LaunchedEffect(threadId, lastMsgId, account?.accountId) {
+        val myId = account?.accountId ?: return@LaunchedEffect
+        quickReply = suggestConversationReplies(context, messages, myId, memberNames).firstOrNull()
+    }
+
+    val openInteraction = remember { MutableInteractionSource() }
+    val quickInteraction = remember { MutableInteractionSource() }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Button(
+            onClick = onOpenThread,
+            modifier = Modifier.weight(1f).pressScale(openInteraction),
+            interactionSource = openInteraction,
+            shape = CircleShape,
+        ) {
+            Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Open thread", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        }
+        AnimatedVisibility(
+            visible = quickReply != null && account != null,
+            enter = fadeIn(TempoMotion.effects()) + expandHorizontally(TempoMotion.fastSpatial()),
+            exit = fadeOut(TempoMotion.exit()) + shrinkHorizontally(TempoMotion.fastSpatial()),
+        ) {
+            val reply = quickReply.orEmpty()
+            OutlinedButton(
+                onClick = {
+                    val signedIn = account ?: return@OutlinedButton
+                    if (sendingQuick || reply.isBlank()) return@OutlinedButton
+                    sendingQuick = true
+                    scope.launch {
+                        try {
+                            runCatching {
+                                if (activePin != null && isOmwQuickReply(reply)) {
+                                    ChatClient.send(
+                                        context,
+                                        signedIn,
+                                        threadId,
+                                        ChatPayload(type = "rsvp", replyToPinId = activePin.pin.id, rsvp = "going"),
+                                    )
+                                }
+                                ChatClient.send(
+                                    context,
+                                    signedIn,
+                                    threadId,
+                                    ChatPayload(type = "text", text = reply),
+                                )
+                            }.onSuccess {
+                                quickReply = null
+                            }
+                        } finally {
+                            sendingQuick = false
+                        }
+                    }
+                },
+                enabled = !sendingQuick,
+                shape = CircleShape,
+                interactionSource = quickInteraction,
+                modifier = Modifier.pressScale(quickInteraction),
+            ) {
+                if (sendingQuick) {
+                    CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(reply, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Animated message bubble entrance for newly sent and received messages.
+ */
+@Composable
+fun MeetupThreadDialog(
+    threadId: String,
+    title: String,
+    subtitle: String,
+    account: SignedIn,
+    memberNames: Map<String, String>,
+    memberTimetables: List<Pair<String, Timetable>>,
+    timetable: Timetable,
+    snapshot: SocialSnapshot?,
+    modifier: Modifier = Modifier,
+    onOpenGroupInfo: (() -> Unit)? = null,
+    asDialog: Boolean = true,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+    var composer by remember { mutableStateOf("") }
+    var droppingPin by remember { mutableStateOf(false) }
+    var sendError by remember { mutableStateOf<String?>(null) }
+    var sending by remember { mutableStateOf(false) }
+    var suggestedReplies by remember { mutableStateOf<List<String>>(emptyList()) }
+    val deviceLocation = remember { readLastCoarseLocation(context) }
+
+    // Poll every 6s while open using cursor + ETag (safe for Cloudflare Free Tier).
+    LaunchedEffect(threadId) {
+        while (true) {
+            runCatching { ChatClient.fetch(context, account, threadId) }
+                .onFailure { if (it.message == "Signed out") AccountStore.clear(context) }
+            delay(6_000)
+        }
+    }
+
+    val messages = ChatClient.threads[threadId].orEmpty()
+    val activePins = remember(messages) { ChatClient.activePins(messages) }
+    val displayMessages = remember(messages) {
+        messages.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }
+    }
+    val initialMessageIds = remember(threadId) { displayMessages.map { it.id }.toSet() }
+
+    DisposableEffect(threadId) {
+        ThreadNotifications.setThreadOpen(context, threadId, messages)
+        onDispose {
+            if (ThreadNotifications.activeOpenThreadId == threadId) {
+                ThreadNotifications.setThreadOpen(context, null)
+            }
+        }
+    }
+    LaunchedEffect(threadId, messages.size) {
+        ThreadNotifications.markSeen(context, threadId, messages)
+    }
+
+    LaunchedEffect(displayMessages.lastOrNull()?.id) {
+        suggestedReplies = suggestConversationReplies(context, displayMessages, account.accountId, memberNames)
+    }
+
+    LaunchedEffect(displayMessages.size) {
+        if (displayMessages.isNotEmpty()) {
+            listState.animateScrollToItem(displayMessages.lastIndex)
+        }
+    }
+
+    val now = remember { LocalDateTime.now() }
+    val minuteNow = now.hour * 60 + now.minute
+    val finishingSoonNotice = remember(memberTimetables, minuteNow) {
+        memberTimetables.firstNotNullOfOrNull { (name, tt) ->
+            val cur = overview(tt, now).current as? ScheduleBlock.Lesson ?: return@firstNotNullOfOrNull null
+            val left = cur.time.end - minuteNow
+            if (left in 1..25) "$name's ${cur.subject.name} ends in ${left}m" else null
+        }
+    }
+
+    fun sendText(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty() || sending) return
+        composer = ""
+        suggestedReplies = emptyList()
+        sendError = null
+        sending = true
+        scope.launch {
+            try {
+                runCatching { ChatClient.send(context, account, threadId, ChatPayload(type = "text", text = clean)) }
+                    .onFailure { sendError = it.message ?: "Couldn't send message" }
+            } finally {
+                sending = false
+            }
+        }
+    }
+
+    fun sendRsvp(pin: MeetupPin, status: String) {
+        scope.launch {
+            runCatching {
+                ChatClient.send(
+                    context,
+                    account,
+                    threadId,
+                    ChatPayload(type = "rsvp", replyToPinId = pin.id, rsvp = status),
+                )
+            }.onFailure { sendError = it.message }
+        }
+    }
+
+    fun clearPin(pin: MeetupPin) {
+        scope.launch {
+            runCatching {
+                ChatClient.send(
+                    context,
+                    account,
+                    threadId,
+                    ChatPayload(type = "pin_clear", replyToPinId = pin.id),
+                )
+            }.onFailure { sendError = it.message }
+        }
+    }
+
+    val teal = meetupTeal()
+
+    val screenContent: @Composable () -> Unit = {
+        Box(modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.surface,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            topBar = {
+                Row(
+                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ExpressiveSurface(
+                        onClick = onDismiss,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                        }
+                    }
+                    val titleHeader: @Composable () -> Unit = {
+                        Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    title,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                                if (onOpenGroupInfo != null) {
+                                    Icon(Icons.Outlined.Info, "Group info", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                            Text(
+                                subtitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (onOpenGroupInfo != null) {
+                        ExpressiveSurface(
+                            onClick = onOpenGroupInfo,
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.Transparent,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            titleHeader()
+                        }
+                    } else {
+                        Box(Modifier.weight(1f)) {
+                            titleHeader()
+                        }
+                    }
+                }
+            },
+            bottomBar = {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.surface)
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    sendError?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
+                    AnimatedVisibility(
+                        visible = suggestedReplies.isNotEmpty(),
+                        enter = fadeIn(tween(200)) + expandVertically(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + slideInVertically { it / 2 },
+                        exit = fadeOut(tween(150)) + shrinkVertically(),
+                    ) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(suggestedReplies, key = { it }) { quick ->
+                                val chipInteraction = remember { MutableInteractionSource() }
+                                Surface(
+                                    onClick = { sendText(quick) },
+                                    interactionSource = chipInteraction,
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    modifier = Modifier
+                                        .animateItem(
+                                            fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                            placementSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                                            fadeOutSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        )
+                                        .pressScale(chipInteraction),
+                                ) {
+                                    Text(
+                                        quick,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Surface(
+                            modifier = Modifier.weight(1f),
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(Modifier.weight(1f)) {
+                                    if (composer.isEmpty()) {
+                                        Text(
+                                            "Message $title...",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    BasicTextField(
+                                        value = composer,
+                                        onValueChange = { composer = it.take(500) },
+                                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                                        maxLines = 3,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                IconButton(onClick = { droppingPin = true }, modifier = Modifier.size(36.dp)) {
+                                    Icon(Icons.Outlined.AddLocationAlt, "Attach location pin", tint = teal)
+                                }
+                            }
+                        }
+                        val sendInteraction = remember { MutableInteractionSource() }
+                        val canSend = composer.isNotBlank() && !sending
+                        val sendScale by animateFloatAsState(
+                            targetValue = if (canSend) 1f else 0.92f,
+                            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+                            label = "sendScale",
+                        )
+                        Surface(
+                            onClick = { sendText(composer) },
+                            enabled = canSend,
+                            interactionSource = sendInteraction,
+                            shape = CircleShape,
+                            color = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .graphicsLayer { scaleX = sendScale; scaleY = sendScale }
+                                .pressScale(sendInteraction),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                AnimatedContent(
+                                    targetState = sending,
+                                    transitionSpec = { (scaleIn() + fadeIn()) togetherWith (scaleOut() + fadeOut()) },
+                                    label = "sendIcon",
+                                ) { isSending ->
+                                    if (isSending) {
+                                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                    } else {
+                                        Icon(Icons.AutoMirrored.Outlined.Send, "Send", Modifier.size(20.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        ) { innerPadding ->
+            Column(Modifier.padding(innerPadding).fillMaxSize()) {
+                StickyPinStack(
+                    activePins = activePins,
+                    account = account,
+                    memberNames = memberNames,
+                    deviceLocation = deviceLocation,
+                    onRsvp = ::sendRsvp,
+                    onClearPin = ::clearPin,
+                    onDirections = { pin -> openDirections(context, pin.name, pin.latitude, pin.longitude) },
+                )
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+
+                if (displayMessages.isEmpty()) {
+                    item(key = "empty") {
+                        Surface(
+                            shape = RoundedCornerShape(24.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        ) {
+                            Column(
+                                Modifier.padding(24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SpinningShapeBadge(Icons.AutoMirrored.Outlined.Chat)
+                                Text("End-to-end encrypted thread", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Send a message or drop a meet-up pin. Only members of this thread can read it.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                items(displayMessages, key = { it.id }) { msg ->
+                    val isMe = msg.senderId == account.accountId
+                    val senderName = if (isMe) "You" else memberNames[msg.senderId] ?: "Friend"
+                    AnimatedMessageBubble(
+                        isNew = msg.id !in initialMessageIds,
+                        isMe = isMe,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                            placementSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                            fadeOutSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        ),
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth(),
+                            horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (!isMe) {
+                                Text(
+                                    senderName,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = personColour(senderName),
+                                    modifier = Modifier.padding(start = 6.dp),
+                                )
+                            }
+                            Surface(
+                                shape = if (isMe) RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
+                                else RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp),
+                                color = if (isMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.widthIn(max = 300.dp),
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    if (msg.payload.text.isNotBlank()) {
+                                        Text(msg.payload.text, style = MaterialTheme.typography.bodyMedium)
+                                    }
+                                    msg.payload.pin?.let { pin ->
+                                        Surface(
+                                            shape = RoundedCornerShape(18.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainer,
+                                            border = BorderStroke(1.dp, teal.copy(alpha = 0.45f)),
+                                        ) {
+                                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Icon(Icons.Outlined.PinDrop, null, Modifier.size(20.dp), tint = teal)
+                                                    Column(Modifier.weight(1f)) {
+                                                        Text(pin.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                        val meta = listOfNotNull(
+                                                            pin.detail?.substringBefore(",")?.takeIf { it != pin.name },
+                                                            if (deviceLocation != null && pin.latitude != null && pin.longitude != null) formatDistance(
+                                                                deviceLocation,
+                                                                MapPlace("p", pin.name, pin.latitude, pin.longitude),
+                                                            ) else null,
+                                                        ).joinToString(" · ")
+                                                        if (meta.isNotBlank()) {
+                                                            Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                        }
+                                                    }
+                                                }
+                                                ExpressiveSurface(
+                                                    onClick = { openDirections(context, pin.name, pin.latitude, pin.longitude) },
+                                                    shape = CircleShape,
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                                ) {
+                                                    Row(
+                                                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                                        horizontalArrangement = Arrangement.Center,
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Icon(Icons.Outlined.Directions, null, Modifier.size(16.dp), tint = teal)
+                                                        Spacer(Modifier.width(6.dp))
+                                                        Text("Directions", style = MaterialTheme.typography.labelMedium, color = teal)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Text(
+                                formatEpochTime(msg.createdAt),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.outline,
+                                modifier = Modifier.padding(horizontal = 6.dp),
+                            )
+                        }
+                    }
+                }
+
+                finishingSoonNotice?.let { notice ->
+                    item(key = "notice") {
+                        Box(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentAlignment = Alignment.Center) {
+                            Surface(
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.dashedBorder(MaterialTheme.colorScheme.outlineVariant, 999.dp, 1.dp),
+                            ) {
+                                Row(
+                                    Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Schedule, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Text(notice, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            }
+        }
+            PredictiveOverlayHost(
+                targetState = if (droppingPin) Unit else null,
+                onDismiss = { droppingPin = false },
+            ) {
+                DropPinDialog(
+                    account = account,
+                    timetable = timetable,
+                    snapshot = snapshot,
+                    onDismiss = { droppingPin = false },
+                    onPinSent = { droppingPin = false },
+                    initialThreadIds = setOf(threadId),
+                    asDialog = false,
+                )
+            }
+        }
+    }
+
+    if (asDialog) {
+        Dialog(
+            onDismissRequest = onDismiss,
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            screenContent()
+        }
+    } else {
+        screenContent()
+    }
+}
+
+@Composable
+private fun StickyPinStack(
+    activePins: List<ActivePin>,
+    account: SignedIn,
+    memberNames: Map<String, String>,
+    deviceLocation: MapPlace?,
+    onRsvp: (MeetupPin, String) -> Unit,
+    onClearPin: (MeetupPin) -> Unit,
+    onDirections: (MeetupPin) -> Unit,
+) {
+    val teal = meetupTeal()
+    var selectedIdx by remember(activePins.size) { mutableIntStateOf(0) }
+    AnimatedVisibility(
+        visible = activePins.isNotEmpty(),
+        enter = fadeIn(TempoMotion.effects()) + expandVertically(TempoMotion.spatial()),
+        exit = fadeOut(TempoMotion.exit()) + shrinkVertically(TempoMotion.spatial()),
+    ) {
+        if (activePins.isEmpty()) return@AnimatedVisibility
+        val safeIdx = selectedIdx.coerceIn(0, activePins.lastIndex)
+        val backLayers = (activePins.size - 1).coerceAtMost(2)
+
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp + (backLayers * 8).dp),
+        ) {
+            for (layer in backLayers downTo 1) {
+                Surface(
+                    onClick = { selectedIdx = (safeIdx + layer) % activePins.size },
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f - layer * 0.15f),
+                    border = BorderStroke(1.dp, teal.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .matchParentSize()
+                        .padding(horizontal = (layer * 8).dp)
+                        .offset(y = (layer * 8).dp),
+                ) {}
+            }
+            AnimatedContent(
+                targetState = activePins[safeIdx],
+                label = "stickyPinCard",
+                transitionSpec = {
+                    (fadeIn(TempoMotion.effects()) + scaleIn(initialScale = 0.96f, animationSpec = TempoMotion.fastSpatial())) togetherWith
+                        (fadeOut(TempoMotion.exit()) + scaleOut(targetScale = 0.96f))
+                },
+            ) { ap ->
+                val creatorName = if (ap.creatorId == account.accountId) "You"
+                else memberNames[ap.creatorId] ?: "Someone"
+                val isSpot = ap.pin.kind == "spot"
+                val myRsvp = when (account.accountId) {
+                    in ap.goingIds -> "going"
+                    in ap.maybeIds -> "maybe"
+                    in ap.cantGoIds -> "cant_go"
+                    else -> null
+                }
+                val distMeta = if (deviceLocation != null && ap.pin.latitude != null && ap.pin.longitude != null) {
+                    formatDistance(deviceLocation, MapPlace("p", ap.pin.name, ap.pin.latitude, ap.pin.longitude))
+                } else null
+                val spanLabel = if (!isSpot && ap.pin.spanStartMin != null && ap.pin.spanEndMin != null) {
+                    "${minuteLabel(ap.pin.spanStartMin)}–${minuteLabel(ap.pin.spanEndMin)}"
+                } else null
+                val goingNames = ap.goingIds.map { id ->
+                    if (id == account.accountId) "You" else memberNames[id] ?: "Member"
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, teal.copy(alpha = 0.55f)),
+                    shadowElevation = 2.dp,
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(SpotIcon.fromKey(ap.pin.iconKey).vector, null, Modifier.size(20.dp), tint = teal)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        ap.pin.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = teal.copy(alpha = 0.16f),
+                                        contentColor = teal,
+                                    ) {
+                                        Text(
+                                            if (isSpot) "Spot" else "${ap.goingIds.size} going",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                }
+                                Text(
+                                    listOfNotNull(spanLabel, distMeta, remainingLabel(ap.pin.untilEpochMs), "by $creatorName").joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (!isSpot && goingNames.isNotEmpty()) {
+                                PeopleFree(goingNames, showText = false)
+                            }
+                            ExpressiveSurface(
+                                onClick = { onDirections(ap.pin) },
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                border = BorderStroke(1.dp, teal.copy(alpha = 0.5f)),
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Directions, "Directions", Modifier.size(16.dp), tint = teal)
+                                }
+                            }
+                            if (ap.creatorId == account.accountId) {
+                                ExpressiveSurface(
+                                    onClick = { onClearPin(ap.pin) },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.size(34.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Outlined.Close, "Remove pin", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!isSpot) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("going" to "Going", "maybe" to "Maybe", "cant_go" to "Can't go").forEach { (key, label) ->
+                                    val picked = myRsvp == key
+                                    val pillColor by animateColorAsState(
+                                        targetValue = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        animationSpec = TempoMotion.effects(),
+                                        label = "stickyRsvpBg",
+                                    )
+                                    val pillText by animateColorAsState(
+                                        targetValue = if (picked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        animationSpec = TempoMotion.effects(),
+                                        label = "stickyRsvpFg",
+                                    )
+                                    ExpressiveSurface(
+                                        onClick = { onRsvp(ap.pin, key) },
+                                        modifier = Modifier.weight(1f),
+                                        shape = CircleShape,
+                                        color = pillColor,
+                                        contentColor = pillText,
+                                    ) {
+                                        Row(
+                                            Modifier.padding(vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            AnimatedVisibility(visible = picked) {
+                                                Row {
+                                                    Icon(Icons.Outlined.Check, null, Modifier.size(15.dp))
+                                                    Spacer(Modifier.width(4.dp))
+                                                }
+                                            }
+                                            Text(label, style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (activePins.size > 1) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                ExpressiveSurface(
+                                    onClick = { selectedIdx = (safeIdx + 1) % activePins.size },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                ) {
+                                    Text(
+                                        "${safeIdx + 1} of ${activePins.size} · Next",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
