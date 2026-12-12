@@ -15,6 +15,7 @@ data class MapPlace(
     val longitude: Double,
     val detail: String? = null,
     val isFavourite: Boolean = false,
+    val iconKey: String = "place",
 )
 
 /** Central London, used as the map's starting camera and as the

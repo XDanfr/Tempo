@@ -17,7 +17,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -41,12 +43,12 @@ private const val PIN_IMAGE_ID = "tempo-pin"
 
 /** Draws the lime pin used for places. Swap the colour for your Forest
  *  lime token from the design system when integrating. */
-private fun drawPinBitmap(): Bitmap {
+private fun drawPinBitmap(pinColor: Int): Bitmap {
     val size = 96
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.rgb(163, 230, 53) // lime, to match the design's pins
+        color = pinColor
         style = Paint.Style.FILL
     }
     // Teardrop: circle with a point at the bottom.
@@ -74,10 +76,8 @@ private fun placesToFeatures(places: List<MapPlace>): List<Feature> =
     }
 
 /** Applies the pins to a loaded style: image, source, and one symbol layer. */
-private fun applyPins(style: Style, places: List<MapPlace>) {
-    if (style.getImage(PIN_IMAGE_ID) == null) {
-        style.addImage(PIN_IMAGE_ID, drawPinBitmap())
-    }
+private fun applyPins(style: Style, places: List<MapPlace>, pinColor: Int) {
+    style.addImage(PIN_IMAGE_ID, drawPinBitmap(pinColor))
     val source = style.getSourceAs<GeoJsonSource>(PLACES_SOURCE_ID)
         ?: GeoJsonSource(PLACES_SOURCE_ID).also { style.addSource(it) }
     source.setGeoJson(FeatureCollection.fromFeatures(placesToFeatures(places)))
@@ -100,9 +100,12 @@ fun TempoMapView(
     onPlaceSelected: (MapPlace) -> Unit,
     onMapTap: (latitude: Double, longitude: Double) -> Unit,
     modifier: Modifier = Modifier,
+    initialCenter: MapPlace = LONDON_CENTRE,
+    recenterEpoch: Int = 0,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val isDark = isSystemInDarkTheme()
+    val pinArgb = MaterialTheme.colorScheme.primary.toArgb()
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var mapView by remember { mutableStateOf<MapView?>(null) }
 
@@ -137,17 +140,18 @@ fun TempoMapView(
                     readyMap.setStyle(
                         Style.Builder().fromUri(TempoMapStyle.styleUrl(isDark)),
                     ) { style ->
-                        applyPins(style, places)
+                        applyPins(style, places, pinArgb)
+                        val startTarget = selectedPlace ?: initialCenter
                         readyMap.animateCamera(
                             CameraUpdateFactory.newCameraPosition(
                                 CameraPosition.Builder()
                                     .target(
                                         LatLng(
-                                            LONDON_CENTRE.latitude,
-                                            LONDON_CENTRE.longitude,
+                                            startTarget.latitude,
+                                            startTarget.longitude,
                                         ),
                                     )
-                                    .zoom(14.0)
+                                    .zoom(14.5)
                                     .build(),
                             ),
                             800,
@@ -178,17 +182,30 @@ fun TempoMapView(
     )
 
     // Reload the style when the theme flips, and re-apply the pins.
-    LaunchedEffect(isDark, map) {
+    LaunchedEffect(isDark, map, pinArgb) {
         val readyMap = map ?: return@LaunchedEffect
         readyMap.setStyle(
             Style.Builder().fromUri(TempoMapStyle.styleUrl(isDark)),
-        ) { style -> applyPins(style, places) }
+        ) { style -> applyPins(style, places, pinArgb) }
     }
 
     // Keep the pins in sync when the list changes.
-    LaunchedEffect(places, map) {
+    LaunchedEffect(places, map, pinArgb) {
         val readyMap = map ?: return@LaunchedEffect
-        readyMap.getStyle { style -> applyPins(style, places) }
+        readyMap.getStyle { style -> applyPins(style, places, pinArgb) }
+    }
+
+    LaunchedEffect(recenterEpoch) {
+        if (recenterEpoch == 0) return@LaunchedEffect
+        map?.animateCamera(
+            CameraUpdateFactory.newCameraPosition(
+                CameraPosition.Builder()
+                    .target(LatLng(initialCenter.latitude, initialCenter.longitude))
+                    .zoom(14.5)
+                    .build(),
+            ),
+            600,
+        )
     }
 
     // Move the camera when a place is selected from the list.
