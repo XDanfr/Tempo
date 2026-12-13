@@ -50,6 +50,18 @@ android {
         }
     }
     testOptions.unitTests.isIncludeAndroidResources = true
+    packaging {
+        resources {
+            // Bouncy Castle (via :core:data, X25519 identity keys) ships X.509
+            // message bundles and a licence file Tempo never reads; only the
+            // lightweight rfc7748 classes are used. Keep them out of the APK/AAB.
+            excludes += setOf(
+                "org/bouncycastle/x509/CertPathReviewerMessages.properties",
+                "org/bouncycastle/x509/CertPathReviewerMessages_de.properties",
+                "META-INF/LICENSE.md",
+            )
+        }
+    }
     testBuildType = providers.gradleProperty("tempoTestBuildType").orElse("debug").get()
     buildFeatures { compose = true; buildConfig = true; resValues = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
