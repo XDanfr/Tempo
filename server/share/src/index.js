@@ -137,10 +137,11 @@ function derToRaw(der) {
   return concat(part(), part());
 }
 
-/** Origins allowed to use the passkey: the Android app(s), by signing certificate, and the website. */
+/** Origins allowed to use the passkey: the Android app(s), by signing certificate, the website, and any configured preview origins. */
 function allowedOrigins(env) {
   const prints = (env.ANDROID_CERT_FINGERPRINTS || "").split(",").concat((env.QA_CERT_FINGERPRINTS || "").split(",")).map((s) => s.trim()).filter(Boolean);
-  return new Set([`https://${RP_ID}`, ...prints.map((p) => "android:apk-key-hash:" + b64url(Uint8Array.from(p.split(":"), (h) => parseInt(h, 16))))]);
+  const extras = (env.EXTRA_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean);
+  return new Set([`https://${RP_ID}`, ...extras, ...prints.map((p) => "android:apk-key-hash:" + b64url(Uint8Array.from(p.split(":"), (h) => parseInt(h, 16))))]);
 }
 
 async function takeChallenge(env, id) {
@@ -162,12 +163,32 @@ async function checkClientData(env, encoded, type, challenge) {
 }
 
 function cleanDeviceName(raw) {
-  if (typeof raw !== "string") return "Android device";
+  if (typeof raw !== "string") return "Unknown device";
   const trimmed = raw.trim().replace(/[\r\n\t]/g, " ").slice(0, 48);
-  return trimmed || "Android device";
+  return trimmed || "Unknown device";
 }
 
-async function newSession(env, accountId, deviceName = "Android device") {
+const SESSION_COOKIE = "__Host-tempo-session";
+const wantsCookieAuth = (request) => request.headers.get("x-tempo-auth-mode") === "cookie";
+const sessionCookieHeader = (token, maxAge = Math.floor(SESSION_LIFETIME / 1000)) =>
+  `${SESSION_COOKIE}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`;
+const clearSessionCookieHeader = () =>
+  `${SESSION_COOKIE}=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0`;
+
+function readCookie(request, name) {
+  const raw = request.headers.get("cookie");
+  if (!raw) return null;
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    if (part.slice(0, idx).trim() === name) {
+      return part.slice(idx + 1).trim() || null;
+    }
+  }
+  return null;
+}
+
+async function newSession(env, accountId, deviceName = "Unknown device") {
   const now = Date.now();
   const token = random(32);
   const sessionId = random(16);
@@ -183,7 +204,7 @@ async function newSession(env, accountId, deviceName = "Android device") {
 
 /** The signed-in session for a request, cleaning up expired tokens immediately. */
 async function sessionInfo(env, request) {
-  const token = request.headers.get("x-tempo-session");
+  const token = request.headers.get("x-tempo-session") || readCookie(request, SESSION_COOKIE);
   if (!token) return null;
   const now = Date.now();
   const tokenHash = await sha256(token);
@@ -198,7 +219,7 @@ async function sessionInfo(env, request) {
   if (now - (row.last_used_at || 0) > 3_600_000) {
     await env.DB.prepare("UPDATE sessions SET last_used_at = ? WHERE token_hash = ?").bind(now, tokenHash).run();
   }
-  return { id: row.id || tokenHash.slice(0, 16), accountId: row.account_id, tokenHash, expiresAt: row.expires_at, deviceName: row.device_name || "Android device" };
+  return { id: row.id || tokenHash.slice(0, 16), accountId: row.account_id, tokenHash, expiresAt: row.expires_at, deviceName: row.device_name || "Unknown device" };
 }
 
 /** The signed-in account for a request, from its session token. */
@@ -273,7 +294,11 @@ async function auth(request, env, step) {
         env.DB.prepare("INSERT INTO passkeys (id, account_id, public_key, alg, sign_count, created_at, label) VALUES (?, ?, ?, ?, ?, ?, ?)")
           .bind(credentialIdB64, pending.user_id, JSON.stringify(jwk), alg, signCount, now, label),
       ]);
-      return json({ accountId: pending.user_id, session: await newSession(env, pending.user_id, body.deviceName) }, 201);
+      const token = await newSession(env, pending.user_id, body.deviceName);
+      if (wantsCookieAuth(request)) {
+        return json({ accountId: pending.user_id, cookieSession: true }, 201, { "set-cookie": sessionCookieHeader(token) });
+      }
+      return json({ accountId: pending.user_id, session: token }, 201);
     }
     if (step === "login" && !pending.user_id && (!pending.kind || pending.kind === "login")) {
       const credId = body.credentialId || response.id || "";
@@ -296,7 +321,12 @@ async function auth(request, env, step) {
       if (data.signCount > 0 && data.signCount <= key.sign_count) throw new Error("Passkey counter went backwards");
       await env.DB.prepare("UPDATE passkeys SET sign_count = ? WHERE id = ?").bind(data.signCount, credId).run();
       const recovery = await env.DB.prepare("SELECT recovery_vault FROM accounts WHERE id = ?").bind(key.account_id).first();
-      return json({ accountId: key.account_id, session: await newSession(env, key.account_id, body.deviceName), wrappedVault: key.wrapped_vault || null, recoveryVault: recovery?.recovery_vault || null });
+      const token = await newSession(env, key.account_id, body.deviceName);
+      const base = { accountId: key.account_id, wrappedVault: key.wrapped_vault || null, recoveryVault: recovery?.recovery_vault || null };
+      if (wantsCookieAuth(request)) {
+        return json({ ...base, cookieSession: true }, 200, { "set-cookie": sessionCookieHeader(token) });
+      }
+      return json({ ...base, session: token });
     }
   } catch (e) {
     logEvent("warn", "auth_failed", { step, reason: e.message, status: 400 });
@@ -391,7 +421,7 @@ async function me(request, env, parts) {
       return json({
         sessions: (rows.results || []).map((r) => ({
           id: r.id,
-          deviceName: r.device_name || "Android device",
+          deviceName: r.device_name || "Unknown device",
           createdAt: r.created_at || 0,
           lastUsedAt: r.last_used_at || 0,
           expiresAt: r.expires_at,
@@ -415,6 +445,7 @@ async function me(request, env, parts) {
     return problem(405, "Method not allowed");
   }
   if (part === "session") {
+    const cookieMode = wantsCookieAuth(request) || (!request.headers.get("x-tempo-session") && !!readCookie(request, SESSION_COOKIE));
     if (sub === "rotate" && request.method === "POST") {
       const limited = await rateLimit(env, "session_rotate", id, 20, 3_600_000);
       if (limited) return limited;
@@ -425,11 +456,14 @@ async function me(request, env, parts) {
         "UPDATE sessions SET token_hash = ?, expires_at = ?, last_used_at = ? WHERE token_hash = ? AND account_id = ?"
       ).bind(newHash, newExpires, now, sess.tokenHash, id).run();
       if (!res.meta?.changes) return problem(401, "Signed out");
+      if (cookieMode) {
+        return json({ cookieSession: true, expiresAt: newExpires }, 200, { "set-cookie": sessionCookieHeader(newToken) });
+      }
       return json({ session: newToken, expiresAt: newExpires });
     }
     if (!sub && request.method === "DELETE") {
       await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(sess.tokenHash).run();
-      return new Response(null, { status: 204 });
+      return new Response(null, { status: 204, headers: cookieMode ? { "set-cookie": clearSessionCookieHeader() } : {} });
     }
     return problem(405, "Method not allowed");
   }
@@ -486,7 +520,8 @@ async function me(request, env, parts) {
       env.DB.prepare("DELETE FROM sessions WHERE account_id = ?").bind(id),
       env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(id),
     ]);
-    return new Response(null, { status: 204 });
+    const clearCookie = wantsCookieAuth(request) || (!request.headers.get("x-tempo-session") && !!readCookie(request, SESSION_COOKIE));
+    return new Response(null, { status: 204, headers: clearCookie ? { "set-cookie": clearSessionCookieHeader() } : {} });
   }
   return problem(405, "Method not allowed");
 }
@@ -823,6 +858,12 @@ async function handles(request, env, parts) {
 }
 
 async function api(request, env, url) {
+  const usingCookie = !request.headers.get("x-tempo-session") && !!readCookie(request, SESSION_COOKIE);
+  if (usingCookie && request.method !== "GET" && request.method !== "HEAD") {
+    if (!allowedOrigins(env).has(request.headers.get("origin"))) {
+      return problem(403, "Cross-site request blocked");
+    }
+  }
   const parts = url.pathname.split("/").filter(Boolean); // ["api", "t", id?]
   if (parts[1] === "friends") return friends(request, env, parts);
   if (parts[1] === "handles") return handles(request, env, parts);
@@ -1001,14 +1042,14 @@ export default {
       }
     }
     if (url.pathname === "/.well-known/assetlinks.json") return assetLinks(env);
-    const view = url.pathname.match(/^\/t\/([A-Za-z0-9_-]{22})$/);
-    if (view) return new Response(viewer(view[1]), { headers: { "content-type": "text/html; charset=utf-8",
-      "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src https://xdan.cc; connect-src 'self'; base-uri 'none'; form-action 'none'",
-      "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" } });
-    if (/^\/f\/[A-Za-z0-9_-]{22}$/.test(url.pathname)) return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Tempo friend invite</title><body style="font-family:system-ui;background:#0b0f0a;color:#e2e3dc;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><div><h1 style="font-weight:600">You're invited to be friends on Tempo</h1><p>Open this link on your phone with Tempo installed.</p><p><a style="color:#b7f397" href="https://xdan.cc/tempo">Get Tempo</a></p></div>`, { headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
-    if (/^\/g\/[A-Za-z0-9_-]{22}$/.test(url.pathname)) return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Tempo group invite</title><body style="font-family:system-ui;background:#0b0f0a;color:#e2e3dc;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><div><h1 style="font-weight:600">You're invited to a Tempo group</h1><p>Open this link on your phone with Tempo installed to share frees together.</p><p><a style="color:#b7f397" href="https://xdan.cc/tempo">Get Tempo</a></p></div>`, { headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
     const handlePage = url.pathname.match(/^\/@([A-Za-z0-9_]{3,24})$/);
     if (handlePage) {
+      const ua = (request.headers.get("user-agent") || "").toLowerCase();
+      const isCrawler = /bot|crawler|spider|discord|slack|whatsapp|telegram|facebookexternalhit|twitterbot|applebot|preview|curl|wget/i.test(ua);
+      const acceptsHtml = (request.headers.get("accept") || "").includes("text/html");
+      if (env.ASSETS && !isCrawler && acceptsHtml) {
+        return env.ASSETS.fetch(request);
+      }
       const limited = await rateLimit(env, "handle_page", await clientIpHash(request), 60, 60_000);
       if (limited) return limited;
       const h = cleanHandle(handlePage[1]);
@@ -1025,6 +1066,13 @@ export default {
         },
       });
     }
+    if (env.ASSETS) return env.ASSETS.fetch(request);
+    const view = url.pathname.match(/^\/t\/([A-Za-z0-9_-]{22})$/);
+    if (view) return new Response(viewer(view[1]), { headers: { "content-type": "text/html; charset=utf-8",
+      "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src https://xdan.cc; connect-src 'self'; base-uri 'none'; form-action 'none'",
+      "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" } });
+    if (/^\/f\/[A-Za-z0-9_-]{22}$/.test(url.pathname)) return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Tempo friend invite</title><body style="font-family:system-ui;background:#0b0f0a;color:#e2e3dc;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><div><h1 style="font-weight:600">You're invited to be friends on Tempo</h1><p>Open this link on your phone with Tempo installed.</p><p><a style="color:#b7f397" href="https://xdan.cc/tempo">Get Tempo</a></p></div>`, { headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+    if (/^\/g\/[A-Za-z0-9_-]{22}$/.test(url.pathname)) return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Tempo group invite</title><body style="font-family:system-ui;background:#0b0f0a;color:#e2e3dc;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><div><h1 style="font-weight:600">You're invited to a Tempo group</h1><p>Open this link on your phone with Tempo installed to share frees together.</p><p><a style="color:#b7f397" href="https://xdan.cc/tempo">Get Tempo</a></p></div>`, { headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
     if (url.pathname === "/") return Response.redirect("https://xdan.cc/tempo", 302);
     return new Response("Tempo shares timetables privately. Get Tempo at https://xdan.cc/tempo", { status: 404 });
   },

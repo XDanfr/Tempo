@@ -489,3 +489,122 @@ test("Short friend handle preview /@handle renders escaped HTML, 404s when missi
   }
   assert.equal((await req(env, "GET", "/@alice_1", { ip: "203.0.113.21" })).status, 429);
 });
+
+test("HttpOnly cookie auth sets __Host-tempo-session, enforces Origin on mutations, rotates, and clears on sign-out", async () => {
+  const { env } = makeEnv();
+  const pk = await makePasskey();
+  const cRes = await req(env, "POST", "/api/auth/challenge", { body: { kind: "register" }, ip: "203.0.113.30" });
+  const c = await cRes.json();
+  const reg = await buildRegistration(pk, c.challenge);
+
+  const rRes = await req(env, "POST", "/api/auth/register", {
+    body: { challengeId: c.challengeId, response: reg, label: "Safari", deviceName: "iPhone · Safari" },
+    headers: { "x-tempo-auth-mode": "cookie", origin: ORIGIN },
+    ip: "203.0.113.30",
+  });
+  assert.equal(rRes.status, 201);
+  const rJson = await rRes.json();
+  assert.equal(rJson.cookieSession, true);
+  assert.equal(rJson.session, undefined);
+  const setCookie = rRes.headers.get("set-cookie");
+  assert.ok(setCookie && setCookie.includes("__Host-tempo-session=") && setCookie.includes("HttpOnly") && setCookie.includes("SameSite=Strict"));
+  const cookiePair = setCookie.split(";")[0];
+
+  // GET works with cookie
+  const meRes = await req(env, "GET", "/api/me", { headers: { cookie: cookiePair }, ip: "203.0.113.30" });
+  assert.equal(meRes.status, 200);
+
+  // Mutation without matching Origin fails 403
+  const csrfBad = await req(env, "PUT", "/api/me/profile", {
+    body: new Uint8Array([1, 2, 3]),
+    headers: { cookie: cookiePair, origin: "https://evil.example" },
+    ip: "203.0.113.30",
+  });
+  assert.equal(csrfBad.status, 403);
+
+  // Mutation with matching Origin succeeds
+  const csrfOk = await req(env, "PUT", "/api/me/profile", {
+    body: new Uint8Array([1, 2, 3]),
+    headers: { cookie: cookiePair, origin: ORIGIN },
+    ip: "203.0.113.30",
+  });
+  assert.equal(csrfOk.status, 204);
+
+  // Rotate cookie session
+  const rotRes = await req(env, "POST", "/api/me/session/rotate", {
+    body: {},
+    headers: { cookie: cookiePair, origin: ORIGIN },
+    ip: "203.0.113.30",
+  });
+  assert.equal(rotRes.status, 200);
+  const rotJson = await rotRes.json();
+  assert.equal(rotJson.cookieSession, true);
+  const newCookiePair = rotRes.headers.get("set-cookie").split(";")[0];
+  assert.notEqual(newCookiePair, cookiePair);
+  assert.equal((await req(env, "GET", "/api/me", { headers: { cookie: cookiePair }, ip: "203.0.113.30" })).status, 401);
+  assert.equal((await req(env, "GET", "/api/me", { headers: { cookie: newCookiePair }, ip: "203.0.113.30" })).status, 200);
+
+  // Sign out clears cookie
+  const outRes = await req(env, "DELETE", "/api/me/session", {
+    headers: { cookie: newCookiePair, origin: ORIGIN },
+    ip: "203.0.113.30",
+  });
+  assert.equal(outRes.status, 204);
+  assert.ok(outRes.headers.get("set-cookie").includes("Max-Age=0"));
+  assert.equal((await req(env, "GET", "/api/me", { headers: { cookie: newCookiePair }, ip: "203.0.113.30" })).status, 401);
+});
+
+test("ASSETS routing serves SPA for browser navigation and keeps handle preview for crawlers", async () => {
+  const { env } = makeEnv();
+  const assetCalls = [];
+  env.ASSETS = {
+    async fetch(request) {
+      assetCalls.push(new URL(request.url).pathname);
+      return new Response("SPA", { status: 200, headers: { "content-type": "text/html" } });
+    },
+  };
+  const spaNav = await worker.fetch(new Request("https://tempo.xdan.cc/@alice_1", {
+    headers: { accept: "text/html,application/xhtml+xml", "user-agent": "Mozilla/5.0" },
+  }), env);
+  assert.equal(await spaNav.text(), "SPA");
+  assert.deepEqual(assetCalls, ["/@alice_1"]);
+
+  const botReq = await worker.fetch(new Request("https://tempo.xdan.cc/@alice_1", {
+    headers: { accept: "text/html", "user-agent": "Discordbot/2.0" },
+  }), env);
+  assert.equal(botReq.status, 404);
+  assert.ok((await botReq.text()).includes("Can't find"));
+});
+
+test("EXTRA_ORIGINS permits passkeys and cookie-auth mutations from web.tempo.xdan.cc preview while blocking untrusted origins", async () => {
+  const previewOrigin = "https://web.tempo.xdan.cc";
+  const { env } = makeEnv();
+  env.EXTRA_ORIGINS = previewOrigin;
+  const pk = await makePasskey();
+
+  const cRes = await req(env, "POST", "/api/auth/challenge", { body: { kind: "register" }, ip: "203.0.113.40" });
+  const c = await cRes.json();
+  const reg = await buildRegistration(pk, c.challenge, { origin: previewOrigin });
+
+  const rRes = await req(env, "POST", "/api/auth/register", {
+    body: { challengeId: c.challengeId, response: reg, label: "Preview", deviceName: "Mac · Safari" },
+    headers: { "x-tempo-auth-mode": "cookie", origin: previewOrigin },
+    ip: "203.0.113.40",
+  });
+  assert.equal(rRes.status, 201);
+  const cookiePair = rRes.headers.get("set-cookie").split(";")[0];
+
+  const previewMutation = await req(env, "PUT", "/api/me/profile", {
+    body: new Uint8Array([4, 5, 6]),
+    headers: { cookie: cookiePair, origin: previewOrigin },
+    ip: "203.0.113.40",
+  });
+  assert.equal(previewMutation.status, 204);
+
+  const untrustedMutation = await req(env, "PUT", "/api/me/profile", {
+    body: new Uint8Array([4, 5, 6]),
+    headers: { cookie: cookiePair, origin: "https://untrusted.example" },
+    ip: "203.0.113.40",
+  });
+  assert.equal(untrustedMutation.status, 403);
+});
