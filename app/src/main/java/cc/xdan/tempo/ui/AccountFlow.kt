@@ -50,6 +50,9 @@ fun rememberAccountFlow(name: String, signedIn: (SignedIn) -> Unit = {}): Accoun
         AccountSpaces.switchToAccount(context, result.account.accountId, seedFromOfflineIfEmpty = isNewAccount)
         AccountStore.save(context, result.account); flow.account = result.account
         result.recoveryCode?.let { flow.showCode = it }
+        // Publish the identity key now the vault is unlocked (never from the
+        // blocked/locked state above); fire-and-forget, old-server tolerant.
+        Accounts.publishIdentity(result.account)
         runCatching { CloudSync.sync(context) }
         latestSignedIn(result.account)
     }

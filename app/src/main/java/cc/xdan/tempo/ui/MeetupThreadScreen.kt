@@ -107,6 +107,7 @@ import cc.xdan.tempo.account.ChatClient
 import cc.xdan.tempo.account.ChatMessage
 import cc.xdan.tempo.account.ChatPayload
 import cc.xdan.tempo.account.GroupStore
+import cc.xdan.tempo.account.KeyExchange
 import cc.xdan.tempo.account.MeetupPin
 import cc.xdan.tempo.account.SignedIn
 import cc.xdan.tempo.account.SocialSnapshot
@@ -203,6 +204,11 @@ fun GroupDetailDialog(
     }
     val messages = ChatClient.threads[group.id].orEmpty()
     val activePins = remember(messages) { ChatClient.activePins(messages) }
+    // Without the group key, pins/messages can't be encrypted. Key wraps
+    // repair this automatically once a member with the key has opened the
+    // latest Tempo; until then say so and disable pinning instead of
+    // failing at send time.
+    val keyMissing = GroupStore.keyFor(context, group.id) == null
     val latestPin = activePins.firstOrNull()
 
     val freeNowCount = remember(group, collection, minuteNow) {
@@ -249,6 +255,7 @@ fun GroupDetailDialog(
                     }
                     Button(
                         onClick = { onDropPin(todayGroupFrees.firstOrNull()?.time) },
+                        enabled = !keyMissing,
                         shape = CircleShape,
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     ) {
@@ -267,6 +274,22 @@ fun GroupDetailDialog(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                if (keyMissing) {
+                    item(key = "missingKey") {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                "Waiting for encryption keys — this fixes itself once you've both opened the latest Tempo.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(16.dp),
+                            )
+                        }
+                    }
+                }
                 item(key = "frees") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
@@ -294,6 +317,7 @@ fun GroupDetailDialog(
                                     if (activeNow || idx == 0) {
                                         Surface(
                                             onClick = { onDropPin(free.time) },
+                                                enabled = !keyMissing,
                                             modifier = Modifier.weight(1f),
                                             shape = RoundedCornerShape(22.dp),
                                             color = MaterialTheme.colorScheme.primaryContainer,
@@ -318,6 +342,7 @@ fun GroupDetailDialog(
                                     } else {
                                         Surface(
                                             onClick = { onDropPin(free.time) },
+                                                enabled = !keyMissing,
                                             modifier = Modifier.weight(1f).dashedBorder(MaterialTheme.colorScheme.primary.copy(alpha = 0.6f), 22.dp),
                                             shape = RoundedCornerShape(22.dp),
                                             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -404,7 +429,7 @@ fun GroupDetailDialog(
                             } else {
                                 previewMsgs.forEach { msg ->
                                     val senderName = if (msg.senderId == account.accountId) "You"
-                                    else group.members.firstOrNull { it.accountId == msg.senderId }?.entry?.name?.ifBlank { null } ?: "Member"
+                                    else group.members.firstOrNull { it.accountId == msg.senderId }?.displayLabel() ?: "Member"
                                     val isMe = msg.senderId == account.accountId
                                     Surface(
                                         shape = if (isMe) RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
@@ -462,7 +487,7 @@ fun GroupDetailDialog(
                             Text("Members", style = MaterialTheme.typography.titleMedium)
                             group.members.forEach { member ->
                                 val isMe = member.accountId == account.accountId
-                                val name = member.entry?.name?.ifBlank { null } ?: if (isMe) profileName.ifBlank { "You" } else "Member"
+                                val name = member.displayLabel().takeIf { it != "Member" } ?: if (isMe) profileName.ifBlank { "You" } else "Member"
                                 val ttId = if (isMe) collection?.activeId else GroupStore.timetableFor(context, group.id, member.accountId)
                                 val memberTt = if (isMe) timetable else ttId?.let { byId[it]?.timetable }
                                 val statusText = when {
@@ -748,10 +773,25 @@ fun MeetupThreadDialog(
     var sending by remember { mutableStateOf(false) }
     var suggestedReplies by remember { mutableStateOf<List<String>>(emptyList()) }
     val deviceLocation = remember { readLastCoarseLocation(context) }
+    // No thread key yet (e.g. handle-added friend who hasn't updated, or a
+    // group key still in transit): composer and pin are disabled with an
+    // explicit notice instead of a greyed button + send-time error. Key
+    // wraps repair this automatically; the reconciler runs on open and the
+    // poll below re-checks, so the thread lights up without remounting.
+    var keyMissing by remember(threadId) {
+        mutableStateOf(ChatClient.threadKey(context, account, threadId) == null)
+    }
+    LaunchedEffect(threadId) {
+        if (keyMissing && snapshot != null) {
+            KeyExchange.run(context, account, snapshot.friends.friends, snapshot.groups)
+            keyMissing = ChatClient.threadKey(context, account, threadId) == null
+        }
+    }
 
     // Poll every 6s while open using cursor + ETag (safe for Cloudflare Free Tier).
     LaunchedEffect(threadId) {
         while (true) {
+            keyMissing = ChatClient.threadKey(context, account, threadId) == null
             runCatching { ChatClient.fetch(context, account, threadId) }
                 .onFailure { if (it.message == "Signed out") AccountStore.clear(context) }
             delay(6_000)
@@ -799,7 +839,7 @@ fun MeetupThreadDialog(
 
     fun sendText(text: String) {
         val clean = text.trim()
-        if (clean.isEmpty() || sending) return
+        if (clean.isEmpty() || sending || keyMissing) return
         composer = ""
         suggestedReplies = emptyList()
         sendError = null
@@ -915,8 +955,15 @@ fun MeetupThreadDialog(
                     sendError?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
+                    if (keyMissing) {
+                        Text(
+                            "Waiting for encryption keys — this fixes itself once you've both opened the latest Tempo.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     AnimatedVisibility(
-                        visible = suggestedReplies.isNotEmpty(),
+                        visible = suggestedReplies.isNotEmpty() && !keyMissing,
                         enter = fadeIn(tween(200)) + expandVertically(spring(dampingRatio = Spring.DampingRatioMediumBouncy)) + slideInVertically { it / 2 },
                         exit = fadeOut(tween(150)) + shrinkVertically(),
                     ) {
@@ -973,6 +1020,7 @@ fun MeetupThreadDialog(
                                     }
                                     BasicTextField(
                                         value = composer,
+                                        enabled = !keyMissing,
                                         onValueChange = { composer = it.take(500) },
                                         textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
                                         cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
@@ -980,13 +1028,13 @@ fun MeetupThreadDialog(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
-                                IconButton(onClick = { droppingPin = true }, modifier = Modifier.size(36.dp)) {
+                                IconButton(onClick = { droppingPin = true }, enabled = !keyMissing, modifier = Modifier.size(36.dp)) {
                                     Icon(Icons.Outlined.AddLocationAlt, "Attach location pin", tint = teal)
                                 }
                             }
                         }
                         val sendInteraction = remember { MutableInteractionSource() }
-                        val canSend = composer.isNotBlank() && !sending
+                        val canSend = composer.isNotBlank() && !sending && !keyMissing
                         val sendScale by animateFloatAsState(
                             targetValue = if (canSend) 1f else 0.92f,
                             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),

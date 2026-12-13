@@ -99,6 +99,8 @@ import cc.xdan.tempo.account.Accounts
 import cc.xdan.tempo.account.ActivePin
 import cc.xdan.tempo.account.ChatClient
 import cc.xdan.tempo.account.ChatPayload
+import cc.xdan.tempo.account.CloudSync
+import cc.xdan.tempo.account.KeyExchange
 import cc.xdan.tempo.account.FriendNotifications
 import cc.xdan.tempo.account.FriendStore
 import cc.xdan.tempo.account.GroupStore
@@ -231,7 +233,7 @@ fun FriendsScreen(
     }
 
     suspend fun loadSocial(signedIn: SignedIn) {
-        runCatching { SocialCache.refresh(context, signedIn) }
+        runCatching { SocialCache.refresh(context, signedIn, profileName) }
             .onSuccess { refreshed ->
                 error = null
                 FriendNotifications.markSeen(context, refreshed.friends.incoming)
@@ -312,11 +314,20 @@ fun FriendsScreen(
         buildMap {
             account?.accountId?.let { put(it, profileName.ifBlank { "You" }) }
             snapshot?.friends?.friends.orEmpty().forEach { f ->
-                put(f.accountId, f.profile?.name?.ifBlank { null } ?: "Friend")
+                put(
+                    f.accountId,
+                    f.profile?.name?.ifBlank { null }
+                        ?: f.displayName?.ifBlank { null }
+                        ?: f.handle?.let { "@$it" }
+                        ?: "Friend",
+                )
             }
             snapshot?.groups.orEmpty().forEach { g ->
                 g.members.forEach { m ->
-                    m.entry?.name?.takeIf { it.isNotBlank() }?.let { put(m.accountId, it) }
+                    // Entry name -> displayName -> @handle -> "Member",
+                    // without clobbering a better friend/profile name.
+                    val label = m.displayLabel()
+                    if (label != "Member" || m.accountId !in this) put(m.accountId, label)
                 }
             }
         }
@@ -724,7 +735,7 @@ fun FriendsScreen(
                                 Text("No groups yet. Create one to track shared frees and threads.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
                                 groups!!.forEach { group ->
-                                    val memberList = group.members.map { m -> m.entry?.name?.ifBlank { null } ?: "Member" }
+                                    val memberList = group.members.map { m -> m.displayLabel() }
                                     val gMsgs = ChatClient.threads[group.id].orEmpty()
                                     val gPins = ChatClient.activePins(gMsgs).size
                                     var freeMembers = 0
@@ -911,8 +922,18 @@ fun FriendsScreen(
                                             Surface(
                                                 onClick = {
                                                     act {
-                                                        request.profileKey?.let { FriendStore.saveKey(context, request.accountId, it) }
+                                                        // Fill gaps only: never overwrite an existing key.
+                                                        if (!FriendStore.keys(context).containsKey(request.accountId)) {
+                                                            request.profileKey?.let { FriendStore.saveKey(context, request.accountId, it) }
+                                                        }
                                                         Accounts.accept(account, request.id)
+                                                        // Deposit my profile key sealed to the
+                                                        // requester; reconciler retries on failure
+                                                        // and deposits both directions regardless.
+                                                        KeyExchange.depositProfileKeyWrap(
+                                                            context, account, request.accountId, request.identityPub,
+                                                        )
+                                                        runCatching { CloudSync.sync(context) }
                                                     }
                                                 },
                                                 shape = CircleShape,
