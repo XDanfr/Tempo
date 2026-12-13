@@ -16,6 +16,10 @@ import {
 import { deleteMeta, getMeta, setMeta } from "../storage/db";
 import { clearAccountSessionLocally, storeAccountSessionLocally } from "../storage/keystore";
 import { ApiError, apiRequest, detectDeviceName, throwApiError } from "./api";
+import { decideVaultUnlock } from "./vaultUnlock";
+
+export { decideVaultUnlock } from "./vaultUnlock";
+export type { VaultUnlockDecision, VaultUnlockInput } from "./vaultUnlock";
 
 const ROTATED_AT_KEY = "session-rotated-at";
 const SEVEN_DAYS_MS = 7 * 86_400_000;
@@ -79,6 +83,11 @@ export interface AccountAuthResult {
   vaultKey: string | null;
   recoveryCode?: string;
   needsRecoveryCode?: string;
+  /** Signed in, but the existing vault can't be unlocked from this sign-in
+   *  (no PRF returned and no recovery code exists yet). No new key was
+   *  created; the user must make a recovery code on a device that can
+   *  already unlock, then sign in again. */
+  needsRecoverySetup?: boolean;
 }
 
 export function isWebAuthnSupported(): boolean {
@@ -132,6 +141,8 @@ async function runLoginAssertion(): Promise<{
   prf: Uint8Array | null;
   wrappedVault: string | null;
   recoveryVault: string | null;
+  hasVault: boolean;
+  hasWrappedVault: boolean;
 }> {
   const c = await fetchChallenge("login");
   const salt = await prfSaltBytes();
@@ -174,6 +185,9 @@ async function runLoginAssertion(): Promise<{
     accountId: string;
     wrappedVault: string | null;
     recoveryVault: string | null;
+    hasVault?: boolean;
+    vaultRev?: number;
+    hasWrappedVault?: boolean;
   }>();
   return {
     accountId: body.accountId,
@@ -181,6 +195,10 @@ async function runLoginAssertion(): Promise<{
     prf: extractPrfFirst(cred),
     wrappedVault: body.wrappedVault,
     recoveryVault: body.recoveryVault,
+    // Older servers omit these; wrappedVault alone still triggers the
+    // blocked state in decideVaultUnlock, covering the QR sign-in case.
+    hasVault: body.hasVault ?? false,
+    hasWrappedVault: body.hasWrappedVault ?? false,
   };
 }
 
@@ -190,16 +208,16 @@ async function setupNewVault(
   prf: Uint8Array | null,
 ): Promise<AccountAuthResult> {
   const vaultKey = newKey();
+  // Always create a recovery copy, even when PRF works: cross-device (QR)
+  // passkey sign-in returns no PRF secret, so a PRF-only account can never
+  // unlock its vault on another device.
+  const code = newRecoveryCode();
+  const recoveryWrapped = await wrapVaultKey(vaultKey, await recoveryKey(code, accountId));
+  await putVaultKey(recoveryWrapped, null);
   if (prf) {
     const wrapped = await wrapVaultKey(vaultKey, await wrapKeyFromPrf(prf));
     await putVaultKey(wrapped, credentialId);
-    await storeAccountSessionLocally(accountId, vaultKey);
-    await setMeta(ROTATED_AT_KEY, Date.now());
-    return { accountId, vaultKey };
   }
-  const code = newRecoveryCode();
-  const wrapped = await wrapVaultKey(vaultKey, await recoveryKey(code, accountId));
-  await putVaultKey(wrapped, null);
   await storeAccountSessionLocally(accountId, vaultKey);
   await setMeta(ROTATED_AT_KEY, Date.now());
   return { accountId, vaultKey, recoveryCode: code };
@@ -278,22 +296,40 @@ export async function signInWithPasskey(): Promise<AccountAuthResult> {
   if (!isWebAuthnSupported()) {
     throw new ApiError("Passkeys aren't supported in this browser.", 0);
   }
-  const { accountId, credentialId, prf, wrappedVault, recoveryVault } = await runLoginAssertion();
+  const { accountId, credentialId, prf, wrappedVault, recoveryVault, hasVault, hasWrappedVault } =
+    await runLoginAssertion();
 
-  if (wrappedVault && prf) {
-    const vaultKey = await unwrapVaultKey(wrappedVault, await wrapKeyFromPrf(prf));
-    await storeAccountSessionLocally(accountId, vaultKey);
-    await setMeta(ROTATED_AT_KEY, Date.now());
-    return { accountId, vaultKey };
+  const decision = decideVaultUnlock({
+    wrappedVault,
+    recoveryVault,
+    hasPrf: !!prf,
+    hasVault,
+    hasWrappedVault,
+  });
+
+  switch (decision.kind) {
+    case "unwrap-prf": {
+      const vaultKey = await unwrapVaultKey(wrappedVault!, await wrapKeyFromPrf(prf!));
+      await storeAccountSessionLocally(accountId, vaultKey);
+      await setMeta(ROTATED_AT_KEY, Date.now());
+      return { accountId, vaultKey };
+    }
+    case "needs-recovery-code": {
+      await storeAccountSessionLocally(accountId, null);
+      await setMeta(ROTATED_AT_KEY, Date.now());
+      return { accountId, vaultKey: null, needsRecoveryCode: decision.recoveryVault };
+    }
+    case "blocked-no-recovery": {
+      // Session is valid, so account & security still works — but do NOT
+      // mint a new key or upload anything: it could never decrypt the
+      // existing vault and would orphan the real recovery wrapping.
+      await storeAccountSessionLocally(accountId, null);
+      await setMeta(ROTATED_AT_KEY, Date.now());
+      return { accountId, vaultKey: null, needsRecoverySetup: true };
+    }
+    case "setup-new-vault":
+      return setupNewVault(accountId, credentialId, prf);
   }
-
-  if (recoveryVault) {
-    await storeAccountSessionLocally(accountId, null);
-    await setMeta(ROTATED_AT_KEY, Date.now());
-    return { accountId, vaultKey: null, needsRecoveryCode: recoveryVault };
-  }
-
-  return setupNewVault(accountId, credentialId, prf);
 }
 
 export async function unlockWithRecoveryCode(

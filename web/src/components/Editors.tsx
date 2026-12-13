@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BreakKind,
   displayDate,
@@ -65,8 +65,15 @@ export function SessionEditor({
   const [addingSubject, setAddingSubject] = useState(timetable.subjects.length === 0);
   const [error, setError] = useState<string | null>(null);
 
+  // Initialise the form only when the editor opens. Depending on the whole
+  // timetable object here reset every field whenever a background sync (or
+  // quick-adding a subject) replaced it while the editor was open — typed
+  // subject name, day and times all reverted mid-edit.
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
     const sMin = session?.time.start ?? initialSpan?.start ?? timetable.periods[0]?.time.start ?? 540;
     const eMin = session?.time.end ?? initialSpan?.end ?? timetable.periods[0]?.time.end ?? 630;
     setDatedOnly(timetable.exceptions.some((e) => e.date === targetDateIso));
@@ -389,8 +396,11 @@ export function BreakEditor({
   const [cycleWeek, setCycleWeek] = useState<number | null>(brk?.cycleWeek ?? null);
   const [error, setError] = useState<string | null>(null);
 
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (!open) return;
+    const justOpened = open && !wasOpenRef.current;
+    wasOpenRef.current = open;
+    if (!justOpened) return;
     setDatedOnly(timetable.exceptions.some((e) => e.date === targetDateIso));
     setName(brk?.name ?? "Break");
     setKind(brk?.kind ?? "BREAK");

@@ -22,6 +22,9 @@ interface AccountStoreState {
   syncing: boolean;
   lastSyncedAt: number;
   pendingRecoveryVault: string | null;
+  /** Signed in, but the existing vault can't be unlocked from this sign-in
+   *  and no recovery code exists yet. See decideVaultUnlock. */
+  needsRecoverySetup: boolean;
   newRecoveryCodeToShow: string | null;
   accountError: string | null;
 
@@ -44,6 +47,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
   syncing: false,
   lastSyncedAt: 0,
   pendingRecoveryVault: null,
+  needsRecoverySetup: false,
   newRecoveryCodeToShow: null,
   accountError: null,
 
@@ -57,6 +61,9 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
       accountId: saved?.accountId ?? null,
       vaultKey: saved?.vaultKey ?? null,
       pendingRecoveryVault: saved && !saved.vaultKey ? pending : null,
+      // A saved session with no vault key and no pending recovery code is
+      // the blocked state from a previous sign-in; keep showing guidance.
+      needsRecoverySetup: !!(saved && !saved.vaultKey && !pending),
       lastSyncedAt,
     });
   },
@@ -70,11 +77,13 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
         accountId: res.accountId,
         vaultKey: res.vaultKey,
         pendingRecoveryVault: null,
+        needsRecoverySetup: false,
         newRecoveryCodeToShow: res.recoveryCode ?? null,
         syncing: false,
       });
       if (res.vaultKey) {
-        void get().syncNow(true);
+        // Surface initial-sync failures instead of swallowing them.
+        await get().syncNow(false);
       }
       return true;
     } catch (e) {
@@ -96,7 +105,23 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
           accountId: res.accountId,
           vaultKey: null,
           pendingRecoveryVault: res.needsRecoveryCode,
+          needsRecoverySetup: false,
           syncing: false,
+        });
+        return true;
+      }
+      if (res.needsRecoverySetup) {
+        await deleteMeta(PENDING_RECOVERY_KEY);
+        set({
+          accountId: res.accountId,
+          vaultKey: null,
+          pendingRecoveryVault: null,
+          needsRecoverySetup: true,
+          syncing: false,
+          accountError:
+            "Your timetable is locked with your passkey, but this sign-in couldn't unlock it. " +
+            "Open Tempo on your phone, go to Profile → account & security, create a recovery code, " +
+            "then sign in here again and enter it.",
         });
         return true;
       }
@@ -105,11 +130,14 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
         accountId: res.accountId,
         vaultKey: res.vaultKey,
         pendingRecoveryVault: null,
+        needsRecoverySetup: false,
         newRecoveryCodeToShow: res.recoveryCode ?? null,
         syncing: false,
       });
       if (res.vaultKey) {
-        void get().syncNow(true);
+        // Surface initial-sync failures (e.g. decrypt errors) instead of
+        // silently leaving the user on a stuck login screen.
+        await get().syncNow(false);
       }
       return true;
     } catch (e) {
@@ -128,9 +156,11 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
     try {
       const vaultKey = await unlockWithRecoveryCode(accountId, pendingRecoveryVault, code);
       await deleteMeta(PENDING_RECOVERY_KEY);
-      set({ vaultKey, pendingRecoveryVault: null, syncing: false });
-      await get().syncNow(true);
-      return true;
+      set({ vaultKey, pendingRecoveryVault: null, needsRecoverySetup: false, syncing: false });
+      await get().syncNow(false);
+      // If the first sync failed, accountError is set; report failure so
+      // the caller keeps the account UI open showing the error.
+      return !get().accountError;
     } catch (e) {
       set({
         syncing: false,
@@ -185,7 +215,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
       if (e instanceof ApiError && e.unauthorized) {
         await clearAccountSessionLocally();
         await deleteMeta(PENDING_RECOVERY_KEY);
-        set({ accountId: null, vaultKey: null, pendingRecoveryVault: null });
+        set({ accountId: null, vaultKey: null, pendingRecoveryVault: null, needsRecoverySetup: false });
         if (!silent) set({ accountError: "Your session expired. Sign in with your passkey again." });
       } else if (!silent) {
         set({ accountError: e instanceof Error ? e.message : "Sync failed. Try again." });
@@ -203,6 +233,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
       accountId: null,
       vaultKey: null,
       pendingRecoveryVault: null,
+      needsRecoverySetup: false,
       newRecoveryCodeToShow: null,
       lastSyncedAt: 0,
       syncing: false,
@@ -218,6 +249,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
         accountId: null,
         vaultKey: null,
         pendingRecoveryVault: null,
+        needsRecoverySetup: false,
         newRecoveryCodeToShow: null,
         lastSyncedAt: 0,
         syncing: false,

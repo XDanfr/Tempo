@@ -221,6 +221,52 @@ test("WebAuthn enforces UP and UV flags, origin, and signCount", async () => {
   assert.equal(lRoll.status, 400);
 });
 
+test("Login response reports vault existence so clients never mint over an existing vault", async () => {
+  const { env } = makeEnv();
+  const user = await registerUser(env);
+
+  async function login(signCount) {
+    const c = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" } })).json();
+    const assertion = await buildAssertion(user.passkey, c.challenge, { signCount });
+    const res = await req(env, "POST", "/api/auth/login", {
+      body: { challengeId: c.challengeId, credentialId: user.passkey.credIdB64, response: assertion },
+    });
+    assert.equal(res.status, 200);
+    return res.json();
+  }
+
+  // Fresh account: no vault blob, no wrapped copies yet.
+  const fresh = await login(2);
+  assert.equal(fresh.hasVault, false);
+  assert.equal(fresh.vaultRev, 0);
+  assert.equal(fresh.hasWrappedVault, false);
+  assert.equal(fresh.wrappedVault, null);
+  assert.equal(fresh.recoveryVault, null);
+
+  // Wrap the vault key for this passkey (PRF) and store a vault blob.
+  const wrapRes = await req(env, "PUT", "/api/me/vault-key", {
+    session: user.session,
+    body: { wrapped: "prf-wrapped", credentialId: user.passkey.credIdB64 },
+  });
+  assert.equal(wrapRes.status, 204);
+  const putRes = await req(env, "PUT", "/api/me/vault", {
+    body: new Uint8Array([9, 9, 9]),
+    session: user.session,
+    headers: { "x-tempo-rev": "0" },
+  });
+  assert.equal(putRes.status, 200);
+
+  // Now login must say a vault exists and a wrapped copy exists, while
+  // recoveryVault is still null — the state clients must block on rather
+  // than minting a new key when PRF is unavailable (QR sign-in).
+  const existing = await login(3);
+  assert.equal(existing.hasVault, true);
+  assert.equal(existing.vaultRev, 1);
+  assert.equal(existing.hasWrappedVault, true);
+  assert.equal(existing.wrappedVault, "prf-wrapped");
+  assert.equal(existing.recoveryVault, null);
+});
+
 test("Vault concurrency rejects stale writes and concurrent rev=0 inserts", async () => {
   const { env } = makeEnv();
   const user = await registerUser(env);

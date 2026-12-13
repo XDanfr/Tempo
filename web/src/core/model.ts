@@ -480,6 +480,71 @@ export function updateTimetableInCollection(
   };
 }
 
+/**
+ * A brand-new timetable created from within the app (timetable manager).
+ * It starts NOT onboarded so creating one opens the setup flow — but scoped
+ * to timetable-relevant steps only (see onboardingStepIds), never the
+ * account/welcome or celebrations steps: the user is already in the app.
+ * Appearance, purpose and progress carry over from the current own timetable
+ * so the setup starts from sensible defaults and the app doesn't change
+ * theme under the user.
+ */
+export function newTimetableForCollection(c: TimetableCollection, name: string): Timetable {
+  const source =
+    c.timetables.find((t) => t.id === c.activeId && t.timetable.person === null)?.timetable ??
+    c.timetables.find((t) => t.timetable.person === null)?.timetable;
+  return createTimetable({
+    name,
+    onboarded: false,
+    onboardingStep: 0,
+    appearance: source ? { ...source.appearance } : defaultAppearance(),
+    purpose: source?.purpose ?? null,
+    progress: source?.progress ?? "CELEBRATIONS",
+  });
+}
+
+export type OnboardingStepId =
+  | "welcome"
+  | "purpose"
+  | "days"
+  | "periods"
+  | "subjects"
+  | "theme"
+  | "progress"
+  | "done";
+
+/**
+ * Steps for the onboarding/setup flow. First-run (scoped = false) keeps the
+ * full flow including the account welcome and progress/celebrations steps.
+ * A new timetable created from within the app (scoped = true) only asks
+ * about the timetable itself: purpose, days/hours, periods (school/college),
+ * subjects/lessons and theme — no account step, no celebrations step.
+ */
+export function onboardingStepIds(scoped: boolean, includePeriods: boolean): OnboardingStepId[] {
+  const timetableSteps: OnboardingStepId[] = includePeriods
+    ? ["purpose", "days", "periods", "subjects", "theme"]
+    : ["purpose", "days", "subjects", "theme"];
+  return scoped
+    ? [...timetableSteps, "done"]
+    : ["welcome", ...timetableSteps, "progress", "done"];
+}
+
+/**
+ * True when the active timetable is a new one being set up from within the
+ * app: it isn't onboarded yet, but another own timetable already is — so
+ * this is not first-run and setup should be scoped to timetable steps.
+ * Abandoning setup mid-flow and relaunching lands back here (the new
+ * timetable is still active and not onboarded); the scoped flow offers
+ * "Skip setup" and switching timetables, so the user is never trapped.
+ */
+export function isScopedTimetableSetup(c: TimetableCollection): boolean {
+  const active = c.timetables.find((t) => t.id === c.activeId)?.timetable;
+  if (!active || active.onboarded) return false;
+  return c.timetables.some(
+    (t) => t.id !== c.activeId && t.timetable.onboarded && t.timetable.person === null,
+  );
+}
+
 export function addTimetableToCollection(
   c: TimetableCollection,
   id: string,

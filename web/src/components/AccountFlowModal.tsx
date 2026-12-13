@@ -28,6 +28,7 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
     vaultKey,
     syncing,
     pendingRecoveryVault,
+    needsRecoverySetup,
     newRecoveryCodeToShow,
     accountError,
     registerPasskey,
@@ -96,7 +97,7 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
         open={open}
         onClose={dismissNewRecoveryCode}
         title="Save your recovery code"
-        subtitle="Your passkey provider didn't return an encryption secret (PRF), so this code protects your cloud vault."
+        subtitle="This code protects your cloud vault. You'll need it to sign in on devices where your passkey can't unlock it by itself."
         footer={
           <>
             <button type="button" className="tempo-pill-btn tonal" onClick={() => void copyText(newRecoveryCodeToShow, "recovery code")}>
@@ -220,7 +221,8 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
             disabled={!webAuthnReady || syncing}
             onClick={async () => {
               const ok = await registerPasskey(displayName);
-              if (ok && !useAccountStore.getState().newRecoveryCodeToShow) onClose();
+              const st = useAccountStore.getState();
+              if (ok && !st.newRecoveryCodeToShow && !st.accountError) onClose();
             }}
           >
             {syncing ? "Working…" : "Create passkey account"}
@@ -232,12 +234,53 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
             onClick={async () => {
               const ok = await signIn();
               const st = useAccountStore.getState();
-              if (ok && st.vaultKey && !st.newRecoveryCodeToShow) onClose();
+              if (ok && st.vaultKey && !st.newRecoveryCodeToShow && !st.accountError) onClose();
             }}
           >
             Sign in with passkey
           </button>
         </div>
+      </ModalSheet>
+    );
+  }
+
+  // 3b. Signed in, vault exists but can't be unlocked from this sign-in and
+  // no recovery code exists yet (e.g. QR passkey sign-in returns no PRF).
+  if (accountId && !vaultKey && needsRecoverySetup) {
+    return (
+      <ModalSheet
+        open={open}
+        onClose={onClose}
+        title="Unlock your cloud vault"
+        subtitle="One more step on your phone"
+        footer={
+          <>
+            <button type="button" className="tempo-pill-btn outlined" onClick={() => void signOut()}>
+              Sign out
+            </button>
+            <button
+              type="button"
+              className="tempo-pill-btn"
+              disabled={!webAuthnReady || syncing}
+              onClick={async () => {
+                await signIn();
+              }}
+            >
+              {syncing ? "Working…" : "Sign in again"}
+            </button>
+          </>
+        }
+      >
+        <p className="tempo-muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
+          Your timetable is locked with your passkey, but this sign-in couldn&apos;t unlock it —
+          signing in by scanning a QR code doesn&apos;t pass the encryption secret across, and this
+          account doesn&apos;t have a recovery code yet.
+        </p>
+        <p className="tempo-muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
+          Open Tempo on your phone, go to <strong>Profile → account &amp; security</strong>, create a
+          recovery code, then sign in here again and enter it. Your timetable itself is safe — nothing
+          has been changed or overwritten.
+        </p>
       </ModalSheet>
     );
   }

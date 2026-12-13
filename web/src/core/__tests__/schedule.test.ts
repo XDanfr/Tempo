@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTimetable, Timetable } from "../model";
+import { activeTimetable, addTimetableToCollection, createCollection, createTimetable, isScopedTimetableSetup, newTimetableForCollection, onboardingStepIds, selectTimetableInCollection, Timetable } from "../model";
 import {
   compareTimetablesDate,
   everyoneFree,
@@ -167,5 +167,84 @@ describe("Progress XP, streaks & frozen days", () => {
     expect(s.level).toBe(2);
     expect(s.levelXp).toBe(0);
     expect(s.levelGoal).toBe(150);
+  });
+});
+
+describe("newTimetableForCollection", () => {
+  it("starts not onboarded so creating one opens setup, inheriting appearance/purpose", () => {
+    const col = createCollection({
+      timetables: [
+        {
+          id: "local",
+          timetable: createTimetable({ name: "College", onboarded: true, onboardingStep: 3, purpose: "COLLEGE" }),
+          updatedAt: 0,
+        },
+      ],
+    });
+    const tt = newTimetableForCollection(col, "School");
+    expect(tt.name).toBe("School");
+    expect(tt.onboarded).toBe(false);
+    expect(tt.purpose).toBe("COLLEGE");
+    const next = addTimetableToCollection(col, "new-id", tt);
+    expect(activeTimetable(next).name).toBe("School");
+    expect(activeTimetable(next).onboarded).toBe(false);
+  });
+});
+
+describe("scoped new-timetable setup", () => {
+  const onboardedCol = () =>
+    createCollection({
+      timetables: [
+        {
+          id: "local",
+          timetable: createTimetable({ name: "College", onboarded: true, onboardingStep: 3, purpose: "COLLEGE" }),
+          updatedAt: 0,
+        },
+      ],
+    });
+
+  it("is scoped when a new timetable is active alongside an onboarded own timetable", () => {
+    const col = onboardedCol();
+    const next = addTimetableToCollection(col, "new-id", newTimetableForCollection(col, "School"));
+    expect(isScopedTimetableSetup(next)).toBe(true);
+  });
+
+  it("is not scoped on first run (no other onboarded timetable)", () => {
+    expect(isScopedTimetableSetup(createCollection())).toBe(false);
+  });
+
+  it("is not scoped once setup completes or is skipped (onboarded)", () => {
+    const col = onboardedCol();
+    const next = addTimetableToCollection(col, "new-id", {
+      ...newTimetableForCollection(col, "School"),
+      onboarded: true,
+      onboardingStep: 3,
+    });
+    expect(isScopedTimetableSetup(next)).toBe(false);
+    expect(activeTimetable(next).onboarded).toBe(true);
+  });
+
+  it("switching back to the existing timetable leaves scoped setup", () => {
+    const col = onboardedCol();
+    const created = addTimetableToCollection(col, "new-id", newTimetableForCollection(col, "School"));
+    const switched = selectTimetableInCollection(created, "local");
+    expect(isScopedTimetableSetup(switched)).toBe(false);
+    expect(activeTimetable(switched).onboarded).toBe(true);
+  });
+
+  it("scoped steps are timetable-only: no account welcome, no celebrations", () => {
+    expect(onboardingStepIds(true, true)).toEqual(["purpose", "days", "periods", "subjects", "theme", "done"]);
+    expect(onboardingStepIds(true, false)).toEqual(["purpose", "days", "subjects", "theme", "done"]);
+    expect(onboardingStepIds(true, true)).not.toContain("welcome");
+    expect(onboardingStepIds(true, true)).not.toContain("progress");
+  });
+
+  it("first-run steps keep welcome and progress/celebrations", () => {
+    expect(onboardingStepIds(false, true)).toEqual([
+      "welcome", "purpose", "days", "periods", "subjects", "theme", "progress", "done",
+    ]);
+    expect(onboardingStepIds(false, false)).toEqual([
+      "welcome", "purpose", "days", "subjects", "theme", "progress", "done",
+    ]);
   });
 });
