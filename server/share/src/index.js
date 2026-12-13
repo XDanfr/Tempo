@@ -321,8 +321,22 @@ async function auth(request, env, step) {
       if (data.signCount > 0 && data.signCount <= key.sign_count) throw new Error("Passkey counter went backwards");
       await env.DB.prepare("UPDATE passkeys SET sign_count = ? WHERE id = ?").bind(data.signCount, credId).run();
       const recovery = await env.DB.prepare("SELECT recovery_vault FROM accounts WHERE id = ?").bind(key.account_id).first();
+      const vault = await env.DB.prepare("SELECT rev FROM vaults WHERE account_id = ?").bind(key.account_id).first();
+      const anyWrapped = await env.DB.prepare(
+        "SELECT COUNT(*) AS n FROM passkeys WHERE account_id = ? AND wrapped_vault IS NOT NULL"
+      ).bind(key.account_id).first();
       const token = await newSession(env, key.account_id, body.deviceName);
-      const base = { accountId: key.account_id, wrappedVault: key.wrapped_vault || null, recoveryVault: recovery?.recovery_vault || null };
+      // hasVault/hasWrappedVault let clients tell "no vault yet" apart from
+      // "vault exists but this sign-in can't unwrap it" (e.g. cross-device QR
+      // passkey sign-in returns no PRF). Old clients ignore the extra fields.
+      const base = {
+        accountId: key.account_id,
+        wrappedVault: key.wrapped_vault || null,
+        recoveryVault: recovery?.recovery_vault || null,
+        hasVault: !!vault,
+        vaultRev: vault?.rev ?? 0,
+        hasWrappedVault: (anyWrapped?.n ?? 0) > 0,
+      };
       if (wantsCookieAuth(request)) {
         return json({ ...base, cookieSession: true }, 200, { "set-cookie": sessionCookieHeader(token) });
       }

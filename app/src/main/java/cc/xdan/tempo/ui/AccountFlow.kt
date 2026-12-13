@@ -38,6 +38,15 @@ fun rememberAccountFlow(name: String, signedIn: (SignedIn) -> Unit = {}): Accoun
     val latestSignedIn by rememberUpdatedState(signedIn)
     suspend fun finish(result: AccountResult, isNewAccount: Boolean) {
         if (result.needsRecoveryCode != null) { flow.askCode = result.account to result.needsRecoveryCode; return }
+        if (result.needsRecoverySetup) {
+            // Session is valid, but the existing vault can't be unlocked from
+            // this sign-in. Keep the account, show guidance, don't sync.
+            AccountStore.save(context, result.account); flow.account = result.account
+            flow.error = "Your timetable is locked with your passkey, but this sign-in couldn't unlock it. " +
+                "Open Tempo on a device that can already unlock it, go to Profile → account & security, " +
+                "create a recovery code, then sign in here again and enter it."
+            return
+        }
         AccountSpaces.switchToAccount(context, result.account.accountId, seedFromOfflineIfEmpty = isNewAccount)
         AccountStore.save(context, result.account); flow.account = result.account
         result.recoveryCode?.let { flow.showCode = it }
@@ -58,7 +67,7 @@ fun rememberAccountFlow(name: String, signedIn: (SignedIn) -> Unit = {}): Accoun
     flow.showCode?.let { code ->
         val clipboard = LocalClipboardManager.current
         EditorSheet("Save your recovery code", { flow.showCode = null }) {
-            Text("Your passkey provider can't unlock your saved timetables on a new phone by itself. You'll need this code once on each new phone.")
+            Text("This code protects your saved timetables. You'll need it to sign in on a new phone where your passkey can't unlock them by itself.")
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(code, Modifier.fillMaxWidth().padding(18.dp), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
             }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createTimetable, Timetable } from "../model";
+import { activeTimetable, addTimetableToCollection, createCollection, createTimetable, newTimetableForCollection, Timetable } from "../model";
 import {
   compareTimetablesDate,
   everyoneFree,
@@ -167,5 +167,17 @@ describe("Progress XP, streaks & frozen days", () => {
     expect(s.level).toBe(2);
     expect(s.levelXp).toBe(0);
     expect(s.levelGoal).toBe(150);
+  });
+});
+
+describe("newTimetableForCollection", () => {
+  it("creates an onboarded timetable so creating one enters the app, not onboarding", () => {
+    const col = createCollection();
+    const tt = newTimetableForCollection(col, "School");
+    expect(tt.name).toBe("School");
+    expect(tt.onboarded).toBe(true);
+    const next = addTimetableToCollection(col, "new-id", tt);
+    expect(activeTimetable(next).name).toBe("School");
+    expect(activeTimetable(next).onboarded).toBe(true);
   });
 });

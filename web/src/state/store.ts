@@ -4,7 +4,7 @@ import {
   addTimetableToCollection,
   Appearance,
   ChangeHistory,
-  createTimetable,
+  newTimetableForCollection,
   ProgressMode,
   removeTimetableFromCollection,
   selectTimetableInCollection,
@@ -153,7 +153,7 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
       const clean = name.trim();
       if (!clean) return;
       await commitCollection(`Created ${clean}`, (c) =>
-        addTimetableToCollection(c, crypto.randomUUID(), createTimetable({ name: clean })),
+        addTimetableToCollection(c, crypto.randomUUID(), newTimetableForCollection(c, clean)),
       );
     },
 

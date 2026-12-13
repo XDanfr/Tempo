@@ -480,6 +480,29 @@ export function updateTimetableInCollection(
   };
 }
 
+/**
+ * A brand-new timetable created from within the app (timetable manager).
+ * It must start onboarded: addTimetableToCollection makes it active, and the
+ * app gate sends any non-onboarded active timetable back to the onboarding
+ * welcome/account screen — so creating a timetable appeared to dump the
+ * user back on the login screen with no way forward. Appearance and purpose
+ * carry over from the current own timetable so the app doesn't change theme
+ * under the user; days/periods keep the factory defaults to edit in place.
+ */
+export function newTimetableForCollection(c: TimetableCollection, name: string): Timetable {
+  const source =
+    c.timetables.find((t) => t.id === c.activeId && t.timetable.person === null)?.timetable ??
+    c.timetables.find((t) => t.timetable.person === null)?.timetable;
+  return createTimetable({
+    name,
+    onboarded: true,
+    onboardingStep: 3,
+    appearance: source ? { ...source.appearance } : defaultAppearance(),
+    purpose: source?.purpose ?? null,
+    progress: source?.progress ?? "CELEBRATIONS",
+  });
+}
+
 export function addTimetableToCollection(
   c: TimetableCollection,
   id: string,

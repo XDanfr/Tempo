@@ -89,10 +89,20 @@ object AccountStore {
 class AccountException(message: String, val cancelled: Boolean = false) : Exception(message)
 
 /**
- * Result of signing up or in. [recoveryCode] is a new code to show once (passkey provider without PRF);
- * [needsRecoveryCode] is set when this device must enter the account's recovery code to unlock the vault.
+ * Result of signing up or in. [recoveryCode] is a new code to show once;
+ * [needsRecoveryCode] is set when this device must enter the account's recovery code to unlock the vault;
+ * [needsRecoverySetup] when no recovery code exists yet and this sign-in couldn't unlock the vault.
  */
-data class AccountResult(val account: SignedIn, val recoveryCode: String? = null, val needsRecoveryCode: String? = null)
+data class AccountResult(
+    val account: SignedIn,
+    val recoveryCode: String? = null,
+    val needsRecoveryCode: String? = null,
+    /** Signed in, but the existing vault can't be unlocked from this sign-in
+     *  (no PRF returned and no recovery code exists yet). No new key was
+     *  created; the user must make a recovery code on a device that can
+     *  already unlock, then sign in again. */
+    val needsRecoverySetup: Boolean = false,
+)
 
 /** Passkey sign-up and sign-in against tempo.xdan.cc, the vault key, and the account's encrypted profile. */
 object Accounts {
@@ -196,17 +206,18 @@ object Accounts {
         return Triple(JSONObject(body), id, prfResult(credential))
     }
 
-    /** Gives a signed-in account a vault key: wrapped by the passkey's PRF secret, or by a new recovery code. */
+    /**
+     * Gives a signed-in account a vault key. Always wrapped by a new recovery
+     * code, and by the passkey's PRF secret too when available: cross-device
+     * (QR) passkey sign-in returns no PRF secret, so a PRF-only account could
+     * never unlock its vault on another device.
+     */
     private suspend fun newVault(accountId: String, session: String, credentialId: String, prf: ByteArray?): AccountResult {
         val vaultKey = ShareCrypto.newKey()
-        return if (prf != null) {
-            putVaultKey(session, wrap(vaultKey, wrapKey(prf)), credentialId)
-            AccountResult(SignedIn(accountId, session, vaultKey))
-        } else {
-            val code = newRecoveryCode()
-            putVaultKey(session, wrap(vaultKey, recoveryKey(code, accountId)), null)
-            AccountResult(SignedIn(accountId, session, vaultKey), recoveryCode = code)
-        }
+        val code = newRecoveryCode()
+        putVaultKey(session, wrap(vaultKey, recoveryKey(code, accountId)), null)
+        if (prf != null) putVaultKey(session, wrap(vaultKey, wrapKey(prf)), credentialId)
+        return AccountResult(SignedIn(accountId, session, vaultKey), recoveryCode = code)
     }
 
     /** Creates a passkey and an account, with its vault key ready. [name] labels the passkey. */
@@ -255,6 +266,13 @@ object Accounts {
         val recovery = json.optString("recoveryVault").takeIf { it.isNotEmpty() && it != "null" }
         if (wrapped != null && prf != null) return AccountResult(SignedIn(accountId, session, unwrap(wrapped, wrapKey(prf))))
         if (recovery != null) return AccountResult(SignedIn(accountId, session, null), needsRecoveryCode = recovery)
+        // Never mint a new key over an existing vault: it could never decrypt
+        // the stored blob, and uploading its recovery wrapping would orphan
+        // the real one. This happens when an account created with a PRF
+        // passkey (so no recovery code was ever made) signs in cross-device,
+        // where no PRF secret comes back.
+        val hasVault = json.optBoolean("hasVault") || json.optBoolean("hasWrappedVault") || wrapped != null
+        if (hasVault) return AccountResult(SignedIn(accountId, session, null), needsRecoverySetup = true)
         // An account from before cloud saving: set its vault up now.
         return newVault(accountId, session, credentialId, prf)
     }

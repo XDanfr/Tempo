@@ -484,7 +484,7 @@ export function TimetableScreen({
                     aria-pressed={selected}
                   >
                     <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.78 }}>{WEEKDAYS_INITIAL[idx]}</span>
-                    <span className="tempo-day-circle" style={{ width: 40, height: 40 }}>{dayNum}</span>
+                    <span className="tempo-day-circle" style={{ width: "min(40px, 100%)", height: "auto" }}>{dayNum}</span>
                     <span className="tempo-day-dots" aria-hidden="true">
                       {dayDots.map((hex, di) => (
                         <span key={di} className="tempo-day-dot" style={{ background: hex }} />

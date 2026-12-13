@@ -45,6 +45,10 @@ html, body, #root {
   margin: 0;
   padding: 0;
   min-height: 100dvh;
+  /* Guard against any single element forcing horizontal scroll/zoom on
+     phones. clip (unlike hidden) creates no scroll container, so the
+     sticky topbar/rail keep working. */
+  overflow-x: clip;
   background-color: var(--md-sys-color-background, #0b0f0a);
   color: var(--md-sys-color-on-background, #e2e5dc);
   font-family: var(--tempo-font);
@@ -783,11 +787,15 @@ html, body, #root {
 /* Week strip & Schedule timeline */
 .tempo-week-strip {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  /* minmax(0, 1fr): plain 1fr tracks won't shrink below their content,
+     which forced a ~444px minimum page width and cropped phones. */
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
+  min-width: 0;
 }
 
 .tempo-day-pill {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -804,8 +812,9 @@ html, body, #root {
 }
 
 .tempo-day-circle {
-  width: 34px;
-  height: 34px;
+  width: min(34px, 100%);
+  height: auto;
+  aspect-ratio: 1;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
