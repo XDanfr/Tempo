@@ -93,6 +93,10 @@ fun TempoApp(
     onOpenedFriends: () -> Unit = {},
     openThreadId: String? = null,
     onOpenedThread: () -> Unit = {},
+    openDestination: String? = null,
+    onOpenedDestination: () -> Unit = {},
+    openScheduleDate: String? = null,
+    onOpenedScheduleDate: () -> Unit = {},
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     // Celebrations and streaks are app-wide, and never apply to someone else's timetable.
@@ -147,6 +151,23 @@ fun TempoApp(
                 onOpenedThread()
             }
         }
+        LaunchedEffect(openDestination) {
+            when (openDestination) {
+                "NOW" -> {
+                    destination = Destination.NOW
+                    onOpenedDestination()
+                }
+                "TIMETABLE" -> {
+                    destination = Destination.TIMETABLE
+                    timetableIsWeek = false
+                    onOpenedDestination()
+                }
+                "FRIENDS" -> {
+                    destination = Destination.FRIENDS
+                    onOpenedDestination()
+                }
+            }
+        }
         val feedbackHost: @Composable (Modifier) -> Unit = { modifier ->
             FeedbackHost(state.feedback, { model.undo(it) }, { model.redo(it) }, model::dismissFeedback, modifier)
         }
@@ -169,6 +190,13 @@ fun TempoApp(
                         .mapNotNull { saved -> saved.timetable.person?.let { it to saved.timetable } }
                 }
                 var selectedDate by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+                LaunchedEffect(openScheduleDate) {
+                    val requested = openScheduleDate ?: return@LaunchedEffect
+                    if (runCatching { LocalDate.parse(requested) }.isSuccess) {
+                        selectedDate = requested
+                    }
+                    onOpenedScheduleDate()
+                }
                 var editingBaseDate by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
                 var editorDate by rememberSaveable { mutableStateOf<String?>(null) }
                 val datedTarget = (editorDate ?: editingBaseDate.takeIf { date -> timetable.exceptions.any { it.date == date } })?.let(LocalDate::parse)

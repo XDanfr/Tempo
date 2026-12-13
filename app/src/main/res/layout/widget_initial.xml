@@ -1,1 +1,24 @@
-<TextView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_compact_single" android:gravity="center" android:padding="16dp" android:text="Set up your Tempo widget" android:textColor="#FF172116" android:textSize="18sp" />
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_outer_surface"
+    android:backgroundTint="#FFEAF1E6"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="16dp">
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Tempo"
+        android:textColor="#FF274A1C"
+        android:textSize="12sp"
+        android:fontFamily="@font/outfit_semibold" />
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:text="Loading schedule…"
+        android:textColor="#FF141D14"
+        android:textSize="15sp"
+        android:fontFamily="@font/outfit_medium" />
+</LinearLayout>

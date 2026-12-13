@@ -2,78 +2,160 @@ package cc.xdan.tempo.widgets
 
 import android.appwidget.AppWidgetManager
 import android.content.Intent
-import android.os.Bundle
-import android.os.Build
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
-import androidx.lifecycle.compose.LifecycleResumeEffect
+import android.widget.FrameLayout
+import android.widget.RemoteViews
 import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material3.*
-// Tempo's haptic versions of the interactive components (explicit imports win over the star import).
-import cc.xdan.tempo.ui.Button
-import cc.xdan.tempo.ui.IconButton
-import cc.xdan.tempo.ui.OutlinedButton
-import cc.xdan.tempo.ui.Surface
-import cc.xdan.tempo.ui.Switch
-import cc.xdan.tempo.ui.TextButton
-import androidx.compose.runtime.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import cc.xdan.tempo.data.TimetableRepository
 import cc.xdan.tempo.design.TempoTheme
-import cc.xdan.tempo.model.*
-import cc.xdan.tempo.ui.PillChoiceField
+import cc.xdan.tempo.design.rememberTempoHaptics
+import cc.xdan.tempo.model.Appearance
+import cc.xdan.tempo.model.ProgressMode
+import cc.xdan.tempo.model.ThemeMode
+import cc.xdan.tempo.model.ThemePreset
+import cc.xdan.tempo.model.Timetable
+import cc.xdan.tempo.model.ownAppearance
+import cc.xdan.tempo.model.progressMode
+import cc.xdan.tempo.ui.Button
+import cc.xdan.tempo.ui.EditorSheet
+import cc.xdan.tempo.ui.FilledTonalButton
+import cc.xdan.tempo.ui.FilterChip
+import cc.xdan.tempo.ui.IconButton
+import cc.xdan.tempo.ui.Switch
+import cc.xdan.tempo.ui.TextButton
+import cc.xdan.tempo.ui.ThemeSelector
+import cc.xdan.tempo.ui.label
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import java.time.ZonedDateTime
 
-/** One configuration contract for every adaptive size and all compatibility providers. */
+private enum class PreviewSize(val label: String, val heightDp: Int) {
+    COMPACT("Compact", 84),
+    SQUARE("Square", 210),
+    WIDE("Wide", 184),
+    EXPANDED("Expanded", 336),
+}
+
+private enum class ThemeChoice(val label: String) {
+    FOLLOW_APP("Follow app"),
+    DYNAMIC("Dynamic"),
+    CUSTOM("Custom"),
+}
+
+/** Minimal Material 3 Expressive configuration screen shared by all Tempo widget providers. */
 class WidgetConfigureActivity : ComponentActivity() {
-    private var saveForExit: (() -> Unit)? = null
-    private var openingTimingSettings = false
 
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setResult(RESULT_CANCELED)
-        val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
-        if (id == AppWidgetManager.INVALID_APPWIDGET_ID) { finish(); return }
+        val appWidgetId = intent.getIntExtra(
+            AppWidgetManager.EXTRA_APPWIDGET_ID,
+            AppWidgetManager.INVALID_APPWIDGET_ID,
+        )
+        if (appWidgetId == AppWidgetManager.INVALID_APPWIDGET_ID) {
+            finish()
+            return
+        }
         enableEdgeToEdge()
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { saveForExit?.invoke(); finish() }
-        })
+
         setContent {
+            val context = LocalContext.current
             val repository = remember { TimetableRepository(applicationContext) }
             val collection by repository.collection.collectAsState(initial = null)
-            var settings by remember { mutableStateOf(WidgetSettings.read(applicationContext, id)) }
-            val selected = collection?.let { c ->
-                if (settings.timetableId == null) c.active else c.timetables.firstOrNull { it.id == settings.timetableId }?.timetable
-            }
-            val appearance = selected?.appearance ?: Appearance()
-            val valid = collection != null && (settings.timetableId == null || selected != null)
-            val save = {
-                if (valid) {
-                    settings.save(applicationContext, id)
-                    WidgetRefresh.start(applicationContext)
-                    setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id))
+            var config by remember { mutableStateOf(WidgetConfigStore.read(applicationContext, appWidgetId)) }
+            var choosingCustomTheme by rememberSaveable { mutableStateOf(false) }
+
+            val selectedTimetable = collection?.let { col ->
+                if (config.timetableId == null) {
+                    col.active
+                } else {
+                    col.timetables.firstOrNull { it.id == config.timetableId }?.timetable
                 }
             }
-            SideEffect { saveForExit = save }
-            // Retain immediate application and Home/back persistence from the existing configuration.
-            LaunchedEffect(settings, valid) { if (valid) { delay(250); save() } }
-            TempoTheme(if (settings.preset == null) appearance else Appearance(preset = settings.preset!!, mode = settings.mode)) {
+            val resolvedTimetableId = config.timetableId ?: collection?.activeId
+            val appAppearance = selectedTimetable?.appearance ?: collection?.ownAppearance ?: Appearance()
+            val valid = collection != null && (config.timetableId == null || selectedTimetable != null)
+
+            val themeAppearance = if (config.preset == null) {
+                appAppearance
+            } else {
+                Appearance(
+                    preset = config.preset!!,
+                    mode = config.mode,
+                    dynamicColour = config.preset == ThemePreset.MATERIAL_YOU,
+                )
+            }
+
+            fun saveAndFinish() {
+                if (!valid) return
+                WidgetConfigStore.save(applicationContext, appWidgetId, config)
+                WidgetRefresh.refreshNow(applicationContext)
+                WidgetRefresh.start(applicationContext)
+                setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
+                finish()
+            }
+
+            TempoTheme(themeAppearance) {
                 val view = LocalView.current
                 val lightBars = MaterialTheme.colorScheme.background.luminance() > .5f
                 SideEffect {
@@ -82,112 +164,433 @@ class WidgetConfigureActivity : ComponentActivity() {
                         isAppearanceLightNavigationBars = lightBars
                     }
                 }
+
                 Scaffold(
                     topBar = {
-                        TopAppBar(title = { Text("Your Tempo widget") }, navigationIcon = {
-                            IconButton(onClick = { save(); finish() }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Save and close") }
-                        })
+                        TopAppBar(
+                            title = { Text("Configure widget") },
+                            navigationIcon = {
+                                IconButton(onClick = { finish() }) {
+                                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Cancel")
+                                }
+                            },
+                        )
                     },
                     bottomBar = {
                         Surface(tonalElevation = 3.dp) {
-                            Button(onClick = { save(); finish() }, enabled = valid,
-                                modifier = Modifier.navigationBarsPadding().fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp).heightIn(min = 52.dp)) {
+                            Button(
+                                onClick = ::saveAndFinish,
+                                enabled = valid,
+                                modifier = Modifier
+                                    .navigationBarsPadding()
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                                    .heightIn(min = 52.dp),
+                            ) {
                                 Text("Done")
                             }
                         }
-                    }
+                    },
                 ) { padding ->
-                    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("A little more you.", style = MaterialTheme.typography.headlineLarge)
-                            Text("One widget. More of your day as it grows.", style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        WidgetLivePreviewCard(
+                            timetable = selectedTimetable,
+                            timetableId = resolvedTimetableId,
+                            appWidgetId = appWidgetId,
+                            config = config,
+                            appearance = appAppearance,
+                            streaksEnabled = collection?.progressMode == ProgressMode.STREAKS,
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Timetable", style = MaterialTheme.typography.titleMedium)
+                            val activeCollection = collection
+                            if (activeCollection == null) {
+                                Text(
+                                    "Loading timetables…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                LazyRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    contentPadding = PaddingValues(vertical = 2.dp),
+                                ) {
+                                    item {
+                                        FilterChip(
+                                            selected = config.timetableId == null,
+                                            onClick = { config = config.copy(timetableId = null) },
+                                            label = { Text("Follow active") },
+                                        )
+                                    }
+                                    items(activeCollection.timetables, key = { it.id }) { saved ->
+                                        FilterChip(
+                                            selected = config.timetableId == saved.id,
+                                            onClick = { config = config.copy(timetableId = saved.id) },
+                                            label = { Text(saved.timetable.name) },
+                                        )
+                                    }
+                                }
+                                if (!valid) {
+                                    Text(
+                                        "The previously selected timetable was deleted. Choose another to continue.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                            }
                         }
-                        AdaptiveWidgetPreview(selected, settings)
-                        SettingsSection("Your timetable", "Follow your selection in Tempo, or keep this widget on one timetable.") {
-                            collection?.let { c ->
-                                PillChoiceField("Timetable", settings.timetableId ?: "", listOf("") + c.timetables.map { it.id },
-                                    { key -> c.timetables.firstOrNull { it.id == key }?.timetable?.name ?: if (key.isBlank()) "Follow current timetable" else "Removed timetable" },
-                                    { settings = settings.copy(timetableId = it.ifBlank { null }) })
-                            } ?: Text("Loading timetables…")
-                            if (collection != null && !valid) Text("This timetable was removed. Choose another to continue.", color = MaterialTheme.colorScheme.error)
+
+                        ConfigGroupCard(title = "Appearance") {
+                            val haptics = rememberTempoHaptics()
+                            val supportsDynamic = Build.VERSION.SDK_INT >= 31
+                            val currentChoice = when {
+                                config.preset == null -> ThemeChoice.FOLLOW_APP
+                                config.preset == ThemePreset.MATERIAL_YOU && supportsDynamic -> ThemeChoice.DYNAMIC
+                                else -> ThemeChoice.CUSTOM
+                            }
+                            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                                ThemeChoice.entries.forEachIndexed { index, choice ->
+                                    val enabled = choice != ThemeChoice.DYNAMIC || supportsDynamic
+                                    SegmentedButton(
+                                        selected = currentChoice == choice,
+                                        onClick = {
+                                            haptics.tick()
+                                            when (choice) {
+                                                ThemeChoice.FOLLOW_APP -> {
+                                                    config = config.copy(preset = null)
+                                                }
+                                                ThemeChoice.DYNAMIC -> {
+                                                    config = config.copy(
+                                                        preset = ThemePreset.MATERIAL_YOU,
+                                                        mode = ThemeMode.SYSTEM,
+                                                    )
+                                                }
+                                                ThemeChoice.CUSTOM -> {
+                                                    if (config.preset == null || config.preset == ThemePreset.MATERIAL_YOU) {
+                                                        val fallbackPreset = appAppearance.preset
+                                                            .takeIf { it != ThemePreset.MATERIAL_YOU }
+                                                            ?: ThemePreset.FOREST
+                                                        config = config.copy(
+                                                            preset = fallbackPreset,
+                                                            mode = appAppearance.mode,
+                                                        )
+                                                    }
+                                                    choosingCustomTheme = true
+                                                }
+                                            }
+                                        },
+                                        shape = SegmentedButtonDefaults.itemShape(index, ThemeChoice.entries.size),
+                                        enabled = enabled,
+                                        icon = {},
+                                    ) {
+                                        Text(choice.label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
+                                    }
+                                }
+                            }
+                            if (currentChoice == ThemeChoice.CUSTOM && config.preset != null) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    val modeText = config.mode.name.lowercase().replaceFirstChar { it.titlecase() }
+                                    Text(
+                                        "${config.preset!!.label()} · $modeText",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { choosingCustomTheme = true }) {
+                                        Text("Change")
+                                    }
+                                }
+                            }
+                            ConfigToggleRow(
+                                title = "Subject colour accents",
+                                description = "Tint countdowns and agenda rows by subject",
+                                checked = config.useSubjectAccents,
+                                onCheckedChange = { config = config.copy(useSubjectAccents = it) },
+                            )
                         }
-                        SettingsSection("Colour & shape", "Material colour, expressive shapes and one clear countdown.") {
-                            WidgetThemeControl(settings.preset, settings.mode, appearance) { preset, mode -> settings = settings.copy(preset = preset, mode = mode) }
-                            SettingToggle("Subject-colour hero", "Use the subject colour for the main event surface", settings.lessonBackground) { settings = settings.copy(lessonBackground = it) }
-                            SettingToggle("Theme shades", "Use your theme in place of subject colours", settings.themedLessons) { settings = settings.copy(themedLessons = it) }
-                            SettingToggle("Segment outlines", "Outline the connected event and countdown shapes", settings.showOutline) { settings = settings.copy(showOutline = it) }
-                            SettingToggle("Outer outline", "Outline the full square, wide or agenda surface", settings.outerOutline) { settings = settings.copy(outerOutline = it) }
+
+                        ConfigGroupCard(title = "Display") {
+                            ConfigToggleRow(
+                                title = "Show rooms",
+                                description = "Display room or location on the widget",
+                                checked = config.showLocation,
+                                onCheckedChange = { config = config.copy(showLocation = it) },
+                            )
+                            ConfigToggleRow(
+                                title = "Show free periods",
+                                description = "Treat free windows between lessons as active states",
+                                checked = config.showFreePeriods,
+                                onCheckedChange = { config = config.copy(showFreePeriods = it) },
+                            )
+                            ConfigToggleRow(
+                                title = "Rest when day ends",
+                                description = "Show Done for today instead of tomorrow's countdown",
+                                checked = config.pauseAfterLastLesson,
+                                onCheckedChange = { config = config.copy(pauseAfterLastLesson = it) },
+                            )
                         }
-                        SettingsSection("At a glance", "Choose the details that belong on your home screen.") {
-                            PillChoiceField("Subject icons", settings.showIcons, listOf(null, true, false),
-                                { when (it) { null -> "Follow timetable"; true -> "Show"; false -> "Hide" } },
-                                { settings = settings.copy(showIcons = it) })
-                            val location = if (settings.followLocations) 0 else if (settings.showLocation) 1 else 2
-                            PillChoiceField("Locations", location, listOf(0, 1, 2),
-                                { when (it) { 0 -> "Follow timetable"; 1 -> "Show"; else -> "Hide" } },
-                                { settings = settings.copy(followLocations = it == 0, showLocation = it != 2) })
-                            SettingToggle("Pause at the end of the day", "Show Done for today instead of counting down to the next day", settings.doneForDayMessage) { settings = settings.copy(doneForDayMessage = it) }
-                            OutlinedTextField(settings.emptyText, { settings = settings.copy(emptyText = it.take(120)) },
-                                label = { Text("Empty week message") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
-                        }
+
                         if (Build.VERSION.SDK_INT >= 31) {
-                            var accurate by remember { mutableStateOf(WidgetAlarmScheduler.hasAccurateTiming(applicationContext)) }
+                            var accurateTiming by remember {
+                                mutableStateOf(WidgetAlarmScheduler.hasAccurateTiming(applicationContext))
+                            }
                             LifecycleResumeEffect(Unit) {
-                                accurate = WidgetAlarmScheduler.hasAccurateTiming(applicationContext)
-                                openingTimingSettings = false
-                                WidgetRefresh.refreshNow(applicationContext)
+                                accurateTiming = WidgetAlarmScheduler.hasAccurateTiming(applicationContext)
                                 onPauseOrDispose { }
                             }
-                            SettingsSection("Accurate widget timing", "Keep remaining time current for lessons, breaks and your next event. Applies to all Tempo widgets.") {
-                                Text(if (accurate) "Accurate timing is enabled. Updates do not wake your phone."
-                                    else "Android may delay time updates. Allow Alarms & reminders for timely minute changes while your phone is awake.")
-                                OutlinedButton(onClick = {
-                                    openingTimingSettings = true
-                                    startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
-                                        Uri.parse("package:$packageName")))
-                                }) { Text(if (accurate) "Manage timing access" else "Allow accurate timing") }
+                            if (!accurateTiming) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(
+                                            MaterialTheme.colorScheme.secondaryContainer,
+                                            RoundedCornerShape(24.dp),
+                                        )
+                                        .padding(16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "Accurate countdown timing",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                        Text(
+                                            "Allow Alarms & reminders so minute updates arrive on time.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        )
+                                    }
+                                    FilledTonalButton(
+                                        onClick = {
+                                            startActivity(
+                                                Intent(
+                                                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                                                    Uri.parse("package:$packageName"),
+                                                ),
+                                            )
+                                        },
+                                    ) {
+                                        Text("Allow")
+                                    }
+                                }
                             }
                         }
-                        Text("Touch and hold your widget to return here. Android may delay changing activities in battery-saving modes.",
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(8.dp))
+
+                        Spacer(Modifier.height(4.dp))
+                    }
+                }
+
+                if (choosingCustomTheme) {
+                    EditorSheet("Widget theme", dismiss = { choosingCustomTheme = false }) {
+                        ThemeSelector(themeAppearance) { updated ->
+                            config = config.copy(
+                                preset = updated.selectedPreset,
+                                mode = updated.mode,
+                            )
+                        }
                     }
                 }
             }
         }
     }
-
-    override fun onSaveInstanceState(outState: Bundle) {
-        saveForExit?.invoke()
-        super.onSaveInstanceState(outState)
-    }
-
-    override fun onUserLeaveHint() {
-        saveForExit?.invoke()
-        if (!openingTimingSettings) finish()
-        super.onUserLeaveHint()
-    }
 }
 
 @Composable
-private fun SettingsSection(title: String, description: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, style = MaterialTheme.typography.titleLarge)
-        Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(28.dp)).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
-    }
-}
+private fun WidgetLivePreviewCard(
+    timetable: Timetable?,
+    timetableId: String?,
+    appWidgetId: Int,
+    config: WidgetConfig,
+    appearance: Appearance,
+    streaksEnabled: Boolean,
+) {
+    var selectedSize by remember { mutableStateOf(PreviewSize.COMPACT) }
+    val haptics = rememberTempoHaptics()
+    val context = LocalContext.current
+    val fontScale = LocalConfiguration.current.fontScale
+    val (scheme, dark) = resolveColorScheme(context, config, appearance)
 
-@Composable
-private fun SettingToggle(title: String, description: String, checked: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    var now by remember(timetable, config) { mutableStateOf(ZonedDateTime.now()) }
+    LifecycleResumeEffect(timetable, config) {
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(timetable, config) {
+        while (isActive) {
+            val current = ZonedDateTime.now()
+            now = current
+            val snap = buildWidgetSnapshot(
+                timetable = timetable,
+                config = config,
+                now = current,
+                appWidgetId = appWidgetId,
+                timetableId = timetableId,
+                streaksEnabled = streaksEnabled,
+                showIcons = appearance.showIcons,
+            )
+            val waitMillis = snap.nextRefreshEpochMillis
+                ?.minus(System.currentTimeMillis())
+                ?.coerceIn(1_000L, 60_000L)
+                ?: 60_000L
+            delay(waitMillis)
         }
-        Switch(checked, change)
+    }
+
+    val snapshot = remember(timetable, timetableId, appWidgetId, config, now, streaksEnabled, appearance.showIcons) {
+        buildWidgetSnapshot(
+            timetable = timetable,
+            config = config,
+            now = now,
+            appWidgetId = appWidgetId,
+            timetableId = timetableId,
+            streaksEnabled = streaksEnabled,
+            showIcons = appearance.showIcons,
+        )
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(28.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            PreviewSize.entries.forEachIndexed { index, size ->
+                SegmentedButton(
+                    selected = selectedSize == size,
+                    onClick = {
+                        haptics.tick()
+                        selectedSize = size
+                    },
+                    shape = SegmentedButtonDefaults.itemShape(index, PreviewSize.entries.size),
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    icon = {},
+                ) {
+                    Text(size.label, style = MaterialTheme.typography.labelSmall, maxLines = 1, softWrap = false)
+                }
+            }
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(selectedSize.heightDp.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val previewWidth = if (selectedSize == PreviewSize.SQUARE) {
+                minOf(maxWidth.value, 210f)
+            } else {
+                maxWidth.value
+            }
+            var remoteViews by remember { mutableStateOf<RemoteViews?>(null) }
+
+            LaunchedEffect(snapshot, selectedSize, previewWidth, scheme, dark, config.useSubjectAccents, fontScale) {
+                val rendered = withContext(Dispatchers.Default) {
+                    val palette = resolveWidgetPalette(
+                        scheme = scheme,
+                        dark = dark,
+                        accentArgb = snapshot.accent.subjectArgb,
+                        useSubjectAccents = config.useSubjectAccents,
+                        isTerminal = snapshot.isTerminal,
+                    )
+                    val renderModel = mapToRenderModel(
+                        snapshot = snapshot,
+                        sizeSpec = WidgetSizeSpec(
+                            widthDp = previewWidth,
+                            heightDp = selectedSize.heightDp.toFloat(),
+                            fontScale = fontScale,
+                        ),
+                    )
+                    renderWidgetRemoteViews(
+                        context = context,
+                        model = renderModel,
+                        palette = palette,
+                        scheme = scheme,
+                        dark = dark,
+                        useSubjectAccents = config.useSubjectAccents,
+                        interactive = false,
+                    )
+                }
+                remoteViews = rendered
+            }
+
+            AndroidView(
+                modifier = Modifier
+                    .width(previewWidth.dp)
+                    .fillMaxHeight(),
+                factory = { ctx -> FrameLayout(ctx) },
+                update = { container ->
+                    remoteViews?.let { views ->
+                        container.removeAllViews()
+                        container.addView(views.apply(container.context, container))
+                    }
+                },
+            )
+        }
+        Text(
+            text = "Preview sizes · Resize on home screen to adapt",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ConfigGroupCard(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(28.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun ConfigToggleRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(
+                description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
