@@ -37,8 +37,8 @@ kotlin { jvmToolchain(17) }
 dependencies {
     implementation("androidx.glance:glance-appwidget:1.3.0-alpha02")
     implementation("androidx.glance.adaptive:adaptive-appwidget:1.0.0-alpha03")
-    implementation("androidx.compose.remote:remote-creation-android:1.0.0-alpha21")
-    implementation("androidx.compose.remote:remote-player-view:1.0.0-alpha21")
+    implementation("androidx.compose.remote:remote-creation-android:1.0.0-alpha25")
+    implementation("androidx.compose.remote:remote-player-view:1.0.0-alpha25")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
     testImplementation("org.robolectric:robolectric:4.17")

@@ -2,78 +2,156 @@ package cc.xdan.tempo.remote
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.graphics.Color
-import android.graphics.Path
 import android.os.Build
 import android.os.Bundle
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
-import androidx.compose.remote.creation.CreationDisplayInfo
-import androidx.compose.remote.creation.RemoteComposeWriter
-import androidx.compose.remote.creation.profile.RcPlatformProfiles
 import androidx.compose.remote.player.view.RemoteComposePlayer
-import cc.xdan.tempo.widgets.WidgetShapeRules
+import java.time.LocalDate
 
-/** A local document/player experiment. It neither registers nor claims to be an AppWidget. */
+/**
+ * Isolated in-app Remote Compose PoC lab.
+ * Exercises TempoRemoteDocument (wavy progress, Cookie9Sided morph, live countdown, finite confetti)
+ * in the local AndroidX player without touching production Glance widgets.
+ */
 class RemoteComposeLabActivity : Activity() {
-    private var expanded = false
-    private var current = true
-    private lateinit var container: LinearLayout
+    private enum class LabSize(val label: String, val w: Int, val h: Int) {
+        COMPACT("Compact 280×88", 280, 88),
+        SQUARE("Square 210×210", 210, 210),
+        WIDE("Wide 360×184", 360, 184),
+    }
+
+    private var phase = DemoPhase.ONGOING
+    private var size = LabSize.WIDE
+    private var pinStatus: String? = null
+    private lateinit var root: LinearLayout
     private lateinit var report: TextView
+    private lateinit var playerHost: FrameLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        container = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(16, 32, 16, 16); setBackgroundColor(Color.WHITE) }
-        setContentView(container)
-        report = TextView(this).apply { text = "In-app Remote Compose player • NOT launcher verification" }
-        container.addView(report)
-        container.addView(Button(this).apply {
-            text = "Change document size"
-            setOnClickListener { expanded = !expanded; render() }
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 48, 24, 24)
+            setBackgroundColor(0xFF0E140E.toInt())
+        }
+        setContentView(root)
+
+        report = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 13f
+            setPadding(0, 0, 0, 16)
+        }
+        root.addView(report)
+
+        val sizeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        LabSize.entries.forEach { s ->
+            sizeRow.addView(Button(this).apply {
+                text = s.label
+                setOnClickListener {
+                    size = s
+                    render()
+                }
+            })
+        }
+        root.addView(HorizontalScrollView(this).apply { addView(sizeRow) })
+
+        val stateRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        DemoPhase.entries.forEach { p ->
+            stateRow.addView(Button(this).apply {
+                text = if (p == DemoPhase.DONE_TODAY) "Done + Confetti" else p.label
+                setOnClickListener {
+                    phase = p
+                    if (p == DemoPhase.DONE_TODAY) {
+                        ConfettiCelebrationGuard.clearWidget(this@RemoteComposeLabActivity, LAB_WIDGET_ID)
+                    }
+                    render()
+                }
+            })
+        }
+        stateRow.addView(Button(this).apply {
+            text = "Done (Replay Guard)"
+            setOnClickListener {
+                phase = DemoPhase.DONE_TODAY
+                render()
+            }
         })
-        container.addView(Button(this).apply {
-            text = "Change event state"
-            setOnClickListener { current = !current; render() }
+        stateRow.addView(Button(this).apply {
+            text = "Pin Widget to Home"
+            setOnClickListener {
+                val manager = AppWidgetManager.getInstance(this@RemoteComposeLabActivity)
+                pinStatus = if (!manager.isRequestPinAppWidgetSupported) {
+                    "launcher pin unsupported"
+                } else {
+                    val requested = manager.requestPinAppWidget(
+                        ComponentName(this@RemoteComposeLabActivity, RemoteComposeProbeWidget::class.java),
+                        null,
+                        null,
+                    )
+                    if (requested) "pin requested (confirm in launcher)" else "pin request rejected"
+                }
+                render()
+            }
         })
+        root.addView(HorizontalScrollView(this).apply { addView(stateRow) })
+
+        playerHost = FrameLayout(this).apply {
+            setPadding(0, 24, 0, 0)
+        }
+        root.addView(playerHost, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
         render()
     }
 
-    // alpha21's View player and listener remain library-group restricted. This suppression
-    // is deliberately confined to this opt-in APK and is itself a production adoption gap.
     @SuppressLint("RestrictedApi")
     private fun render() {
-        if (container.childCount > 3) container.removeViewAt(3)
-        val width = if (expanded) 360 else 240
-        val height = if (expanded) 160 else 96
-        val writer = RemoteComposeWriter(CreationDisplayInfo(width, height, 160), "Physics, ${if (current) "time left" else "starts in"}", RcPlatformProfiles.ANDROIDX)
-        val primary = if (Build.VERSION.SDK_INT >= 31) getColor(android.R.color.system_accent1_200) else Color.rgb(183, 243, 151)
-        val neutral = if (Build.VERSION.SDK_INT >= 31) getColor(android.R.color.system_neutral1_900) else Color.rgb(32, 43, 31)
-        val mid = (width - WidgetShapeRules.GAP) / 2f
-        repeat(2) { index ->
-            val left = if (index == 0) 0f else mid + WidgetShapeRules.GAP
-            val path = Path().apply {
-                addRoundRect(left, 0f, left + mid, height.toFloat(), WidgetShapeRules.member(index, 2).radii(), Path.Direction.CW)
-            }
-            writer.rcPaint.setColor(if (index == 0) neutral else primary).commit()
-            writer.drawPath(path)
-        }
-        fun text(value: String, x: Float, y: Float, size: Float, colour: Int) {
-            writer.rcPaint.setColor(colour).setTextSize(size).commit()
-            writer.drawTextRun(value, 0, value.length, 0, value.length, x, y, false)
-        }
-        text("Physics", 12f, 40f, 22f, Color.WHITE)
-        text(if (current) "Time left" else "Starts in", mid + 16, 30f, 12f, neutral)
-        text("24:00", mid + 16, 64f, 28f, neutral)
-        if (expanded) text("Room 12 • next: Maths", 12f, 128f, 13f, Color.WHITE)
-        // Public document click area; listener below is currently restricted in alpha21.
-        writer.addClickArea(1, "Change sample event state", 0f, 0f, width.toFloat(), height.toFloat(), "local-toggle")
-        val bytes = writer.encodeToByteArray()
+        val metrics = resources.displayMetrics
+        val triggerConfetti = ConfettiCelebrationGuard.shouldTriggerConfetti(
+            context = this,
+            appWidgetId = LAB_WIDGET_ID,
+            dateIso = LocalDate.now().toString(),
+            newPhase = phase,
+        )
+
+        val spec = RemoteDocumentSpec(
+            phase = phase,
+            widthDp = size.w,
+            heightDp = size.h,
+            density = metrics.density,
+            densityDpi = metrics.densityDpi,
+            progress = 0.42f,
+            triggerConfetti = triggerConfetti,
+        )
+        val bytes = TempoRemoteDocument.encode(spec)
+
+        playerHost.removeAllViews()
         val player = RemoteComposePlayer(this)
         player.setDocument(bytes)
-        player.addIdActionListener { _, _ -> current = !current; render() }
-        val scale = resources.displayMetrics.density
-        container.addView(player, LinearLayout.LayoutParams((width * scale).toInt(), (height * scale).toInt()))
-        report.text = "IN-APP ONLY • ${width}×${height} • ${bytes.size} bytes\nStatic sample time; no host countdown or particles verified."
+        player.addIdActionListener { _, _ ->
+            val nextIdx = (phase.ordinal + 1) % DemoPhase.entries.size
+            phase = DemoPhase.entries[nextIdx]
+            render()
+        }
+        val density = resources.displayMetrics.density
+        playerHost.addView(
+            player,
+            FrameLayout.LayoutParams((size.w * density).toInt(), (size.h * density).toInt()),
+        )
+
+        report.text = "IN-APP REMOTE COMPOSE POC (alpha25, SDK ${Build.VERSION.SDK_INT}, DrawInstructions v=${drawInstructionsVersion()}) • " +
+            "${size.w}×${size.h}dp • ${phase.label} • ${bytes.size} bytes" +
+            (if (phase == DemoPhase.DONE_TODAY) " • confetti=${triggerConfetti}" else "") +
+            (pinStatus?.let { " • $it" } ?: "")
+    }
+
+    private companion object {
+        const val LAB_WIDGET_ID = -1
     }
 }
