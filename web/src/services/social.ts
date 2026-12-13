@@ -1,10 +1,15 @@
 import {
   decryptShare,
   fromBase64Url,
+  identitySeed,
+  isSealedWire,
+  isValidKeyB64,
   newKey,
   open,
+  openSealed,
   profileKey,
   seal,
+  sealTo,
   SHARE_HOST,
   ShareLink,
   toBase64Url,
@@ -27,6 +32,8 @@ export interface FriendPerson {
   profile: TempoProfile | null;
   handle: string | null;
   displayName: string | null;
+  /** Published X25519 identity public key; null on old clients/servers. */
+  identityPub: string | null;
 }
 
 export interface FriendRequestItem {
@@ -36,6 +43,7 @@ export interface FriendRequestItem {
   profile: TempoProfile | null;
   handle: string | null;
   displayName: string | null;
+  identityPub: string | null;
 }
 
 export interface FriendsSnapshot {
@@ -51,6 +59,7 @@ export interface HandleProfile {
   isFriend: boolean;
   isSelf: boolean;
   outgoingRequest: boolean;
+  identityPub: string | null;
 }
 
 export interface GroupEntry {
@@ -61,6 +70,20 @@ export interface GroupEntry {
 export interface GroupMember {
   accountId: string;
   entry: GroupEntry | null;
+  identityPub: string | null;
+  handle: string | null;
+  displayName: string | null;
+}
+
+/** Member label fallback: entry name -> displayName -> @handle -> "Member".
+ *  A baked-in entry name of literally "Member" (empty profile name at join)
+ *  counts as missing when a better label exists. */
+export function memberDisplayName(member: GroupMember): string {
+  const entryName = member.entry?.name?.trim();
+  if (entryName && entryName !== "Member") return entryName;
+  if (member.displayName?.trim()) return member.displayName.trim();
+  if (member.handle?.trim()) return `@${member.handle.trim()}`;
+  return entryName || "Member";
 }
 
 export interface GroupSnapshot {
@@ -190,7 +213,9 @@ export async function lookupHandle(handle: string): Promise<HandleProfile | null
   const res = await apiRequest(`/handles/${encodeURIComponent(clean)}`);
   if (res.status === 404) return null;
   if (res.status !== 200) throwApiError(res.status, res.bytes);
-  return res.json<HandleProfile>();
+  const body = res.json<HandleProfile>();
+  // Absent on an old server: identity exchange simply unavailable.
+  return { ...body, identityPub: body.identityPub ?? null };
 }
 
 export async function createFriendInvite(vaultKey: string): Promise<string> {
@@ -213,27 +238,68 @@ export async function sendFriendRequestByInvite(
     json: { inviteId, payload },
   });
   if (res.status !== 200 && res.status !== 201) throwApiError(res.status, res.bytes);
-  return res.json<{ accountId: string }>().accountId;
+  const accountId = res.json<{ accountId: string }>().accountId;
+  // Save the inviter's profile key from the link fragment (mirrors Android):
+  // without this the inviter can DM after accepting but the web requester
+  // never can. Callers trigger a vault sync so it reaches other devices.
+  if (isValidKeyB64(theirKey)) {
+    const existing = await FriendStore.keys();
+    if (!existing[accountId]) await FriendStore.saveKey(accountId, theirKey);
+  }
+  return accountId;
 }
 
-export async function sendFriendRequestByHandle(handle: string): Promise<string> {
+export async function sendFriendRequestByHandle(
+  handle: string,
+  accountId?: string | null,
+  vaultKey?: string | null,
+): Promise<string> {
+  const clean = normalizeHandle(handle);
+  // Seal my profile key to the recipient's identity key when they have
+  // published one. No identity key (old client/server) -> send with no
+  // payload exactly as before; the reconciler heals it after they update.
+  let payload: string | undefined;
+  if (accountId && vaultKey) {
+    try {
+      const recipient = await lookupHandle(clean);
+      if (recipient?.identityPub && isValidKeyB64(recipient.identityPub)) {
+        payload = await sealTo(
+          recipient.identityPub,
+          { v: 1, kind: "profile-key", key: await profileKey(vaultKey) },
+          {
+            kind: "profile-key",
+            fromAccountId: accountId,
+            toAccountId: recipient.accountId,
+            contextId: "",
+          },
+        );
+      }
+    } catch {
+      // Lookup/seal failure must not block the request itself.
+      payload = undefined;
+    }
+  }
   const res = await apiRequest("/friends/request", {
     method: "POST",
-    json: { handle: normalizeHandle(handle) },
+    json: payload ? { handle: clean, payload } : { handle: clean },
   });
   if (res.status !== 200 && res.status !== 201) throwApiError(res.status, res.bytes);
   return res.json<{ accountId: string }>().accountId;
 }
 
-export async function fetchFriends(vaultKey: string | null): Promise<FriendsSnapshot> {
+export async function fetchFriends(
+  vaultKey: string | null,
+  accountId?: string | null,
+): Promise<FriendsSnapshot> {
   const keys = await FriendStore.keys();
   const mine = vaultKey ? await profileKey(vaultKey) : null;
+  const seed = vaultKey ? await identitySeed(vaultKey) : null;
   const res = await apiRequest("/friends");
   if (res.status !== 200) throwApiError(res.status, res.bytes);
 
   const raw = res.json<{
-    friends: Array<{ accountId: string; profile: string | null; handle: string | null; displayName: string | null }>;
-    incoming: Array<{ id: string; accountId: string; payload: string; profile: string | null; handle: string | null; displayName: string | null }>;
+    friends: Array<{ accountId: string; profile: string | null; handle: string | null; displayName: string | null; identityPub?: string | null }>;
+    incoming: Array<{ id: string; accountId: string; payload: string; profile: string | null; handle: string | null; displayName: string | null; identityPub?: string | null }>;
     outgoing: Array<{ id: string; accountId: string }>;
   }>();
 
@@ -247,6 +313,7 @@ export async function fetchFriends(vaultKey: string | null): Promise<FriendsSnap
         profile: prof,
         handle: f.handle ?? null,
         displayName: f.displayName ?? null,
+        identityPub: f.identityPub ?? null,
       };
     }),
   );
@@ -254,9 +321,28 @@ export async function fetchFriends(vaultKey: string | null): Promise<FriendsSnap
   const incoming: FriendRequestItem[] = await Promise.all(
     (raw.incoming ?? []).map(async (r) => {
       let theirKey: string | null = null;
-      if (mine && r.payload) {
+      if (r.payload && isSealedWire(r.payload)) {
+        // Handle request: profile key sealed to my identity key. A failed
+        // open is not fatal — after accept, both reconcilers deposit
+        // profile-key wraps in both directions (payload is a fast path).
+        if (seed && accountId) {
+          try {
+            const payload = await openSealed(seed, r.payload, {
+              kind: "profile-key",
+              fromAccountId: r.accountId,
+              toAccountId: accountId,
+              contextId: "",
+            });
+            theirKey = payload.key;
+          } catch {
+            theirKey = null;
+          }
+        }
+      } else if (mine && r.payload) {
+        // Legacy invite request: profile key sealed under my profile key.
         try {
-          theirKey = utf8Decoder.decode(await open(fromBase64Url(r.payload), mine));
+          const decoded = utf8Decoder.decode(await open(fromBase64Url(r.payload), mine));
+          theirKey = isValidKeyB64(decoded) ? decoded : null;
         } catch {
           theirKey = null;
         }
@@ -271,6 +357,7 @@ export async function fetchFriends(vaultKey: string | null): Promise<FriendsSnap
         profile: prof,
         handle: r.handle ?? null,
         displayName: r.displayName ?? null,
+        identityPub: r.identityPub ?? null,
       };
     }),
   );
@@ -282,14 +369,34 @@ export async function fetchFriends(vaultKey: string | null): Promise<FriendsSnap
   };
 }
 
-export async function acceptFriendRequest(req: FriendRequestItem): Promise<void> {
+export async function acceptFriendRequest(
+  req: FriendRequestItem,
+  accountId?: string | null,
+  vaultKey?: string | null,
+): Promise<void> {
   const res = await apiRequest(`/friends/accept/${encodeURIComponent(req.id)}`, {
     method: "POST",
     json: {},
   });
   if (res.status !== 200) throwApiError(res.status, res.bytes);
-  if (req.profileKey) {
-    await FriendStore.saveKey(req.accountId, req.profileKey);
+  if (req.profileKey && isValidKeyB64(req.profileKey)) {
+    // Fill gaps only: never overwrite an existing key with a different one.
+    const existing = await FriendStore.keys();
+    if (!existing[req.accountId]) {
+      await FriendStore.saveKey(req.accountId, req.profileKey);
+    }
+  }
+  // Deposit my profile key sealed to the requester's identity key so they
+  // can DM/profile-decrypt without waiting for the next reconciler run.
+  // Best-effort: if this fails (or the request payload never decrypted),
+  // both sides' reconcilers still deposit wraps in both directions.
+  if (accountId && vaultKey && req.identityPub) {
+    try {
+      const { depositProfileKeyWrap } = await import("./keyExchange");
+      await depositProfileKeyWrap(accountId, vaultKey, req.accountId, req.identityPub);
+    } catch {
+      // reconciler retries
+    }
   }
 }
 
@@ -336,7 +443,7 @@ export async function fetchGroups(): Promise<GroupSnapshot[]> {
       isOwner: boolean;
       rev: number;
       nameBlob: string;
-      members: Array<{ accountId: string; entryBlob: string }>;
+      members: Array<{ accountId: string; entryBlob: string; identityPub?: string | null; handle?: string | null; displayName?: string | null }>;
     }>;
   }>();
 
@@ -362,7 +469,13 @@ export async function fetchGroups(): Promise<GroupSnapshot[]> {
               entry = null;
             }
           }
-          return { accountId: m.accountId, entry };
+          return {
+            accountId: m.accountId,
+            entry,
+            identityPub: m.identityPub ?? null,
+            handle: m.handle ?? null,
+            displayName: m.displayName ?? null,
+          };
         }),
       );
       return { id: g.id, name, ownerId: g.ownerId, isOwner: g.isOwner, rev: g.rev, members };
@@ -406,6 +519,41 @@ export async function updateGroupEntry(groupId: string, groupKey: string, entry:
     json: { entryBlob },
   });
   if (res.status !== 200) throwApiError(res.status, res.bytes);
+}
+
+/**
+ * Refresh my own encrypted entry in each group when my name or shared link
+ * has changed since create/join (entry names were previously baked in
+ * forever, including the placeholder "Member"). Only groups whose key I
+ * hold can be updated. `desiredLink === undefined` preserves the existing
+ * entry link; pass null to clear it. Best-effort per group; mutates the
+ * passed snapshots' own entries so callers render fresh values.
+ */
+export async function refreshOwnGroupEntries(
+  groups: GroupSnapshot[],
+  accountId: string,
+  desiredName: string | null | undefined,
+  desiredLink?: ShareLink | null,
+): Promise<void> {
+  const name = desiredName?.trim();
+  if (!name || name === "Member") return;
+  const keys = await GroupStore.keys();
+  for (const group of groups) {
+    const groupKey = keys[group.id];
+    const own = group.members.find((m) => m.accountId === accountId);
+    if (!groupKey || !own) continue;
+    const link = desiredLink === undefined ? (own.entry?.link ?? null) : desiredLink;
+    const linkChanged =
+      (own.entry?.link?.id ?? null) !== (link?.id ?? null) ||
+      (own.entry?.link?.key ?? null) !== (link?.key ?? null);
+    if (own.entry && own.entry.name === name && !linkChanged) continue;
+    try {
+      await updateGroupEntry(group.id, groupKey, { name, link });
+      own.entry = { name, link };
+    } catch {
+      // Entry refresh is cosmetic; retry on next load.
+    }
+  }
 }
 
 export async function leaveGroup(groupId: string): Promise<void> {
@@ -506,7 +654,7 @@ export async function syncFriendAndGroupTimetables(
   for (const group of groups) {
     for (const member of group.members) {
       if (member.accountId === myAccountId || !member.entry?.link) continue;
-      const label = member.entry.name || "Member";
+      const label = memberDisplayName(member);
       await followLink("groups", `tt:${group.id}:${member.accountId}`, label, member.entry.link);
     }
   }

@@ -49,6 +49,10 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2,json}"],
+        // @noble/curves X25519 fallback chunk: only browsers without
+        // WebCrypto X25519 should ever download it, so keep it out of the
+        // precache (it is still fetched on demand when needed).
+        globIgnores: ["**/ed25519-*.js"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/api\//, /^\/\.well-known\//],
         runtimeCaching: [

@@ -31,7 +31,16 @@ import {
   SavedSpotsStore,
   sendThreadMessage,
 } from "../services/chat";
-import { createGroup, fetchFriends, fetchGroups, FriendPerson, GroupSnapshot } from "../services/social";
+import {
+  createGroup,
+  fetchFriends,
+  fetchGroups,
+  FriendPerson,
+  GroupSnapshot,
+  memberDisplayName,
+  refreshOwnGroupEntries,
+} from "../services/social";
+import { runKeyExchange } from "../services/keyExchange";
 import { ShareStore } from "../services/shareSync";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
@@ -136,10 +145,24 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
   const loadThreads = async () => {
     if (!accountId || !vaultKey) return;
     try {
-      const [fSnap, gList]: [{ friends: FriendPerson[] }, GroupSnapshot[]] = await Promise.all([
-        fetchFriends(vaultKey),
+      let [fSnap, gList]: [{ friends: FriendPerson[] }, GroupSnapshot[]] = await Promise.all([
+        fetchFriends(vaultKey, accountId),
         fetchGroups(),
       ]);
+      // Exchange/repair encryption keys, then re-fetch if anything was
+      // applied so profiles, group entries and thread keys below resolve
+      // with the fresh keys instead of only on next mount.
+      const exchange = await runKeyExchange(accountId, vaultKey, fSnap.friends, gList);
+      if (exchange.appliedProfileKeys > 0 || exchange.appliedGroupKeys > 0) {
+        [fSnap, gList] = await Promise.all([fetchFriends(vaultKey, accountId), fetchGroups()]);
+      }
+      if (exchange.pinningWarnings.length > 0) {
+        setError(
+          "A contact's encryption key changed unexpectedly, so Tempo paused sharing keys with them. " +
+            "If they reset their account, remove and re-add them to start fresh.",
+        );
+      }
+      await refreshOwnGroupEntries(gList, accountId, collection?.profileName);
       setGroups(gList);
       const names: Record<string, string> = { [accountId]: collection?.profileName || "You" };
       for (const f of fSnap.friends) {
@@ -147,7 +170,9 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       }
       for (const g of gList) {
         for (const m of g.members) {
-          if (m.entry?.name) names[m.accountId] = m.entry.name;
+          if (m.accountId === accountId) continue;
+          const label = memberDisplayName(m);
+          if (label !== "Member" || !names[m.accountId]) names[m.accountId] = label;
         }
       }
       setMemberNames(names);
@@ -293,7 +318,10 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
     setError(null);
     try {
       const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
-      if (!key) throw new Error("Missing encryption key for this thread.");
+      if (!key)
+          throw new Error(
+            "Waiting for encryption keys — this fixes itself once you've both opened the latest Tempo.",
+          );
       const sent = await sendThreadMessage(activeThreadId, key, { v: 1, type: "text", text: clean });
       setMessages((prev) => [...prev, sent]);
       setComposer("");
