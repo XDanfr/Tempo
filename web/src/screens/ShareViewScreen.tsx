@@ -1,0 +1,184 @@
+import { useEffect, useState } from "react";
+import { decryptShare, SharedTimetable, ShareLink } from "../core/crypto";
+import { addTimetableToCollection, minuteLabel, selectTimetableInCollection } from "../core/model";
+import { argbToHex, subjectForeground } from "../design/theme";
+import { fetchShareCiphertext, ShareStore } from "../services/shareSync";
+import { useAccountStore } from "../state/accountStore";
+import { useTempoStore } from "../state/store";
+import { updateCollectionAtomic } from "../storage/db";
+
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+
+interface ShareViewScreenProps {
+  shareId: string;
+  navigate: (to: string) => void;
+}
+
+export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
+  const { refreshFromDb, info } = useTempoStore();
+  const { accountId, vaultKey, syncNow } = useAccountStore();
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [shared, setShared] = useState<SharedTimetable | null>(null);
+  const [linkKey, setLinkKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const k = hashParams.get("k");
+    setLinkKey(k);
+
+    if (!k) {
+      setLoading(false);
+      setError("This link is missing its decryption key (#k=…). Ask for the full link.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+
+    void (async () => {
+      try {
+        const ciphertext = await fetchShareCiphertext(shareId);
+        const decoded = await decryptShare(ciphertext, k);
+        if (!cancelled) setShared(decoded);
+      } catch (e) {
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : "Couldn't open this shared timetable.");
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [shareId]);
+
+  const accept = async (asPerson: boolean) => {
+    if (!shared || !linkKey) return;
+    const newId = crypto.randomUUID();
+    const sharerName = shared.sharer.trim() || "Friend";
+    const link: ShareLink = { id: shareId, key: linkKey };
+
+    await updateCollectionAtomic((col) => {
+      const existingNames = new Set(col.timetables.map((t) => t.timetable.name));
+      const baseName = asPerson ? `${sharerName} · ${shared.timetable.name}` : shared.timetable.name;
+      let unique = baseName;
+      let i = 2;
+      while (existingNames.has(unique)) {
+        unique = `${baseName} (${i++})`;
+      }
+      const copy = {
+        ...shared.timetable,
+        onboarded: true,
+        onboardingStep: 3,
+        person: asPerson ? sharerName : null,
+        name: unique,
+      };
+      const added = addTimetableToCollection(col, newId, copy);
+      return asPerson ? selectTimetableInCollection(added, col.activeId) : added;
+    });
+
+    if (asPerson) {
+      await ShareStore.follow(newId, link, 0);
+    }
+    await refreshFromDb();
+    if (accountId && vaultKey) void syncNow(true);
+    info(asPerson ? `Added ${sharerName}` : `Imported ${shared.timetable.name}`);
+    navigate(asPerson ? "/" : "/timetable");
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 680, margin: "0 auto" }}>
+      <section className="tempo-bento-card">
+        {loading ? (
+          <>
+            <h1 className="tempo-hero-title">Decrypting timetable…</h1>
+            <p className="tempo-muted" style={{ margin: 0 }}>
+              End-to-end encrypted — decrypting locally in your browser.
+            </p>
+          </>
+        ) : error ? (
+          <>
+            <h1 className="tempo-hero-title">Can&apos;t open this timetable</h1>
+            <p className="tempo-muted" style={{ margin: "0 0 14px" }}>{error}</p>
+            <button type="button" className="tempo-pill-btn outlined" onClick={() => navigate("/")}>
+              Go to Tempo
+            </button>
+          </>
+        ) : shared ? (
+          <>
+            <h1 className="tempo-hero-title">
+              {shared.sharer ? `${shared.sharer}'s ${shared.timetable.name}` : shared.timetable.name}
+            </h1>
+            <p className="tempo-muted" style={{ margin: "0 0 16px" }}>
+              Add to People to keep it synced automatically for shared frees, or import an independent copy of your own.
+            </p>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <button type="button" className="tempo-pill-btn" onClick={() => void accept(true)}>
+                Add to People (live updates)
+              </button>
+              <button type="button" className="tempo-pill-btn tonal" onClick={() => void accept(false)}>
+                Import as my own
+              </button>
+              <a
+                className="tempo-pill-btn outlined"
+                style={{ textDecoration: "none" }}
+                href={`tempo://t/${shareId}${window.location.hash}`}
+              >
+                Open in Android app
+              </a>
+            </div>
+          </>
+        ) : null}
+      </section>
+
+      {shared && (
+        <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {DAYS.map((dayName, idx) => {
+            const dayNum = idx + 1;
+            const list = shared.timetable.sessions
+              .filter((s) => s.day === dayNum)
+              .slice()
+              .sort((a, b) => a.time.start - b.time.start);
+            if (list.length === 0) return null;
+            return (
+              <div key={dayName} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                <div className="tempo-field-label" style={{ textTransform: "uppercase", letterSpacing: "0.04em" }}>
+                  {dayName}
+                </div>
+                {list.map((s) => {
+                  const subj = shared.timetable.subjects.find((x) => x.id === s.subjectId);
+                  const colour = subj?.colour ?? 0xffb7f397;
+                  return (
+                    <div
+                      key={s.id}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        padding: "12px 14px",
+                        borderRadius: 16,
+                        background: argbToHex(colour),
+                        color: subjectForeground(colour),
+                      }}
+                    >
+                      <strong>{subj?.name ?? "Session"}</strong>
+                      <span style={{ fontSize: 13, opacity: 0.85 }}>
+                        {minuteLabel(s.time.start)}–{minuteLabel(s.time.end)}
+                        {s.cycleWeek ? ` · W${s.cycleWeek}` : ""}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
+        </section>
+      )}
+    </div>
+  );
+}

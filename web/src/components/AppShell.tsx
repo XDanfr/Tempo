@@ -1,0 +1,465 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { M3eTheme, M3eThemeElement } from "@m3e/react/theme";
+import { M3eNavRail, M3eNavRailToggle } from "@m3e/react/nav-rail";
+import { M3eNavItem } from "@m3e/react/nav-bar";
+import { M3eIconButton } from "@m3e/react/icon-button";
+import { M3eMenu, M3eMenuItem, M3eMenuTrigger } from "@m3e/react/menu";
+import { M3eDivider } from "@m3e/react/divider";
+import {
+  activeTimetable,
+  collectionOwnAppearance,
+  collectionProgressMode,
+  defaultAppearance,
+  sessionWord,
+  todayIsoLocal,
+} from "../core/model";
+import { achievementBonusXp } from "../core/achievements";
+import { Progress } from "../core/schedule";
+import { applyTempoTheme, resolveDarkMode } from "../design/theme";
+import { useAccountStore } from "../state/accountStore";
+import { useTempoStore } from "../state/store";
+import {
+  AddIcon,
+  AddLocationIcon,
+  ArrowBackIcon,
+  avatarPastelColour,
+  BookmarksIcon,
+  CalendarIcon,
+  ExpandMoreIcon,
+  ExploreIcon,
+  FlameIcon,
+  GroupIcon,
+  LocationPinIcon,
+  MenuIcon,
+  MoreVertIcon,
+  PersonAddIcon,
+  PersonIcon,
+  ScallopedBadge,
+  SettingsIcon,
+} from "./Icons";
+
+export type TopTab = "now" | "timetable" | "meetups" | "friends";
+export type RouteKind = TopTab | "you" | "library" | "settings" | "compare" | "share" | "friend-invite" | "group-invite" | "handle";
+
+interface AppShellProps {
+  routeKind: RouteKind;
+  navigate: (to: string) => void;
+  hideChrome?: boolean;
+  onAddSession?: () => void;
+  updateAvailable: boolean;
+  onApplyUpdate: () => void;
+  children: React.ReactNode;
+}
+
+function useSystemDark(): boolean {
+  const [dark, setDark] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(prefers-color-scheme: dark)").matches : true,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = (e: MediaQueryListEvent) => setDark(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return dark;
+}
+
+function shouldShowIosInstallHint(): boolean {
+  if (typeof window === "undefined") return false;
+  const ua = navigator.userAgent;
+  const isIos = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone =
+    (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+    window.matchMedia("(display-mode: standalone)").matches;
+  return isIos && !standalone;
+}
+
+function greetingWord(): string {
+  const hour = new Date().getHours();
+  if (hour >= 5 && hour <= 11) return "Morning";
+  if (hour >= 12 && hour <= 17) return "Afternoon";
+  return "Evening";
+}
+
+export function AppShell({
+  routeKind,
+  navigate,
+  hideChrome = false,
+  onAddSession,
+  updateAvailable,
+  onApplyUpdate,
+  children,
+}: AppShellProps) {
+  const {
+    collection,
+    feedback,
+    canUndo,
+    canRedo,
+    undoLabel,
+    redoLabel,
+    timetableIsWeek,
+    immersiveThread,
+    undo,
+    redo,
+    dismissFeedback,
+    setShowTimetables,
+    setShowProgress,
+    setShowImageExport,
+  } = useTempoStore();
+
+  const { accountId, vaultKey } = useAccountStore();
+  const isSignedInUnlocked = Boolean(accountId && vaultKey);
+
+  const systemDark = useSystemDark();
+  const [fabExtended, setFabExtended] = useState(true);
+  const themeRef = useRef<M3eThemeElement | null>(null);
+  const [iosHintDismissed, setIosHintDismissed] = useState(() => {
+    try {
+      return localStorage.getItem("tempo-ios-hint-dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  const appearance = useMemo(
+    () => (collection ? collectionOwnAppearance(collection) : defaultAppearance()),
+    [collection],
+  );
+  const isDark = resolveDarkMode(appearance, systemDark);
+  const active = useMemo(() => (collection ? activeTimetable(collection) : null), [collection]);
+  const progressMode = useMemo(() => (collection ? collectionProgressMode(collection) : "CELEBRATIONS"), [collection]);
+  const progressSummary = useMemo(
+    () => (active && progressMode === "STREAKS" ? Progress.summary(active, todayIsoLocal(), achievementBonusXp()) : null),
+    [active, progressMode],
+  );
+
+  useEffect(() => {
+    applyTempoTheme(appearance, systemDark, themeRef.current);
+  }, [appearance, systemDark]);
+
+  // Global keyboard shortcuts for desktop (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "z") return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      e.preventDefault();
+      if (e.shiftKey) void redo();
+      else void undo();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [undo, redo]);
+
+  // Auto-dismiss transient snackbar feedback after 5s
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => dismissFeedback(feedback.id), 5000);
+    return () => window.clearTimeout(timer);
+  }, [feedback, dismissFeedback]);
+
+  const effectiveHideChrome = hideChrome || (routeKind === "meetups" && immersiveThread);
+  const inTopBar = !effectiveHideChrome && (routeKind === "now" || routeKind === "timetable" || routeKind === "meetups" || routeKind === "friends");
+  const showIosHint = shouldShowIosInstallHint() && !iosHintDismissed;
+  const trimmedName = collection?.profileName?.trim() || "";
+  const firstName = trimmedName.split(/\s+/)[0] || "";
+  const profileInitial = (trimmedName[0] ?? "T").toUpperCase();
+  const nowHeading = firstName ? `${greetingWord()}, ${firstName}` : greetingWord();
+
+  useEffect(() => {
+    const onScroll = () => setFabExtended(window.scrollY <= 40);
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
+  const handleBack = () => {
+    if (routeKind === "settings") navigate("/you");
+    else if (routeKind === "library" || routeKind === "compare") navigate("/timetable");
+    else navigate("/");
+  };
+
+  return (
+    <M3eTheme
+      ref={themeRef}
+      className="tempo-theme-root"
+      scheme={isDark ? "dark" : "light"}
+      motion={appearance.feel === "EXPRESSIVE" ? "expressive" : "standard"}
+      strongFocus
+    >
+      <div className="tempo-shell">
+        {!effectiveHideChrome && (
+        <M3eNavRail className="tempo-rail" id="tempo-rail" mode="compact" aria-label="Primary navigation">
+          <M3eIconButton toggle aria-label="Expand navigation" slot="header">
+            <MenuIcon />
+            <M3eNavRailToggle htmlFor="tempo-rail" />
+          </M3eIconButton>
+
+          <M3eNavItem selected={routeKind === "now"} onClick={() => navigate("/")}>
+            <span slot="icon"><ExploreIcon filled={routeKind === "now"} /></span>
+            Now
+          </M3eNavItem>
+          <M3eNavItem selected={routeKind === "timetable" || routeKind === "library"} onClick={() => navigate("/timetable")}>
+            <span slot="icon"><CalendarIcon filled={routeKind === "timetable" || routeKind === "library"} /></span>
+            Timetable
+          </M3eNavItem>
+          <M3eNavItem selected={routeKind === "meetups"} onClick={() => navigate("/meetups")}>
+            <span slot="icon"><LocationPinIcon filled={routeKind === "meetups"} /></span>
+            Meet-ups
+          </M3eNavItem>
+          <M3eNavItem selected={routeKind === "friends"} onClick={() => navigate("/friends")}>
+            <span slot="icon"><GroupIcon filled={routeKind === "friends"} /></span>
+            Friends
+          </M3eNavItem>
+
+          <div className="tempo-rail-end">
+            <M3eNavItem selected={routeKind === "library"} onClick={() => navigate("/library")}>
+              <span slot="icon"><BookmarksIcon /></span>
+              Subjects
+            </M3eNavItem>
+            <M3eNavItem selected={routeKind === "you"} onClick={() => navigate("/you")}>
+              <span slot="icon"><PersonIcon /></span>
+              You
+            </M3eNavItem>
+            <M3eNavItem selected={routeKind === "settings"} onClick={() => navigate("/settings")}>
+              <span slot="icon"><SettingsIcon /></span>
+              Settings
+            </M3eNavItem>
+          </div>
+        </M3eNavRail>
+        )}
+
+        <div className="tempo-main-column">
+          {!effectiveHideChrome && (
+          <header className="tempo-topbar">
+            <div className="tempo-topbar-left">
+              {routeKind === "you" || routeKind === "library" || routeKind === "settings" || routeKind === "compare" ? (
+                <>
+                  <M3eIconButton aria-label="Back" onClick={handleBack}>
+                    <ArrowBackIcon />
+                  </M3eIconButton>
+                  <strong style={{ fontSize: "20px", fontWeight: 600 }}>
+                    {routeKind === "you" ? "You" : routeKind === "library" ? "Subjects" : routeKind === "compare" ? "Compare" : "Settings"}
+                  </strong>
+                </>
+              ) : routeKind === "now" ? (
+                <h1 className="tempo-topbar-heading">{nowHeading}</h1>
+              ) : routeKind === "meetups" ? (
+                <h1 className="tempo-topbar-heading">Meet-ups</h1>
+              ) : routeKind === "friends" ? (
+                <h1 className="tempo-topbar-heading">Friends</h1>
+              ) : (
+                <button
+                  type="button"
+                  className="tempo-timetable-chip"
+                  onClick={() => setShowTimetables(true)}
+                  aria-label={`Timetable: ${active?.name ?? "My timetable"}. Switch or manage timetables`}
+                >
+                  <span>{active?.name ?? "My timetable"}</span>
+                  <ExpandMoreIcon />
+                </button>
+              )}
+            </div>
+
+            <div className="tempo-topbar-actions">
+              {progressSummary && (routeKind === "now" || routeKind === "timetable") && (
+                <button
+                  type="button"
+                  className="tempo-streak-chip tempo-pressable"
+                  onClick={() => setShowProgress(true)}
+                  aria-label={`${progressSummary.streak} day streak`}
+                >
+                  <FlameIcon size={18} />
+                  <span>{progressSummary.streak}</span>
+                </button>
+              )}
+
+              {routeKind === "meetups" && isSignedInUnlocked && (
+                <button
+                  type="button"
+                  className="tempo-icon-pill tempo-pressable"
+                  onClick={() => window.dispatchEvent(new CustomEvent("tempo:open-drop-pin"))}
+                  aria-label="Drop a pin"
+                  title="Drop pin"
+                >
+                  <AddLocationIcon size={19} />
+                </button>
+              )}
+
+              {routeKind === "friends" && isSignedInUnlocked && (
+                <button
+                  type="button"
+                  className="tempo-icon-pill tempo-pressable"
+                  onClick={() => window.dispatchEvent(new CustomEvent("tempo:open-add-friend"))}
+                  aria-label="Add friend"
+                  title="Add friend"
+                >
+                  <PersonAddIcon size={19} />
+                </button>
+              )}
+
+              {routeKind === "timetable" && (
+                <>
+                  <M3eIconButton aria-label="More options">
+                    <MoreVertIcon />
+                    <M3eMenuTrigger htmlFor="tempo-overflow-menu" />
+                  </M3eIconButton>
+                  <M3eMenu id="tempo-overflow-menu">
+                    <M3eMenuItem disabled={!canUndo} onClick={() => void undo()}>
+                      Undo{undoLabel ? ` · ${undoLabel}` : ""}
+                    </M3eMenuItem>
+                    <M3eMenuItem disabled={!canRedo} onClick={() => void redo()}>
+                      Redo{redoLabel ? ` · ${redoLabel}` : ""}
+                    </M3eMenuItem>
+                    <M3eDivider />
+                    <M3eMenuItem onClick={() => navigate("/library")}>Subjects</M3eMenuItem>
+                    <M3eMenuItem onClick={() => setShowImageExport(true)}>
+                      Share as image
+                    </M3eMenuItem>
+                  </M3eMenu>
+                </>
+              )}
+
+              {inTopBar && (
+                <button
+                  type="button"
+                  className="tempo-scallop-avatar-btn tempo-pressable"
+                  onClick={() => navigate("/you")}
+                  aria-label="Open profile and settings"
+                >
+                  <ScallopedBadge size={38} fill={avatarPastelColour(trimmedName || "T")} color="#10140e">{profileInitial}</ScallopedBadge>
+                </button>
+              )}
+            </div>
+          </header>
+          )}
+
+          <main className="tempo-content">
+            {showIosHint && (
+              <aside className="tempo-ios-banner" role="region" aria-label="Install Tempo on iOS">
+                <div style={{ fontSize: "13px", lineHeight: 1.4 }}>
+                  <strong>Install Tempo on your Home Screen</strong>
+                  <div>Tap Share → Add to Home Screen for full-screen mode and protected offline storage.</div>
+                </div>
+                <button
+                  type="button"
+                  className="tempo-pill-btn"
+                  onClick={() => {
+                    setIosHintDismissed(true);
+                    try {
+                      localStorage.setItem("tempo-ios-hint-dismissed", "1");
+                    } catch {
+                      // ignore storage restriction
+                    }
+                  }}
+                >
+                  Got it
+                </button>
+              </aside>
+            )}
+
+            <div key={routeKind} className="tempo-route-view">
+              {children}
+            </div>
+          </main>
+        </div>
+
+        {!effectiveHideChrome && routeKind === "timetable" && !timetableIsWeek && active && active.person === null && (
+          <div className="tempo-fab-slot">
+            <button
+              type="button"
+              className={`tempo-ext-fab${fabExtended ? "" : " is-collapsed"}`}
+              onClick={() => onAddSession?.()}
+              aria-label={`Add ${sessionWord(active)}`}
+            >
+              <AddIcon size={24} />
+              <span className="label">Add {sessionWord(active)}</span>
+            </button>
+          </div>
+        )}
+
+        {inTopBar && (
+          <div className="tempo-floating-nav-wrap">
+            <nav className="tempo-floating-nav" aria-label="Tempo sections">
+              <button
+                type="button"
+                className="tempo-nav-tab"
+                aria-current={routeKind === "now" ? "page" : undefined}
+                onClick={() => navigate("/")}
+              >
+                <span className="tempo-nav-tab-pill"><ExploreIcon filled={routeKind === "now"} /></span>
+                <span>Now</span>
+              </button>
+              <button
+                type="button"
+                className="tempo-nav-tab"
+                aria-current={routeKind === "timetable" ? "page" : undefined}
+                onClick={() => navigate("/timetable")}
+              >
+                <span className="tempo-nav-tab-pill"><CalendarIcon filled={routeKind === "timetable"} /></span>
+                <span>Timetable</span>
+              </button>
+              <button
+                type="button"
+                className="tempo-nav-tab"
+                aria-current={routeKind === "meetups" ? "page" : undefined}
+                onClick={() => navigate("/meetups")}
+              >
+                <span className="tempo-nav-tab-pill"><LocationPinIcon filled={routeKind === "meetups"} /></span>
+                <span>Meet-ups</span>
+              </button>
+              <button
+                type="button"
+                className="tempo-nav-tab"
+                aria-current={routeKind === "friends" ? "page" : undefined}
+                onClick={() => navigate("/friends")}
+              >
+                <span className="tempo-nav-tab-pill"><GroupIcon filled={routeKind === "friends"} /></span>
+                <span>Friends</span>
+              </button>
+            </nav>
+          </div>
+        )}
+
+        {(feedback || updateAvailable) && (
+          <div className="tempo-snackbar-host" role="status" aria-live="polite">
+            <div className="tempo-snackbar">
+              <span>
+                {updateAvailable
+                  ? "A new version of Tempo is ready."
+                  : feedback?.kind === "changed"
+                    ? feedback.label
+                    : feedback?.kind === "undone"
+                      ? `Undid ${feedback.label}`
+                      : feedback?.text}
+              </span>
+              <div className="tempo-snackbar-actions">
+                {updateAvailable ? (
+                  <button type="button" className="tempo-snackbar-btn" onClick={onApplyUpdate}>
+                    Reload
+                  </button>
+                ) : feedback?.kind === "changed" ? (
+                  <button type="button" className="tempo-snackbar-btn" onClick={() => void undo(feedback.revision)}>
+                    Undo
+                  </button>
+                ) : feedback?.kind === "undone" ? (
+                  <button type="button" className="tempo-snackbar-btn" onClick={() => void redo(feedback.revision)}>
+                    Redo
+                  </button>
+                ) : null}
+                {feedback && !updateAvailable && (
+                  <button
+                    type="button"
+                    className="tempo-snackbar-btn"
+                    onClick={() => dismissFeedback(feedback.id)}
+                  >
+                    Dismiss
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </M3eTheme>
+  );
+}
