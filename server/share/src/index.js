@@ -72,6 +72,13 @@ const RP_ID = "tempo.xdan.cc";
 const SESSION_LIFETIME = 30 * DAY;
 const CHALLENGE_LIFETIME = 5 * 60_000;
 const fromB64url = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4)), (c) => c.charCodeAt(0));
+/** X25519 identity public key: canonical base64url of exactly 32 bytes (43 chars). Encoding only; curve validity is the clients' concern. */
+const isIdentityPub = (value) =>
+  typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value) && b64url(fromB64url(value)) === value;
+/** Sealed-box blob as stored in friend-request payloads and key wraps: "x1." + base64url, opaque to the server. */
+const isSealedBlob = (value, maxLength) =>
+  typeof value === "string" && value.length > 3 && value.length <= maxLength &&
+  value.startsWith("x1.") && /^[A-Za-z0-9_-]+$/.test(value.slice(3));
 const concat = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let i = 0; for (const p of parts) { out.set(p, i); i += p.length; } return out; };
 const digest = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
@@ -357,11 +364,28 @@ async function me(request, env, parts) {
   const sub = parts[3];
   const now = Date.now();
   if (!part && request.method === "GET") {
-    const row = await env.DB.prepare("SELECT profile, profile_rev, created_at FROM accounts WHERE id = ?").bind(id).first();
+    const row = await env.DB.prepare("SELECT profile, profile_rev, created_at, identity_pub FROM accounts WHERE id = ?").bind(id).first();
     if (!row) return problem(401, "Signed out");
     const shares = await env.DB.prepare("SELECT id FROM shares WHERE account_id = ? AND deleted_at IS NULL").bind(id).all();
-    return json({ accountId: id, createdAt: row.created_at, profileRev: row.profile_rev,
+    return json({ accountId: id, createdAt: row.created_at, profileRev: row.profile_rev, identityPub: row.identity_pub || null,
       profile: row.profile ? b64url(new Uint8Array(row.profile)) : null, shares: shares.results.map((r) => r.id) });
+  }
+  if (part === "identity" && request.method === "PUT") {
+    const limited = await rateLimit(env, "identity_put", id, 15, 10 * 60_000);
+    if (limited) return limited;
+    const body = await request.json().catch(() => ({}));
+    if (!isIdentityPub(body.publicKey)) return problem(400, "Bad identity key");
+    // First-write-wins: legitimate clients always derive the same key from the
+    // vault, so a differing value means session misuse or a vault change.
+    const res = await env.DB.prepare(
+      "UPDATE accounts SET identity_pub = ?, identity_updated_at = ? WHERE id = ? AND identity_pub IS NULL"
+    ).bind(body.publicKey, now, id).run();
+    if (res.meta?.changes) return new Response(null, { status: 204 });
+    const row = await env.DB.prepare("SELECT identity_pub FROM accounts WHERE id = ?").bind(id).first();
+    if (!row) return problem(401, "Signed out");
+    if (row.identity_pub === body.publicKey) return new Response(null, { status: 204 });
+    logEvent("warn", "identity_conflict", { status: 409 });
+    return problem(409, "A different identity key is already published for this account.");
   }
   if (part === "profile" && request.method === "PUT") {
     const limited = await rateLimit(env, "profile_put", id, 30, 10 * 60_000);
@@ -524,6 +548,8 @@ async function me(request, env, parts) {
       env.DB.prepare("DELETE FROM vaults WHERE account_id = ?").bind(id),
       env.DB.prepare("DELETE FROM friendships WHERE account_id = ? OR friend_id = ?").bind(id, id),
       env.DB.prepare("DELETE FROM friend_requests WHERE from_account = ? OR to_account = ?").bind(id, id),
+      // Wraps to/from this account, plus group-key wraps for groups it owns (about to be tombstoned).
+      env.DB.prepare("DELETE FROM key_wraps WHERE to_account = ? OR from_account = ? OR context_id IN (SELECT id FROM groups WHERE owner_id = ?)").bind(id, id, id),
       env.DB.prepare("DELETE FROM invites WHERE account_id = ?").bind(id),
       env.DB.prepare("UPDATE groups SET rev = rev + 1 WHERE id IN (SELECT group_id FROM group_members WHERE account_id = ?) AND owner_id != ? AND deleted_at IS NULL").bind(id, id),
       env.DB.prepare("DELETE FROM group_members WHERE account_id = ? OR group_id IN (SELECT id FROM groups WHERE owner_id = ?)").bind(id, id),
@@ -552,16 +578,16 @@ async function friends(request, env, parts) {
     const limited = await rateLimit(env, "friends_get", me, 60, 60_000);
     if (limited) return limited;
     const friendRows = await env.DB.prepare(
-      "SELECT a.id, a.profile, a.profile_rev, h.handle, h.display_name FROM friendships f JOIN accounts a ON a.id = f.friend_id LEFT JOIN handles h ON h.account_id = f.friend_id WHERE f.account_id = ?"
+      "SELECT a.id, a.profile, a.profile_rev, a.identity_pub, h.handle, h.display_name FROM friendships f JOIN accounts a ON a.id = f.friend_id LEFT JOIN handles h ON h.account_id = f.friend_id WHERE f.account_id = ?"
     ).bind(me).all();
     const incoming = await env.DB.prepare(
-      "SELECT r.id, r.from_account, r.payload, a.profile, h.handle, h.display_name FROM friend_requests r JOIN accounts a ON a.id = r.from_account LEFT JOIN handles h ON h.account_id = r.from_account WHERE r.to_account = ?"
+      "SELECT r.id, r.from_account, r.payload, a.profile, a.identity_pub, h.handle, h.display_name FROM friend_requests r JOIN accounts a ON a.id = r.from_account LEFT JOIN handles h ON h.account_id = r.from_account WHERE r.to_account = ?"
     ).bind(me).all();
     const outgoing = await env.DB.prepare("SELECT id, to_account FROM friend_requests WHERE from_account = ?").bind(me).all();
     const blob = (b) => (b ? b64url(new Uint8Array(b)) : null);
     return json({
-      friends: friendRows.results.map((r) => ({ accountId: r.id, profile: blob(r.profile), profileRev: r.profile_rev, handle: r.handle || null, displayName: r.display_name || null })),
-      incoming: incoming.results.map((r) => ({ id: r.id, accountId: r.from_account, payload: r.payload, profile: blob(r.profile), handle: r.handle || null, displayName: r.display_name || null })),
+      friends: friendRows.results.map((r) => ({ accountId: r.id, profile: blob(r.profile), profileRev: r.profile_rev, identityPub: r.identity_pub || null, handle: r.handle || null, displayName: r.display_name || null })),
+      incoming: incoming.results.map((r) => ({ id: r.id, accountId: r.from_account, payload: r.payload, profile: blob(r.profile), identityPub: r.identity_pub || null, handle: r.handle || null, displayName: r.display_name || null })),
       outgoing: outgoing.results.map((r) => ({ id: r.id, accountId: r.to_account })),
     });
   }
@@ -589,8 +615,19 @@ async function friends(request, env, parts) {
       if (already) return json({ status: "friends", accountId: targetRow.account_id, alreadyFriends: true });
       const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM friendships WHERE account_id = ?").bind(targetRow.account_id).first();
       if (count.n >= MAX_FRIENDS) return problem(409, "They have the most friends Tempo allows.");
-      await env.DB.prepare("INSERT OR IGNORE INTO friend_requests (id, from_account, to_account, payload, created_at) VALUES (?, ?, ?, '', ?)")
-        .bind(random(16), me, targetRow.account_id, now).run();
+      // Optional sealed profile key ("x1." blob) for the recipient's identity
+      // key; absent (0.8.1, or recipient hasn't published one) stores '' as before.
+      let payload = "";
+      if (body.payload !== undefined) {
+        if (!isSealedBlob(body.payload, 300)) return problem(400, "Bad request");
+        payload = body.payload;
+      }
+      // Upsert on UNIQUE(from_account, to_account) so re-sending refreshes the
+      // payload without clobbering the existing request's id/created_at.
+      await env.DB.prepare(
+        `INSERT INTO friend_requests (id, from_account, to_account, payload, created_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(from_account, to_account) DO UPDATE SET payload = excluded.payload`
+      ).bind(random(16), me, targetRow.account_id, payload, now).run();
       return json({ status: "requested", accountId: targetRow.account_id }, 201);
     }
     if (typeof body.payload !== "string" || body.payload.length > 300) return problem(400, "Bad request");
@@ -601,8 +638,12 @@ async function friends(request, env, parts) {
     if (already) return json({ status: "friends", accountId: invite.account_id });
     const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM friendships WHERE account_id = ?").bind(invite.account_id).first();
     if (count.n >= MAX_FRIENDS) return problem(409, "They have the most friends Tempo allows.");
-    await env.DB.prepare("INSERT OR REPLACE INTO friend_requests (id, from_account, to_account, payload, created_at) VALUES (?, ?, ?, ?, ?)")
-      .bind(random(16), me, invite.account_id, body.payload, now).run();
+    // Same upsert as the handle branch: refresh the payload on re-send without
+    // clobbering the existing request's id/created_at (INSERT OR REPLACE did).
+    await env.DB.prepare(
+      `INSERT INTO friend_requests (id, from_account, to_account, payload, created_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(from_account, to_account) DO UPDATE SET payload = excluded.payload`
+    ).bind(random(16), me, invite.account_id, body.payload, now).run();
     return json({ status: "requested", accountId: invite.account_id }, 201);
   }
   if (step === "accept" && request.method === "POST" && target) {
@@ -621,9 +662,11 @@ async function friends(request, env, parts) {
     const limited = await rateLimit(env, "friend_mutate", me, 60, 10 * 60_000);
     if (limited) return limited;
     // Unfriend, decline or cancel: removes friendship and requests between the two accounts, both ways.
+    // Profile-key wraps between them go too; group-key wraps stay while they still share a group.
     await env.DB.batch([
       env.DB.prepare("DELETE FROM friendships WHERE (account_id = ? AND friend_id = ?) OR (account_id = ? AND friend_id = ?)").bind(me, target, target, me),
       env.DB.prepare("DELETE FROM friend_requests WHERE (from_account = ? AND to_account = ?) OR (from_account = ? AND to_account = ?)").bind(me, target, target, me),
+      env.DB.prepare("DELETE FROM key_wraps WHERE kind = 'profile-key' AND ((from_account = ? AND to_account = ?) OR (from_account = ? AND to_account = ?))").bind(me, target, target, me),
     ]);
     return new Response(null, { status: 204 });
   }
@@ -655,11 +698,21 @@ async function groups(request, env, parts) {
     if (ids.length) {
       const placeholders = ids.map(() => "?").join(",");
       const memberRows = await env.DB.prepare(
-        `SELECT group_id, account_id, entry_blob FROM group_members WHERE group_id IN (${placeholders}) ORDER BY joined_at ASC`
+        `SELECT m.group_id, m.account_id, m.entry_blob, a.identity_pub, h.handle, h.display_name
+         FROM group_members m
+         LEFT JOIN accounts a ON a.id = m.account_id
+         LEFT JOIN handles h ON h.account_id = m.account_id
+         WHERE m.group_id IN (${placeholders}) ORDER BY m.joined_at ASC`
       ).bind(...ids).all();
       for (const m of memberRows.results) {
         if (!membersByGroup.has(m.group_id)) membersByGroup.set(m.group_id, []);
-        membersByGroup.get(m.group_id).push({ accountId: m.account_id, entryBlob: b64url(new Uint8Array(m.entry_blob)) });
+        membersByGroup.get(m.group_id).push({
+          accountId: m.account_id,
+          entryBlob: b64url(new Uint8Array(m.entry_blob)),
+          identityPub: m.identity_pub || null,
+          handle: m.handle || null,
+          displayName: m.display_name || null,
+        });
       }
     }
     return json({
@@ -730,6 +783,8 @@ async function groups(request, env, parts) {
     if (group.owner_id === me) return problem(400, "Delete the group instead of leaving it.");
     await env.DB.batch([
       env.DB.prepare("DELETE FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, me),
+      // This group's key wraps to/from the leaver; profile-key wraps (friendship) stay.
+      env.DB.prepare("DELETE FROM key_wraps WHERE kind = 'group-key' AND context_id = ? AND (to_account = ? OR from_account = ?)").bind(id, me, me),
       env.DB.prepare("UPDATE groups SET rev = rev + 1 WHERE id = ? AND deleted_at IS NULL").bind(id),
     ]);
     return new Response(null, { status: 204 });
@@ -741,6 +796,7 @@ async function groups(request, env, parts) {
     if (target === me) return problem(400, "Delete the group instead of removing yourself.");
     await env.DB.batch([
       env.DB.prepare("DELETE FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, target),
+      env.DB.prepare("DELETE FROM key_wraps WHERE kind = 'group-key' AND context_id = ? AND (to_account = ? OR from_account = ?)").bind(id, target, target),
       env.DB.prepare("UPDATE groups SET rev = rev + 1 WHERE id = ? AND deleted_at IS NULL").bind(id),
     ]);
     return new Response(null, { status: 204 });
@@ -752,8 +808,86 @@ async function groups(request, env, parts) {
     await env.DB.batch([
       env.DB.prepare("UPDATE groups SET deleted_at = ?, name_blob = X'' WHERE id = ?").bind(now, id),
       env.DB.prepare("DELETE FROM group_members WHERE group_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM key_wraps WHERE kind = 'group-key' AND context_id = ?").bind(id),
       env.DB.prepare("DELETE FROM messages WHERE thread_id = ?").bind(id),
     ]);
+    return new Response(null, { status: 204 });
+  }
+  return problem(405, "Method not allowed");
+}
+
+const MAX_KEY_WRAP_BATCH = 50;
+
+/**
+ * Key-wrap mailbox: sealed profile/group keys deposited for friends and group
+ * members, who collect and ack them. Blobs are opaque; the server only checks
+ * the relationship entitles the recipient to the key being wrapped.
+ */
+async function keyWraps(request, env, parts) {
+  const me = await account(env, request);
+  if (!me) return problem(401, "Signed out");
+  const now = Date.now();
+  const id = parts[2];
+  if (!id && request.method === "POST") {
+    const limited = await rateLimit(env, "key_wraps_post", me, 30, 10 * 60_000);
+    if (limited) return limited;
+    const body = await request.json().catch(() => ({}));
+    if (!Array.isArray(body.wraps) || body.wraps.length === 0 || body.wraps.length > MAX_KEY_WRAP_BATCH) {
+      return problem(400, "Bad request");
+    }
+    const authorised = new Map(); // "kind|to|context" -> bool, within this batch
+    const results = [];
+    for (const wrap of body.wraps) {
+      const toAccount = wrap && typeof wrap === "object" ? wrap.toAccount : null;
+      const kind = wrap && typeof wrap === "object" ? wrap.kind : null;
+      const contextId = wrap && typeof wrap === "object" && wrap.contextId !== undefined ? wrap.contextId : "";
+      const reject = (error) => results.push({ toAccount: toAccount ?? null, kind: kind ?? null, contextId, accepted: false, error });
+      if (kind !== "profile-key" && kind !== "group-key") { reject("invalid_kind"); continue; }
+      if (typeof toAccount !== "string" || !ID.test(toAccount) || toAccount === me) { reject("invalid_recipient"); continue; }
+      if (typeof contextId !== "string" || (kind === "profile-key" ? contextId !== "" : !ID.test(contextId))) { reject("invalid_context"); continue; }
+      if (!isSealedBlob(wrap.blob, 512)) { reject("invalid_blob"); continue; }
+      const cacheKey = `${kind}|${toAccount}|${contextId}`;
+      if (!authorised.has(cacheKey)) {
+        const row = kind === "profile-key"
+          ? await env.DB.prepare("SELECT 1 FROM friendships WHERE account_id = ? AND friend_id = ?").bind(me, toAccount).first()
+          : await env.DB.prepare(
+              `SELECT 1 FROM group_members mine
+               JOIN group_members theirs ON theirs.group_id = mine.group_id AND theirs.account_id = ?
+               JOIN groups g ON g.id = mine.group_id AND g.deleted_at IS NULL
+               WHERE mine.group_id = ? AND mine.account_id = ?`
+            ).bind(toAccount, contextId, me).first();
+        authorised.set(cacheKey, !!row);
+      }
+      if (!authorised.get(cacheKey)) { reject(kind === "profile-key" ? "not_friends" : "not_group_members"); continue; }
+      // Upsert on the unique tuple: re-depositing refreshes blob + expiry,
+      // keeping the original row id/created_at.
+      await env.DB.prepare(
+        `INSERT INTO key_wraps (id, to_account, from_account, kind, context_id, blob, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(to_account, from_account, kind, context_id)
+         DO UPDATE SET blob = excluded.blob, expires_at = excluded.expires_at`
+      ).bind(random(16), toAccount, me, kind, contextId, wrap.blob, now, now + LIFETIME).run();
+      results.push({ toAccount, kind, contextId, accepted: true });
+    }
+    return json({ results });
+  }
+  if (!id && request.method === "GET") {
+    const limited = await rateLimit(env, "key_wraps_get", me, 60, 60_000);
+    if (limited) return limited;
+    const rows = await env.DB.prepare(
+      "SELECT id, from_account, kind, context_id, blob, created_at FROM key_wraps WHERE to_account = ? AND expires_at > ? ORDER BY created_at ASC"
+    ).bind(me, now).all();
+    return json({
+      wraps: rows.results.map((r) => ({
+        id: r.id, fromAccount: r.from_account, kind: r.kind, contextId: r.context_id, blob: r.blob, createdAt: r.created_at,
+      })),
+    });
+  }
+  if (id && parts.length === 3 && request.method === "DELETE") {
+    const limited = await rateLimit(env, "key_wraps_ack", me, 300, 10 * 60_000);
+    if (limited) return limited;
+    // Ack: recipient-only, and 204 even if already gone (idempotent collect).
+    await env.DB.prepare("DELETE FROM key_wraps WHERE id = ? AND to_account = ?").bind(id, me).run();
     return new Response(null, { status: 204 });
   }
   return problem(405, "Method not allowed");
@@ -856,7 +990,9 @@ async function handles(request, env, parts) {
   if (limited) return limited;
   const h = cleanHandle(raw);
   if (!HANDLE.test(h)) return problem(400, "Handles use 3–24 lowercase letters, numbers, or underscores.");
-  const row = await env.DB.prepare("SELECT account_id, handle, display_name FROM handles WHERE handle = ?").bind(h).first();
+  const row = await env.DB.prepare(
+    "SELECT h.account_id, h.handle, h.display_name, a.identity_pub FROM handles h LEFT JOIN accounts a ON a.id = h.account_id WHERE h.handle = ?"
+  ).bind(h).first();
   if (!row) return problem(404, "No account found with that handle");
   const isSelf = row.account_id === me;
   const rel = isSelf ? null : await env.DB.prepare("SELECT 1 FROM friendships WHERE account_id = ? AND friend_id = ?").bind(me, row.account_id).first();
@@ -865,6 +1001,7 @@ async function handles(request, env, parts) {
     accountId: row.account_id,
     handle: row.handle,
     displayName: row.display_name,
+    identityPub: row.identity_pub || null,
     isFriend: !!rel,
     isSelf,
     outgoingRequest: !!out,
@@ -882,6 +1019,7 @@ async function api(request, env, url) {
   if (parts[1] === "friends") return friends(request, env, parts);
   if (parts[1] === "handles") return handles(request, env, parts);
   if (parts[1] === "groups") return groups(request, env, parts);
+  if (parts[1] === "key-wraps") return keyWraps(request, env, parts);
   if (parts[1] === "chat") return chat(request, env, parts);
   if (parts[1] === "auth") return auth(request, env, parts[2]);
   if (parts[1] === "me") return me(request, env, parts);
@@ -1090,7 +1228,7 @@ export default {
     if (url.pathname === "/") return Response.redirect("https://xdan.cc/tempo", 302);
     return new Response("Tempo shares timetables privately. Get Tempo at https://xdan.cc/tempo", { status: 404 });
   },
-  // Daily: remove expired snapshots, sessions, challenges, invites, rate limits, messages and old tombstones.
+  // Daily: remove expired snapshots, sessions, challenges, invites, rate limits, messages, key wraps and old tombstones.
   async scheduled(event, env) {
     const now = Date.now();
     await env.DB.batch([
@@ -1100,6 +1238,7 @@ export default {
       env.DB.prepare("DELETE FROM challenges WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM invites WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM messages WHERE expires_at < ?").bind(now),
+      env.DB.prepare("DELETE FROM key_wraps WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM rate_limits WHERE reset_at < ?").bind(now),
     ]);
   },
