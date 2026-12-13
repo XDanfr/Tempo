@@ -3,7 +3,9 @@ import { decodeTransferBytes } from "../core/codec";
 import {
   BlockStyle,
   ExpressiveFeel,
+  isScopedTimetableSetup,
   minuteLabel,
+  onboardingStepIds,
   parseMinute,
   ProgressMode,
   PURPOSE_META,
@@ -77,15 +79,17 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
   const [feel, setFeel] = useState<ExpressiveFeel>(timetable.appearance.feel);
   const [showIcons, setShowIcons] = useState(timetable.appearance.showIcons);
   const [showLocations, setShowLocations] = useState(timetable.appearance.showLocations);
-  const [progressMode, setProgressMode] = useState<ProgressMode>("CELEBRATIONS");
+  const [progressMode, setProgressMode] = useState<ProgressMode>(timetable.progress ?? "CELEBRATIONS");
   const [achievementsOn, setAchievementsOn] = useState(collection?.achievements ?? true);
   const [importCandidate, setImportCandidate] = useState<Timetable | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  // A new timetable created from within the app gets a scoped setup:
+  // purpose/days/periods/subjects/theme only — no account step, no
+  // celebrations step. First-run keeps the full flow.
+  const scoped = collection ? isScopedTimetableSetup(collection) : false;
   const includePeriods = purpose === "SCHOOL" || purpose === "COLLEGE";
-  const steps = includePeriods
-    ? ["welcome", "purpose", "days", "periods", "subjects", "theme", "progress", "done"]
-    : ["welcome", "purpose", "days", "subjects", "theme", "progress", "done"];
+  const steps = onboardingStepIds(scoped, includePeriods);
 
   const currentStepId = steps[step] ?? "welcome";
   const canSwitchExisting = (collection?.timetables.length ?? 0) > 1;
@@ -112,7 +116,8 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
     const span = PURPOSE_DEFAULTS[p];
     setStartStr(minuteLabel(span.start));
     setEndStr(minuteLabel(span.end));
-    if (name === "My timetable" || Object.values(PURPOSE_META).some((m) => m.label === name)) {
+    // In scoped setup the name was chosen at creation — don't overwrite it.
+    if (!scoped && (name === "My timetable" || Object.values(PURPOSE_META).some((m) => m.label === name))) {
       setName(PURPOSE_META[p].label);
     }
   };
@@ -164,8 +169,10 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
     const end = parseMinute(endStr) ?? 990;
     const safeSpan: TimeSpan = end > start ? { start, end } : { start: 540, end: 990 };
 
-    await setProgress(progressMode);
-    await setAchievements(achievementsOn);
+    if (!scoped) {
+      await setProgress(progressMode);
+      await setAchievements(achievementsOn);
+    }
     await update(null, (t) => ({
       ...t,
       name: name.trim() || "My timetable",
@@ -179,8 +186,15 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
       subjects,
       cycle: { weeks: cycleWeeks, anchorDate },
       appearance: { ...t.appearance, preset, mode, blockStyle, feel, showIcons, showLocations },
-      progress: progressMode,
+      progress: scoped ? t.progress : progressMode,
     }));
+  };
+
+  // Scoped setup escape hatch: keep the inherited/default settings, mark
+  // the timetable onboarded and land in the app on it. Also the way out if
+  // setup was abandoned mid-flow and the app relaunched into it.
+  const skipSetup = async () => {
+    await update(null, (t) => ({ ...t, onboarded: true, onboardingStep: 3, setupStep: null }));
   };
 
   const showChromeProgress = currentStepId !== "welcome" && currentStepId !== "done";
@@ -190,9 +204,13 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
       <div className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
         {showChromeProgress && (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-            <button type="button" className="tempo-icon-pill tempo-pressable" aria-label="Back" onClick={() => setStep((s) => Math.max(0, s - 1))}>
-              ←
-            </button>
+            {step > 0 ? (
+              <button type="button" className="tempo-icon-pill tempo-pressable" aria-label="Back" onClick={() => setStep((s) => Math.max(0, s - 1))}>
+                ←
+              </button>
+            ) : (
+              <span style={{ width: 40 }} />
+            )}
             <div className="tempo-progress-track" style={{ flex: 1 }}>
               <div className="tempo-progress-fill" style={{ width: `${(step / (steps.length - 1)) * 100}%` }} />
             </div>
@@ -302,14 +320,16 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                 );
               })}
             </div>
-            <button
-              type="button"
-              className="tempo-text-action"
-              style={{ alignSelf: "flex-start" }}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Import a Tempo timetable instead
-            </button>
+            {!scoped && (
+              <button
+                type="button"
+                className="tempo-text-action"
+                style={{ alignSelf: "flex-start" }}
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Import a Tempo timetable instead
+              </button>
+            )}
             <input
               ref={fileInputRef}
               type="file"
@@ -669,9 +689,15 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
 
         {currentStepId !== "welcome" && (
           <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 6 }}>
-            <button type="button" className="tempo-pill-btn outlined" onClick={() => setStep((s) => Math.max(0, s - 1))}>
-              Back
-            </button>
+            {scoped && step === 0 ? (
+              <button type="button" className="tempo-pill-btn outlined" onClick={() => void skipSetup()}>
+                Skip setup
+              </button>
+            ) : (
+              <button type="button" className="tempo-pill-btn outlined" onClick={() => setStep((s) => Math.max(0, s - 1))}>
+                Back
+              </button>
+            )}
             {currentStepId === "done" ? (
               <button type="button" className="tempo-pill-btn" onClick={() => void finishOnboarding()}>
                 Open my schedule
@@ -682,6 +708,11 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
               </button>
             )}
           </div>
+        )}
+        {scoped && canSwitchExisting && (
+          <button type="button" className="tempo-text-action" style={{ alignSelf: "center" }} onClick={() => setShowTimetables(true)}>
+            Switch existing timetable
+          </button>
         )}
       </div>
 
