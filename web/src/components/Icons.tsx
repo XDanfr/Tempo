@@ -1,0 +1,563 @@
+import type { ReactNode } from "react";
+
+interface IconProps {
+  size?: number;
+  filled?: boolean;
+}
+
+export function HomeIcon({ size = 22, filled = false }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth={filled ? 0 : 1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {filled ? (
+        <path d="M12 3 4 9.5V20a1 1 0 0 0 1 1h5v-6h4v6h5a1 1 0 0 0 1-1V9.5L12 3Z" />
+      ) : (
+        <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1v-9.5Z" />
+      )}
+    </svg>
+  );
+}
+
+export function CalendarIcon({ size = 22, filled = false }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="16" rx="3" fill={filled ? "currentColor" : "none"} />
+      <path d="M8 3v4M16 3v4" />
+      <path d="M3 10h18" stroke={filled ? "var(--md-sys-color-secondary-container, #1c2817)" : "currentColor"} />
+    </svg>
+  );
+}
+
+export function ExploreIcon({ size = 22, filled = false }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9.2" />
+      <polygon
+        points="15.8,8.2 13.7,13.7 8.2,15.8 10.3,10.3"
+        fill={filled ? "var(--md-sys-color-secondary-container, #1c2817)" : "currentColor"}
+        stroke="none"
+      />
+    </svg>
+  );
+}
+
+export function LocationPinIcon({ size = 22, filled = false }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 21s-6.5-5.4-6.5-11a6.5 6.5 0 1 1 13 0c0 5.6-6.5 11-6.5 11Z" />
+      <circle
+        cx="12"
+        cy="10"
+        r="2.4"
+        fill={filled ? "var(--md-sys-color-secondary-container, #1c2817)" : "none"}
+        stroke={filled ? "none" : "currentColor"}
+      />
+    </svg>
+  );
+}
+
+export function AddLocationIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 21s-6-5-6-10.5a6 6 0 0 1 7.2-5.9" />
+      <path d="M17.8 11.4c-.4 4.7-5.8 9.6-5.8 9.6" />
+      <circle cx="12" cy="10.5" r="2.1" />
+      <path d="M18.5 3.5v5M16 6h5" />
+    </svg>
+  );
+}
+
+export function GroupIcon({ size = 22, filled = false }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="9" cy="8.5" r="3.1" />
+      <path d="M3.2 19c0-3 2.6-4.8 5.8-4.8s5.8 1.8 5.8 4.8Z" />
+      <circle cx="16.5" cy="9.2" r="2.4" />
+      <path d="M16.2 14.3c2.5.1 4.6 1.5 4.6 4.7h-3.8" />
+    </svg>
+  );
+}
+
+export function PersonAddIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="10" cy="8" r="3.5" />
+      <path d="M3.5 19.5c0-3.2 2.9-5.2 6.5-5.2s6.5 2 6.5 5.2" />
+      <path d="M19 8.5v5M16.5 11h5" />
+    </svg>
+  );
+}
+
+export function GroupAddIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="8.5" cy="9" r="3" />
+      <path d="M3 19c0-2.7 2.5-4.4 5.5-4.4s5.5 1.7 5.5 4.4" />
+      <circle cx="14.5" cy="9.5" r="2.2" opacity="0.7" />
+      <path d="M19.5 7v5M17 9.5h5" />
+    </svg>
+  );
+}
+
+export function StarIcon({ size = 18, filled = false }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m12 3.2 2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9-4.3-4.1 5.9-.8Z" />
+    </svg>
+  );
+}
+
+export function SendNavIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m21 3-9.5 18-2.6-6.9L2 11.5 21 3Z" />
+    </svg>
+  );
+}
+
+export function DirectionsIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="4.5" y="4.5" width="15" height="15" rx="2.5" transform="rotate(45 12 12)" />
+      <path d="M9.5 14v-3h5M12.5 8.8 14.8 11l-2.3 2.2" />
+    </svg>
+  );
+}
+
+export function ChatBubbleIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v9a2.5 2.5 0 0 1-2.5 2.5H8l-4 3.5Z" />
+      <path d="M8 8.5h8M8 12h5" />
+    </svg>
+  );
+}
+
+export function InfoIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 16v-4.5M12 8.2h.01" />
+    </svg>
+  );
+}
+
+export function TrashIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5a1.5 1.5 0 0 0 1.5 1.5h6a1.5 1.5 0 0 0 1.5-1.5L17.5 7" />
+      <path d="M10 11v5.5M14 11v5.5" />
+    </svg>
+  );
+}
+
+export function CloseIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.1} strokeLinecap="round" aria-hidden="true">
+      <path d="m6 6 12 12M18 6 6 18" />
+    </svg>
+  );
+}
+
+export function LockIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="5" y="10.5" width="14" height="10" rx="2.5" />
+      <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+    </svg>
+  );
+}
+
+export function LinkIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M10 13a4.5 4.5 0 0 0 6.4 0l2.1-2.1a4.5 4.5 0 0 0-6.4-6.4L10.8 5.8" />
+      <path d="M14 11a4.5 4.5 0 0 0-6.4 0l-2.1 2.1a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2" />
+    </svg>
+  );
+}
+
+export function CheckIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.3} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </svg>
+  );
+}
+
+export function AddIcon({ size = 22 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden="true">
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  );
+}
+
+export function ExpandMoreIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+export function MoreVertIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <circle cx="12" cy="5.5" r="1.75" />
+      <circle cx="12" cy="12" r="1.75" />
+      <circle cx="12" cy="18.5" r="1.75" />
+    </svg>
+  );
+}
+
+export function ArrowBackIcon({ size = 22 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M19 12H5M12 19l-7-7 7-7" />
+    </svg>
+  );
+}
+
+export function BookmarksIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 4h11a2 2 0 0 1 2 2v14l-5.5-3.2L8 20V6a2 2 0 0 0-2-2Z" />
+      <path d="M4 7v12a2 2 0 0 0 2 2" />
+    </svg>
+  );
+}
+
+export function PersonIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6" />
+    </svg>
+  );
+}
+
+export function SettingsIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="3" />
+      <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.42 1.09H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+    </svg>
+  );
+}
+
+export function MenuIcon({ size = 22 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+      <path d="M4 7h16M4 12h16M4 17h16" />
+    </svg>
+  );
+}
+
+/** Material Icons Outlined `local_fire_department`, as used for streaks on Android. */
+export function FlameIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M16 6l-.44.55c-.42.52-.98.75-1.54.75C13 7.3 12 6.52 12 5.3V2S4 6 4 13c0 4.42 3.58 8 8 8s8-3.58 8-8c0-2.96-1.61-5.62-4-7zm-4 13c-1.1 0-2-.87-2-1.94 0-.51.2-.99.58-1.36L12 14.32l1.43 1.39c.37.37.57.85.57 1.36C14 18.13 13.1 19 12 19zm3.96-1.5c.04-.36.22-1.89-1.13-3.22L12 11.5l-2.83 2.78C7.81 15.62 8 17.16 8.04 17.5 6.79 16.4 6 14.79 6 13c0-3.16 2.13-5.65 4.03-7.25.23 1.99 1.93 3.54 3.97 3.54.78 0 1.54-.23 2.18-.66C17.34 9.78 18 11.35 18 13c0 1.79-.79 3.4-2.04 4.5z" />
+    </svg>
+  );
+}
+
+/** Material Icons Outlined `task_alt`. */
+export function TaskAltIcon({ size = 22 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M22 5.18 10.59 16.6l-4.24-4.24 1.41-1.41 2.83 2.83 10-10L22 5.18zm-2.21 5.04c.13.57.21 1.17.21 1.78 0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8c1.58 0 3.04.46 4.28 1.25l1.44-1.44C16.1 2.67 14.13 2 12 2 6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10c0-1.19-.22-2.33-.6-3.39l-1.61 1.61z" />
+    </svg>
+  );
+}
+
+/** Material Icons Outlined `check`. */
+export function CheckFilledIcon({ size = 22 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M9 16.17 4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" />
+    </svg>
+  );
+}
+
+function buildScallopPath(lobes = 10, rValley = 16.5, rControl = 20.4): string {
+  const step = (Math.PI * 2) / lobes;
+  const points: string[] = [];
+  for (let i = 0; i < lobes; i++) {
+    const a1 = i * step - Math.PI / 2;
+    const aMid = a1 + step / 2;
+    const a2 = (i + 1) * step - Math.PI / 2;
+    const x1 = 20 + Math.cos(a1) * rValley;
+    const y1 = 20 + Math.sin(a1) * rValley;
+    const cx = 20 + Math.cos(aMid) * rControl;
+    const cy = 20 + Math.sin(aMid) * rControl;
+    const x2 = 20 + Math.cos(a2) * rValley;
+    const y2 = 20 + Math.sin(a2) * rValley;
+    if (i === 0) points.push(`M ${x1.toFixed(2)} ${y1.toFixed(2)}`);
+    points.push(`Q ${cx.toFixed(2)} ${cy.toFixed(2)} ${x2.toFixed(2)} ${y2.toFixed(2)}`);
+  }
+  points.push("Z");
+  return points.join(" ");
+}
+
+const SCALLOP_9_PATH = buildScallopPath(9);
+const SCALLOP_6_PATH = buildScallopPath(6);
+
+const FRIEND_PASTEL_COLOURS = [
+  "#96cbff",
+  "#ffb3a7",
+  "#ffd394",
+  "#a9c7ff",
+  "#99dec9",
+  "#ffb6d0",
+  "#9ce6d4",
+  "#d9bfff",
+];
+
+export function avatarPastelColour(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = ((hash << 5) - hash + name.charCodeAt(i)) | 0;
+  }
+  return FRIEND_PASTEL_COLOURS[Math.abs(hash) % FRIEND_PASTEL_COLOURS.length];
+}
+
+export function FriendAvatarStack({
+  names,
+  maxVisible = 3,
+  suffixText,
+}: {
+  names: string[];
+  maxVisible?: number;
+  suffixText?: string;
+}) {
+  if (names.length === 0) return null;
+  const shown = names.slice(0, maxVisible);
+  return (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+      <span className="tempo-avatar-stack" aria-hidden="true">
+        {shown.map((n, i) => (
+          <span
+            key={`${n}-${i}`}
+            className="tempo-avatar-circle"
+            style={{ background: avatarPastelColour(n) }}
+          >
+            {(n.trim()[0] ?? "?").toUpperCase()}
+          </span>
+        ))}
+      </span>
+      {suffixText && <span style={{ fontSize: 12, fontWeight: 600 }}>{suffixText}</span>}
+    </span>
+  );
+}
+
+export function ScallopedBadge({
+  size = 40,
+  fill = "var(--md-sys-color-tertiary-container, #dfd0ff)",
+  color = "var(--md-sys-color-on-tertiary-container, #1d1033)",
+  lobes = 9,
+  children,
+}: {
+  size?: number;
+  fill?: string;
+  color?: string;
+  lobes?: 6 | 9;
+  children?: ReactNode;
+}) {
+  const path = lobes === 6 ? SCALLOP_6_PATH : SCALLOP_9_PATH;
+  return (
+    <span
+      className="tempo-scallop-wrap"
+      style={{
+        position: "relative",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: size,
+        height: size,
+        color,
+        flexShrink: 0,
+      }}
+    >
+      <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true" style={{ display: "block" }}>
+        <path d={path} fill={fill} />
+      </svg>
+      <span
+        style={{
+          position: "absolute",
+          inset: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontWeight: 700,
+          fontSize: Math.round(size * 0.4),
+          lineHeight: 1,
+        }}
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
+
+export function SpinningShapeBadge({
+  size = 56,
+  fill = "var(--md-sys-color-on-primary-container)",
+  color = "var(--md-sys-color-primary-container)",
+  children,
+}: {
+  size?: number;
+  fill?: string;
+  color?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <span
+      className="tempo-spin-slow"
+      style={{
+        position: "relative",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: size,
+        height: size,
+        color,
+        flexShrink: 0,
+      }}
+    >
+      <svg className="tempo-spin-bg" width={size} height={size} viewBox="0 0 40 40" aria-hidden="true" style={{ display: "block" }}>
+        <path d={SCALLOP_9_PATH} fill={fill} />
+      </svg>
+      <span
+        style={{
+          position: "absolute",
+          inset: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
+
+export function CircularProgressRing({
+  progress,
+  size = 64,
+  stroke = 4.5,
+  children,
+}: {
+  progress: number;
+  size?: number;
+  stroke?: number;
+  children?: ReactNode;
+}) {
+  const clamped = Math.max(0, Math.min(1, progress));
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  return (
+    <span
+      style={{
+        position: "relative",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: size,
+        height: size,
+        flexShrink: 0,
+      }}
+    >
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" style={{ transform: "rotate(-90deg)" }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeOpacity={0.22} strokeWidth={stroke} />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={r}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={c}
+          strokeDashoffset={c * (1 - clamped)}
+        />
+      </svg>
+      <span
+        style={{
+          position: "absolute",
+          inset: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
+
+export function KeyIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="7.5" cy="15.5" r="4.5" />
+      <path d="m21 2-9.6 9.6M15.5 7.5l3 3M18 5l2.5 2.5" />
+    </svg>
+  );
+}
+
+export function PaletteIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3a9 9 0 0 0 0 18 1.8 1.8 0 0 0 1.8-1.8c0-.46-.18-.89-.46-1.22-.27-.32-.44-.74-.44-1.2a1.8 1.8 0 0 1 1.8-1.8H17a4 4 0 0 0 4-4c0-4.97-4.03-9-9-9Z" />
+      <circle cx="7.5" cy="10.5" r="1" fill="currentColor" />
+      <circle cx="10.5" cy="7.5" r="1" fill="currentColor" />
+      <circle cx="15.5" cy="8.5" r="1" fill="currentColor" />
+    </svg>
+  );
+}
+
+export function CloudDoneIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6.5 19a4.5 4.5 0 0 1-.4-9 6 6 0 0 1 11.6-1.5A4 4 0 0 1 18.5 19Z" />
+      <path d="m9.5 13.5 2 2 4-4" />
+    </svg>
+  );
+}
+
+export function CloudOffIcon({ size = 20 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M22.61 16.95A5 5 0 0 0 18 10h-1.26a8 8 0 0 0-7.05-6M5 5a8 8 0 0 0 4 15h9a5 5 0 0 0 1.7-.3M2 2l20 20" />
+    </svg>
+  );
+}
+
+export function TrophyIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18" />
+      <path d="M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22" />
+      <path d="M18 2H6v7a6 6 0 0 0 12 0V2Z" />
+    </svg>
+  );
+}
+
+export function ClockIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  );
+}
+
+export function HourglassIcon({ size = 16 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M6 3h12M6 21h12M7 3v4.5a5 5 0 0 0 5 5 5 5 0 0 0 5-5V3M7 21v-4.5a5 5 0 0 1 5-5 5 5 0 0 1 5 5V21" />
+    </svg>
+  );
+}

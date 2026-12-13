@@ -1,0 +1,318 @@
+import {
+  Appearance,
+  ExpressiveFeel,
+  selectedPreset,
+  ThemePreset,
+} from "../core/model";
+
+export interface SubjectColour {
+  name: string;
+  argb: number;
+}
+
+export const SUBJECT_COLOURS: SubjectColour[] = [
+  { name: "Forest", argb: 0xffb7f397 },
+  { name: "Violet", argb: 0xffd3bcff },
+  { name: "Ocean", argb: 0xffa2dfff },
+  { name: "Amber", argb: 0xffffd59b },
+  { name: "Rose", argb: 0xffffb6c6 },
+  { name: "Mint", argb: 0xfface0d3 },
+  { name: "Red", argb: 0xffe57373 },
+  { name: "Orange", argb: 0xffffb870 },
+  { name: "Lemon", argb: 0xfff1e48a },
+  { name: "Teal", argb: 0xff77d5ca },
+  { name: "Blue", argb: 0xff91b8f8 },
+  { name: "Magenta", argb: 0xfff0a5df },
+];
+
+export function argbToHex(argb: number): string {
+  const rgb = (argb >>> 0) & 0xffffff;
+  return "#" + rgb.toString(16).padStart(6, "0");
+}
+
+function argbToRgb(argb: number): [number, number, number] {
+  const u = argb >>> 0;
+  return [(u >> 16) & 0xff, (u >> 8) & 0xff, u & 0xff];
+}
+
+function rgbToArgb(r: number, g: number, b: number): number {
+  return (
+    ((0xff << 24) |
+      ((Math.round(r) & 0xff) << 16) |
+      ((Math.round(g) & 0xff) << 8) |
+      (Math.round(b) & 0xff)) >>>
+    0
+  );
+}
+
+function srgbToLinear(c255: number): number {
+  const c = c255 / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+function linearToSrgb255(c: number): number {
+  const clamped = Math.max(0, Math.min(1, c));
+  const s = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055;
+  return Math.round(Math.max(0, Math.min(1, s)) * 255);
+}
+
+function linearRgbToOklab(r: number, g: number, b: number): [number, number, number] {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  return [
+    0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+    1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+    0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+  ];
+}
+
+function oklabToLinearRgb(L: number, A: number, B: number): [number, number, number] {
+  const l_ = L + 0.3963377774 * A + 0.2158037573 * B;
+  const m_ = L - 0.1055613458 * A - 0.0638541728 * B;
+  const s_ = L - 0.0894841775 * A - 1.291485548 * B;
+  const l = l_ * l_ * l_;
+  const m = m_ * m_ * m_;
+  const s = s_ * s_ * s_;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+
+/** Oklab perceptual interpolation matching Jetpack Compose Color.lerp. */
+export function lerpArgb(a: number, b: number, t: number): number {
+  const [ar, ag, ab] = argbToRgb(a);
+  const [br, bg, bb] = argbToRgb(b);
+  const [aL, aA, aB] = linearRgbToOklab(srgbToLinear(ar), srgbToLinear(ag), srgbToLinear(ab));
+  const [bL, bA, bB] = linearRgbToOklab(srgbToLinear(br), srgbToLinear(bg), srgbToLinear(bb));
+  const [lr, lg, lb] = oklabToLinearRgb(aL + (bL - aL) * t, aA + (bA - aA) * t, aB + (bB - aB) * t);
+  return rgbToArgb(linearToSrgb255(lr), linearToSrgb255(lg), linearToSrgb255(lb));
+}
+
+export function breakAccentArgb(kind: "BREAK" | "LUNCH" | "CHANGEOVER" | "CUSTOM", _fallbackArgb?: number): number {
+  switch (kind) {
+    case "LUNCH":
+      return 0xffffd59b;
+    case "CHANGEOVER":
+      return 0xfface0d3;
+    case "BREAK":
+      return 0xffffb6c6;
+    case "CUSTOM":
+      return 0xffd3bcff;
+  }
+}
+
+export function luminanceArgb(argb: number): number {
+  const [r, g, b] = argbToRgb(argb);
+  return 0.2126 * srgbToLinear(r) + 0.7152 * srgbToLinear(g) + 0.0722 * srgbToLinear(b);
+}
+
+export function colourContrast(a: number, b: number): number {
+  const la = luminanceArgb(a);
+  const lb = luminanceArgb(b);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+export function subjectForeground(backgroundArgb: number): string {
+  const ink = 0xff172116;
+  if (colourContrast(ink, backgroundArgb) >= 4.5) return argbToHex(ink);
+  return colourContrast(0xffffffff, backgroundArgb) >= colourContrast(0xff000000, backgroundArgb)
+    ? "#ffffff"
+    : "#000000";
+}
+
+export function subjectOutline(colourArgb: number, surfaceArgb: number): string {
+  const opaque = ((0xff << 24) | (colourArgb & 0xffffff)) >>> 0;
+  if (colourContrast(opaque, surfaceArgb) >= 3.0) return argbToHex(opaque);
+  const target = luminanceArgb(surfaceArgb) > 0.179 ? 0xff000000 : 0xffffffff;
+  for (let step = 1; step <= 100; step++) {
+    const candidate = lerpArgb(opaque, target, step / 100);
+    if (colourContrast(candidate, surfaceArgb) >= 3.0) return argbToHex(candidate);
+  }
+  return argbToHex(target);
+}
+
+export interface TempoColorRoles {
+  primary: string;
+  onPrimary: string;
+  primaryContainer: string;
+  onPrimaryContainer: string;
+  secondary: string;
+  onSecondary: string;
+  secondaryContainer: string;
+  onSecondaryContainer: string;
+  tertiary: string;
+  onTertiary: string;
+  tertiaryContainer: string;
+  onTertiaryContainer: string;
+  error: string;
+  onError: string;
+  errorContainer: string;
+  onErrorContainer: string;
+  inversePrimary: string;
+  surfaceTint: string;
+  background: string;
+  onBackground: string;
+  surface: string;
+  onSurface: string;
+  surfaceVariant: string;
+  onSurfaceVariant: string;
+  outline: string;
+  outlineVariant: string;
+  inverseSurface: string;
+  inverseOnSurface: string;
+  surfaceBright: string;
+  surfaceDim: string;
+  surfaceContainerLowest: string;
+  surfaceContainerLow: string;
+  surfaceContainer: string;
+  surfaceContainerHigh: string;
+  surfaceContainerHighest: string;
+  primaryFixed: string;
+  primaryFixedDim: string;
+  onPrimaryFixed: string;
+  onPrimaryFixedVariant: string;
+  secondaryFixed: string;
+  secondaryFixedDim: string;
+  onSecondaryFixed: string;
+  onSecondaryFixedVariant: string;
+  tertiaryFixed: string;
+  tertiaryFixedDim: string;
+  onTertiaryFixed: string;
+  onTertiaryFixedVariant: string;
+  scrim: string;
+  shadow: string;
+}
+
+const PRESET_TRIPLES: Record<ThemePreset, [number, number, number]> = {
+  FOREST: [0xffb7f397, 0xff386a25, 0xfface0d3],
+  MATERIAL_YOU: [0xffb7f397, 0xff386a25, 0xfface0d3],
+  OCEAN: [0xffa2dfff, 0xff00658a, 0xff9de3cf],
+  AMBER: [0xffffd59b, 0xff805600, 0xffffbea5],
+  RED: [0xffff3b30, 0xffb3261e, 0xffffa36c],
+  VIOLET: [0xffd3bcff, 0xff67508d, 0xfff4b8db],
+  ROSE: [0xffffb6c6, 0xff914660, 0xffd3bcff],
+};
+
+export function presetColorScheme(preset: ThemePreset, dark: boolean): TempoColorRoles {
+  const [seed, ink, complement] = PRESET_TRIPLES[preset];
+  const BLACK = 0xff000000;
+  const WHITE = 0xffffffff;
+  const neutral = lerpArgb(seed, 0xffbfc6be, 0.45);
+  const darkText = lerpArgb(BLACK, seed, 0.12);
+  const lightText = lerpArgb(WHITE, seed, 0.1);
+  const darkTone = (f: number) => lerpArgb(BLACK, seed, f);
+  const lightTone = (f: number) => lerpArgb(WHITE, neutral, f);
+
+  const secondary = dark ? neutral : lerpArgb(BLACK, neutral, 0.42);
+  const tertiary = dark ? complement : lerpArgb(BLACK, complement, 0.4);
+
+  return {
+    primary: argbToHex(dark ? seed : ink),
+    onPrimary: argbToHex(dark ? darkText : WHITE),
+    primaryContainer: argbToHex(dark ? lerpArgb(BLACK, seed, 0.27) : seed),
+    onPrimaryContainer: argbToHex(dark ? seed : darkText),
+    secondary: argbToHex(secondary),
+    onSecondary: argbToHex(dark ? darkText : WHITE),
+    secondaryContainer: argbToHex(dark ? darkTone(0.27) : lightTone(0.48)),
+    onSecondaryContainer: argbToHex(dark ? lightText : darkText),
+    tertiary: argbToHex(tertiary),
+    onTertiary: argbToHex(dark ? darkText : WHITE),
+    tertiaryContainer: argbToHex(dark ? lerpArgb(BLACK, complement, 0.27) : complement),
+    onTertiaryContainer: argbToHex(dark ? complement : darkText),
+    error: dark ? "#ffb4ab" : "#ba1a1a",
+    onError: dark ? "#690005" : "#ffffff",
+    errorContainer: dark ? "#93000a" : "#ffdad6",
+    onErrorContainer: dark ? "#ffdad6" : "#410002",
+    inversePrimary: argbToHex(dark ? ink : seed),
+    surfaceTint: argbToHex(dark ? seed : ink),
+    background: argbToHex(dark ? darkTone(0.16) : lightTone(0.12)),
+    onBackground: argbToHex(dark ? lightText : darkText),
+    surface: argbToHex(dark ? darkTone(0.16) : lightTone(0.12)),
+    onSurface: argbToHex(dark ? lightText : darkText),
+    surfaceVariant: argbToHex(dark ? darkTone(0.23) : lightTone(0.55)),
+    onSurfaceVariant: argbToHex(dark ? neutral : darkTone(0.36)),
+    outline: argbToHex(dark ? darkTone(0.65) : darkTone(0.52)),
+    outlineVariant: argbToHex(dark ? darkTone(0.3) : lightTone(0.75)),
+    inverseSurface: argbToHex(dark ? lightText : darkText),
+    inverseOnSurface: argbToHex(dark ? darkText : lightText),
+    surfaceBright: argbToHex(dark ? darkTone(0.25) : lightTone(0.08)),
+    surfaceDim: argbToHex(dark ? darkTone(0.12) : lightTone(0.7)),
+    surfaceContainerLowest: argbToHex(dark ? darkTone(0.06) : WHITE),
+    surfaceContainerLow: argbToHex(dark ? darkTone(0.17) : lightTone(0.18)),
+    surfaceContainer: argbToHex(dark ? darkTone(0.2) : lightTone(0.28)),
+    surfaceContainerHigh: argbToHex(dark ? darkTone(0.24) : lightTone(0.38)),
+    surfaceContainerHighest: argbToHex(dark ? darkTone(0.29) : lightTone(0.48)),
+    primaryFixed: argbToHex(seed),
+    primaryFixedDim: argbToHex(lerpArgb(seed, ink, 0.2)),
+    onPrimaryFixed: argbToHex(preset === "RED" ? BLACK : darkText),
+    onPrimaryFixedVariant: argbToHex(preset === "RED" ? BLACK : lerpArgb(ink, BLACK, 0.35)),
+    secondaryFixed: argbToHex(neutral),
+    secondaryFixedDim: argbToHex(lerpArgb(neutral, BLACK, 0.1)),
+    onSecondaryFixed: argbToHex(darkText),
+    onSecondaryFixedVariant: argbToHex(darkTone(0.36)),
+    tertiaryFixed: argbToHex(complement),
+    tertiaryFixedDim: argbToHex(lerpArgb(complement, BLACK, 0.1)),
+    onTertiaryFixed: argbToHex(darkText),
+    onTertiaryFixedVariant: argbToHex(lerpArgb(BLACK, complement, 0.36)),
+    scrim: "#000000",
+    shadow: "#000000",
+  };
+}
+
+function camelToKebab(str: string): string {
+  return str.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
+}
+
+export function resolveDarkMode(appearance: Appearance, systemDark: boolean): boolean {
+  switch (appearance.mode) {
+    case "DARK":
+      return true;
+    case "LIGHT":
+      return false;
+    case "SYSTEM":
+      return systemDark;
+  }
+}
+
+export function applyTempoTheme(
+  appearance: Appearance,
+  systemDark: boolean,
+  themeElement: HTMLElement | null,
+): TempoColorRoles {
+  const dark = resolveDarkMode(appearance, systemDark);
+  const scheme = presetColorScheme(selectedPreset(appearance), dark);
+  const targets: HTMLElement[] = [document.documentElement];
+  if (themeElement) targets.push(themeElement);
+
+  for (const [key, value] of Object.entries(scheme) as Array<[keyof TempoColorRoles, string]>) {
+    const cssVar = `--md-sys-color-${camelToKebab(key)}`;
+    for (const el of targets) {
+      el.style.setProperty(cssVar, value);
+    }
+  }
+
+  const shapes =
+    appearance.feel === "EXPRESSIVE"
+      ? { xs: "12px", sm: "16px", md: "24px", lg: "28px", xl: "32px" }
+      : { xs: "8px", sm: "12px", md: "16px", lg: "20px", xl: "24px" };
+
+  for (const el of targets) {
+    el.style.setProperty("--tempo-shape-xs", shapes.xs);
+    el.style.setProperty("--tempo-shape-sm", shapes.sm);
+    el.style.setProperty("--tempo-shape-md", shapes.md);
+    el.style.setProperty("--tempo-shape-lg", shapes.lg);
+    el.style.setProperty("--tempo-shape-xl", shapes.xl);
+    el.style.setProperty("--tempo-meetup-teal", dark ? "#7DD3DB" : "#006874");
+    el.style.setProperty("--tempo-break-amber", dark ? "#F5C77E" : "#825500");
+    el.dataset.tempoFeel = appearance.feel.toLowerCase() as Lowercase<ExpressiveFeel>;
+  }
+
+  document.documentElement.style.colorScheme = dark ? "dark" : "light";
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute("content", scheme.background);
+
+  return scheme;
+}

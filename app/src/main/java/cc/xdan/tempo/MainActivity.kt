@@ -19,15 +19,28 @@ class MainActivity : ComponentActivity() {
     private var groupInvite by mutableStateOf<Pair<String, String>?>(null)
     private var openFriends by mutableStateOf(false)
     private var openThreadId by mutableStateOf<String?>(null)
+    private var pendingTimetableId by mutableStateOf<String?>(null)
+    private var openDestination by mutableStateOf<String?>(null)
+    private var openScheduleDate by mutableStateOf<String?>(null)
 
-    override fun onNewIntent(intent: android.content.Intent) {
-        super.onNewIntent(intent)
+    private fun handleIntent(intent: android.content.Intent?) {
+        intent ?: return
         shareLinkOf(intent)?.let { shareIntent = it }
         inviteOf(intent)?.let { friendInvite = it }
         handleLinkOf(intent)?.let { handleRequest = it }
         groupInviteOf(intent)?.let { groupInvite = it }
-        if (intent.getStringExtra("openDestination") == "FRIENDS") openFriends = true
+        val destination = intent.getStringExtra("openDestination")
+        if (destination == "FRIENDS") openFriends = true
+        if (destination == "NOW" || destination == "TIMETABLE") openDestination = destination
         intent.getStringExtra("openThreadId")?.let { openThreadId = it }
+        intent.getStringExtra("widgetTimetableId")?.takeIf { it.isNotBlank() }?.let { pendingTimetableId = it }
+        intent.getStringExtra("openScheduleDate")?.takeIf { it.isNotBlank() }?.let { openScheduleDate = it }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
     }
 
     override fun onStop() {
@@ -41,12 +54,7 @@ class MainActivity : ComponentActivity() {
         cc.xdan.tempo.account.FriendNotifications.ensureScheduled(applicationContext)
         enableEdgeToEdge()
         val repository = TimetableRepository(applicationContext)
-        if (savedInstanceState == null) intent?.let(::shareLinkOf)?.let { shareIntent = it }
-        if (savedInstanceState == null) intent?.let(::inviteOf)?.let { friendInvite = it }
-        if (savedInstanceState == null) intent?.let(::handleLinkOf)?.let { handleRequest = it }
-        if (savedInstanceState == null) intent?.let(::groupInviteOf)?.let { groupInvite = it }
-        if (savedInstanceState == null && intent?.getStringExtra("openDestination") == "FRIENDS") openFriends = true
-        if (savedInstanceState == null) intent?.getStringExtra("openThreadId")?.let { openThreadId = it }
+        if (savedInstanceState == null) handleIntent(intent)
         setContent {
             val model: TempoViewModel = viewModel(factory = object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
@@ -58,6 +66,10 @@ class MainActivity : ComponentActivity() {
                 onOpenedFriends = { openFriends = false },
                 openThreadId = openThreadId,
                 onOpenedThread = { openThreadId = null },
+                openDestination = openDestination,
+                onOpenedDestination = { openDestination = null },
+                openScheduleDate = openScheduleDate,
+                onOpenedScheduleDate = { openScheduleDate = null },
             )
             val current by model.state.collectAsStateWithLifecycle()
             friendInvite?.let { invite -> cc.xdan.tempo.ui.FriendInviteSheet(invite.first, invite.second) { friendInvite = null } }
@@ -73,11 +85,13 @@ class MainActivity : ComponentActivity() {
                 val link = shareIntent
                 if (current.collection != null && link != null) { model.openShareLink(link); shareIntent = null }
             }
-            LaunchedEffect(current.collection != null) {
-                val id = intent.getStringExtra("widgetTimetableId")
-                current.collection?.let { collection ->
-                    if (id != null && collection.activeId != id && collection.timetables.any { it.id == id }) model.select(id)
+            LaunchedEffect(current.collection != null, pendingTimetableId) {
+                val id = pendingTimetableId ?: return@LaunchedEffect
+                val collection = current.collection ?: return@LaunchedEffect
+                if (collection.activeId != id && collection.timetables.any { it.id == id }) {
+                    model.select(id)
                 }
+                pendingTimetableId = null
             }
         }
     }

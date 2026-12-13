@@ -1,0 +1,380 @@
+import { useEffect, useMemo, useState } from "react";
+import { Route, Switch, useLocation } from "wouter";
+import { registerSW } from "virtual:pwa-register";
+import {
+  activeTimetable,
+  collectionProgressMode,
+  ScheduledBreak,
+  Session,
+  TimeSpan,
+  todayIsoLocal,
+} from "./core/model";
+import { achievementBonusXp, evaluateAchievements } from "./core/achievements";
+import { CelebrationHost } from "./components/CelebrationHost";
+import { Progress } from "./core/schedule";
+import { AppShell, RouteKind } from "./components/AppShell";
+import {
+  BreakEditor,
+  FreeSlotSheet,
+  resolveEditableTable,
+  SessionEditor,
+} from "./components/Editors";
+import { ModalSheet } from "./components/ModalSheet";
+import { PngExportModal } from "./components/PngExportModal";
+import { TimetableManager } from "./components/TimetableManager";
+import { ComparisonScreen } from "./screens/ComparisonScreen";
+import { FriendInviteScreen, GroupJoinScreen, HandleScreen } from "./screens/DeepLinkScreens";
+import { FriendsScreen } from "./screens/FriendsScreen";
+import { HomeScreen } from "./screens/HomeScreen";
+import { LibraryScreen } from "./screens/LibraryScreen";
+import { MeetupsScreen } from "./screens/MeetupsScreen";
+import { OnboardingScreen } from "./screens/OnboardingScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
+import { ShareViewScreen } from "./screens/ShareViewScreen";
+import { TimetableScreen } from "./screens/TimetableScreen";
+import { YouScreen } from "./screens/YouScreen";
+import { useAccountStore } from "./state/accountStore";
+import { useTempoStore } from "./state/store";
+
+function routeKindFromPath(path: string): RouteKind {
+  if (path === "/" || path === "") return "now";
+  if (path.startsWith("/timetable")) return "timetable";
+  if (path.startsWith("/meetups")) return "meetups";
+  if (path.startsWith("/friends")) return "friends";
+  if (path.startsWith("/you")) return "you";
+  if (path.startsWith("/library")) return "library";
+  if (path.startsWith("/settings")) return "settings";
+  if (path.startsWith("/compare")) return "compare";
+  if (path.startsWith("/t/")) return "share";
+  if (path.startsWith("/f/")) return "friend-invite";
+  if (path.startsWith("/g/")) return "group-invite";
+  if (path.startsWith("/@")) return "handle";
+  return "now";
+}
+
+export function App() {
+  const [location, setLocation] = useLocation();
+  const {
+    ready,
+    collection,
+    error,
+    dismissError,
+    init,
+    update,
+    selectedDate,
+    showTimetables,
+    setShowTimetables,
+    showProgress,
+    setShowProgress,
+    showImageExport,
+    setShowImageExport,
+  } = useTempoStore();
+
+  const { accountReady, restore, syncNow } = useAccountStore();
+
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const [applySw, setApplySw] = useState<(() => Promise<void>) | null>(null);
+  const [pendingThreadId, setPendingThreadId] = useState<string | null>(null);
+
+  // Editor modal states
+  const [sessionModal, setSessionModal] = useState<{
+    open: boolean;
+    session: Session | null;
+    dateIso: string;
+    span: TimeSpan | null;
+  }>({ open: false, session: null, dateIso: todayIsoLocal(), span: null });
+
+  const [breakModal, setBreakModal] = useState<{
+    open: boolean;
+    brk: ScheduledBreak | null;
+    dateIso: string;
+    span: TimeSpan | null;
+  }>({ open: false, brk: null, dateIso: todayIsoLocal(), span: null });
+
+  const [freeModal, setFreeModal] = useState<{
+    open: boolean;
+    dateIso: string;
+    span: TimeSpan | null;
+  }>({ open: false, dateIso: todayIsoLocal(), span: null });
+
+  useEffect(() => {
+    void init();
+    void restore();
+  }, [init, restore]);
+
+  // Initial sync once local store & account session are restored
+  useEffect(() => {
+    if (!ready || !accountReady) return;
+    void syncNow(true);
+  }, [ready, accountReady, syncNow]);
+
+  // 15-second debounced cloud & owned-share sync after collection edits
+  useEffect(() => {
+    if (!ready || !accountReady || !collection) return;
+    const timer = window.setTimeout(() => {
+      void syncNow(true);
+    }, 15_000);
+    return () => window.clearTimeout(timer);
+  }, [collection, ready, accountReady, syncNow]);
+
+  // Sync on tab foreground and network reconnect
+  useEffect(() => {
+    if (!ready || !accountReady) return;
+    const onForeground = () => {
+      if (document.visibilityState === "visible") void syncNow(true);
+    };
+    const onOnline = () => void syncNow(true);
+    document.addEventListener("visibilitychange", onForeground);
+    window.addEventListener("online", onOnline);
+    return () => {
+      document.removeEventListener("visibilitychange", onForeground);
+      window.removeEventListener("online", onOnline);
+    };
+  }, [ready, accountReady, syncNow]);
+
+  useEffect(() => {
+    const updateSW = registerSW({
+      onNeedRefresh() {
+        setApplySw(() => () => updateSW(true));
+        setUpdateAvailable(true);
+      },
+    });
+  }, []);
+
+  const routeKind = routeKindFromPath(location);
+  const active = useMemo(() => (collection ? activeTimetable(collection) : null), [collection]);
+  const readOnly = active?.person !== null && active?.person !== undefined;
+
+  const people = useMemo(
+    () =>
+      (collection?.timetables ?? [])
+        .filter((t) => t.id !== collection?.activeId && t.timetable.onboarded && t.timetable.person)
+        .map((t) => ({ name: t.timetable.person!, timetable: t.timetable })),
+    [collection],
+  );
+
+  // Evaluate achievements app-wide so unlocks (e.g. a first check-in) announce on any screen.
+  useEffect(() => {
+    if (!ready || !active || !active.onboarded) return;
+    const t = window.setTimeout(() => evaluateAchievements(collection, active, todayIsoLocal(), people, false), 250);
+    return () => window.clearTimeout(t);
+  }, [ready, collection, active, people]);
+
+  if (!ready || !active) {
+    return (
+      <div style={{ display: "grid", placeItems: "center", minHeight: "100dvh", fontFamily: "var(--tempo-font)" }}>
+        <p>Loading Tempo…</p>
+      </div>
+    );
+  }
+
+  const isDeepLink =
+    routeKind === "share" ||
+    routeKind === "friend-invite" ||
+    routeKind === "group-invite" ||
+    routeKind === "handle";
+  const hideChrome = !active.onboarded && !isDeepLink;
+  const todayIso = todayIsoLocal();
+  const progressMode = collection ? collectionProgressMode(collection) : active.progress;
+  const progressSummary = progressMode === "STREAKS" ? Progress.summary(active, todayIso, achievementBonusXp()) : null;
+  const isFrozenToday = active.frozenDays.includes(todayIso);
+
+  const openAddSession = (span?: TimeSpan, dateIso = selectedDate) => {
+    if (readOnly) return;
+    setSessionModal({ open: true, session: null, dateIso, span: span ?? null });
+  };
+
+  return (
+    <AppShell
+      routeKind={routeKind}
+      navigate={setLocation}
+      hideChrome={hideChrome}
+      onAddSession={() => openAddSession()}
+      updateAvailable={updateAvailable}
+      onApplyUpdate={() => void applySw?.()}
+    >
+      <CelebrationHost
+        celebrate={progressMode !== "OFF" && (collection?.achievements ?? true) && active.person === null}
+        checkInXp={progressSummary ? progressSummary.xp - achievementBonusXp() : null}
+        level={progressSummary?.level ?? null}
+        scope={collection?.activeId ?? ""}
+      />
+      {error && (
+        <div className="tempo-bento-card" style={{ marginBottom: "12px", borderColor: "var(--md-sys-color-error)" }}>
+          <strong>Something needs attention</strong>
+          <p style={{ margin: "6px 0 12px" }}>{error}</p>
+          <button type="button" className="tempo-pill-btn" onClick={dismissError}>
+            Close
+          </button>
+        </div>
+      )}
+
+      {!active.onboarded && !isDeepLink ? (
+        <OnboardingScreen timetable={active} />
+      ) : (
+        <Switch>
+          <Route path="/">
+            {() => (
+              <HomeScreen
+                timetable={active}
+                navigate={setLocation}
+                onAddSession={(span) => openAddSession(span, todayIso)}
+                onEditBlock={(block) => {
+                  if (readOnly) return;
+                  if (block.kind === "lesson") {
+                    setSessionModal({ open: true, session: block.session, dateIso: todayIso, span: null });
+                  } else if (block.kind === "break") {
+                    setBreakModal({ open: true, brk: block.scheduled, dateIso: todayIso, span: null });
+                  } else {
+                    setFreeModal({ open: true, dateIso: todayIso, span: block.time });
+                  }
+                }}
+              />
+            )}
+          </Route>
+          <Route path="/timetable">
+            {() => (
+              <TimetableScreen
+                timetable={active}
+                readOnly={readOnly}
+                navigate={setLocation}
+                onEditSession={(session, dateIso) => setSessionModal({ open: true, session, dateIso, span: null })}
+                onEditBreak={(brk, dateIso) => setBreakModal({ open: true, brk, dateIso, span: null })}
+                onTapFree={(dateIso, span) => setFreeModal({ open: true, dateIso, span })}
+              />
+            )}
+          </Route>
+          <Route path="/library">
+            {() => <LibraryScreen timetable={active} readOnly={readOnly} />}
+          </Route>
+          <Route path="/compare">
+            {() => <ComparisonScreen navigate={setLocation} />}
+          </Route>
+          <Route path="/you">
+            {() => <YouScreen navigate={setLocation} />}
+          </Route>
+          <Route path="/settings">
+            {() => <SettingsScreen timetable={active} readOnly={readOnly} />}
+          </Route>
+          <Route path="/meetups">
+            {() => <MeetupsScreen initialThreadId={pendingThreadId} navigate={setLocation} />}
+          </Route>
+          <Route path="/friends">
+            {() => (
+              <FriendsScreen
+                navigate={setLocation}
+                onOpenThread={(tid) => {
+                  setPendingThreadId(tid);
+                  setLocation("/meetups");
+                }}
+              />
+            )}
+          </Route>
+          <Route path="/t/:id">
+            {(params) => <ShareViewScreen shareId={params.id} navigate={setLocation} />}
+          </Route>
+          <Route path="/f/:id">
+            {(params) => <FriendInviteScreen inviteId={params.id} navigate={setLocation} />}
+          </Route>
+          <Route path="/g/:id">
+            {(params) => <GroupJoinScreen groupId={params.id} navigate={setLocation} />}
+          </Route>
+          <Route>
+            {() => {
+              if (location.startsWith("/@")) {
+                const handle = location.slice(2).replace(/[^a-zA-Z0-9_]/g, "");
+                if (handle.length >= 3) {
+                  return <HandleScreen handle={handle} navigate={setLocation} />;
+                }
+              }
+              return (
+                <HomeScreen
+                  timetable={active}
+                  navigate={setLocation}
+                  onAddSession={(span) => openAddSession(span, todayIso)}
+                  onEditBlock={() => undefined}
+                />
+              );
+            }}
+          </Route>
+        </Switch>
+      )}
+
+      {/* Modals & Sheets */}
+      <TimetableManager
+        open={showTimetables}
+        onClose={() => setShowTimetables(false)}
+        navigate={setLocation}
+      />
+
+      <SessionEditor
+        open={sessionModal.open}
+        timetable={resolveEditableTable(active, sessionModal.dateIso)}
+        session={sessionModal.session}
+        targetDateIso={sessionModal.dateIso}
+        initialSpan={sessionModal.span}
+        onClose={() => setSessionModal((s) => ({ ...s, open: false }))}
+        onUpdate={(label, transform) => void update(label, transform)}
+      />
+
+      <BreakEditor
+        open={breakModal.open}
+        timetable={resolveEditableTable(active, breakModal.dateIso)}
+        brk={breakModal.brk}
+        targetDateIso={breakModal.dateIso}
+        initialSpan={breakModal.span}
+        onClose={() => setBreakModal((b) => ({ ...b, open: false }))}
+        onUpdate={(label, transform) => void update(label, transform)}
+      />
+
+      <FreeSlotSheet
+        open={freeModal.open}
+        timetable={active}
+        people={people}
+        dateIso={freeModal.dateIso}
+        span={freeModal.span}
+        readOnly={readOnly}
+        onClose={() => setFreeModal((f) => ({ ...f, open: false }))}
+        onAddSession={(span) => setSessionModal({ open: true, session: null, dateIso: freeModal.dateIso, span })}
+        onAddBreak={(span) => setBreakModal({ open: true, brk: null, dateIso: freeModal.dateIso, span })}
+      />
+
+      <PngExportModal
+        open={showImageExport}
+        timetable={active}
+        dateIso={selectedDate}
+        onClose={() => setShowImageExport(false)}
+      />
+
+      <ModalSheet
+        open={showProgress && progressSummary !== null}
+        onClose={() => setShowProgress(false)}
+        title={`Level ${progressSummary?.level ?? 1} · ${progressSummary?.streak ?? 0}-day streak`}
+        subtitle={`Best streak: ${progressSummary?.bestStreak ?? 0} days · ${progressSummary?.xp ?? 0} XP`}
+        footer={
+          <button
+            type="button"
+            className="tempo-pill-btn"
+            onClick={() => {
+              void update(isFrozenToday ? "Unfroze today" : "Froze today's streak", (t) => ({
+                ...t,
+                frozenDays: isFrozenToday
+                  ? t.frozenDays.filter((d) => d !== todayIso)
+                  : [...t.frozenDays, todayIso],
+              }));
+              setShowProgress(false);
+            }}
+          >
+            {isFrozenToday ? "Unfreeze today" : "Freeze today's streak"}
+          </button>
+        }
+      >
+        <p style={{ margin: 0 }}>
+          {progressSummary?.paused
+            ? "Your streak is paused after one missed scheduled day—check in today to keep it alive."
+            : "Streaks count scheduled days with at least one check-in. Weekends and holidays never break your streak."}
+        </p>
+      </ModalSheet>
+    </AppShell>
+  );
+}

@@ -1,0 +1,890 @@
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { evaluateAchievements } from "../core/achievements";
+import {
+  addDaysIso,
+  collectionOwnAppearance,
+  collectionProgressMode,
+  currentMinuteLocal,
+  displayDate,
+  isoDayOfWeek,
+  minuteLabel,
+  sessionWord,
+  Timetable,
+  TimeSpan,
+  todayIsoLocal,
+} from "../core/model";
+import { overview, Progress, ScheduleBlock, ScheduleResolver, sharedFrees, weekOverview } from "../core/schedule";
+import { argbToHex, breakAccentArgb, subjectForeground } from "../design/theme";
+import { useAccountStore } from "../state/accountStore";
+import { useTempoStore } from "../state/store";
+import {
+  AddLocationIcon,
+  avatarPastelColour,
+  CalendarIcon,
+  CheckIcon,
+  CircularProgressRing,
+  ClockIcon,
+  ExpandMoreIcon,
+  FriendAvatarStack,
+  HourglassIcon,
+  LockIcon,
+  ScallopedBadge,
+  SendNavIcon,
+  SpinningShapeBadge,
+  StarIcon,
+  TrophyIcon,
+} from "../components/Icons";
+import { ConfettiCanvas } from "../components/ConfettiCanvas";
+import { SubjectIconSvg } from "../components/SubjectIconSvg";
+import { fetchFriends, fetchGroups } from "../services/social";
+import { fetchThreadMessages, resolveActivePins, resolveThreadKey, sendThreadMessage } from "../services/chat";
+import { ShareStore } from "../services/shareSync";
+
+const MapPickerModal = lazy(() =>
+  import("../components/MapPickerModal").then((m) => ({ default: m.MapPickerModal })),
+);
+
+interface HomeScreenProps {
+  timetable: Timetable;
+  navigate: (to: string) => void;
+  onEditBlock: (block: ScheduleBlock) => void;
+  onAddSession: (span?: TimeSpan) => void;
+}
+
+const FAVOURITES_STORAGE_KEY = "tempo-favourite-people";
+
+function readStoredFavourites(): string[] {
+  try {
+    const raw = localStorage.getItem(FAVOURITES_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function useMinuteNow(): Date {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    let timer = 0;
+    const scheduleNext = () => {
+      const msToNextMin = 60_000 - (Date.now() % 60_000) + 50;
+      timer = window.setTimeout(() => {
+        setNow(new Date());
+        scheduleNext();
+      }, msToNextMin);
+    };
+    scheduleNext();
+    return () => window.clearTimeout(timer);
+  }, []);
+  return now;
+}
+
+function formatShortHomeDate(iso: string): string {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dt.getUTCDay()];
+  const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][dt.getUTCMonth()];
+  return `${wd}, ${d} ${mon}`;
+}
+
+function formatRemaining(minutes: number): string {
+  if (minutes < 60) return `${minutes} min left`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h}h left` : `${h}h ${m}m left`;
+}
+
+function formatDur(minutes: number): string {
+  if (minutes < 60) return `${minutes}m`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: HomeScreenProps) {
+  const { collection, update, setSelectedDate, setTimetableIsWeek, setShowTimetables, info } = useTempoStore();
+  const { accountId, vaultKey } = useAccountStore();
+
+  const now = useMinuteNow();
+  const todayIso = todayIsoLocal(now);
+  const minute = currentMinuteLocal(now);
+  const signedIn = Boolean(accountId && vaultKey);
+
+  const [favourites] = useState<string[]>(readStoredFavourites);
+  const [mapPickerOpen, setMapPickerOpen] = useState(false);
+  const [defaultThreadId, setDefaultThreadId] = useState<string | null>(null);
+  const [groupsSummary, setGroupsSummary] = useState<Array<{ id: string; name: string }>>([]);
+  const [livePins, setLivePins] = useState<Array<{ threadTitle: string; place: string; goingCount: number; creator: string; note?: string; expiresAt: number }>>([]);
+  const [hasOwnedShare, setHasOwnedShare] = useState(false);
+
+  const progressMode = collection ? collectionProgressMode(collection) : timetable.progress;
+  const achievementsEnabled = collection?.achievements ?? true;
+  const ownAppearance = collection ? collectionOwnAppearance(collection) : timetable.appearance;
+
+  const people = useMemo(
+    () =>
+      (collection?.timetables ?? [])
+        .filter((t) => t.id !== collection?.activeId && t.timetable.onboarded && t.timetable.person)
+        .map((t) => ({ id: t.id, name: t.timetable.person!, timetable: t.timetable })),
+    [collection],
+  );
+
+  useEffect(() => {
+    void ShareStore.allOwned().then((owned) => setHasOwnedShare(Object.keys(owned).length > 0));
+  }, [collection]);
+
+  // Resolve live meet-up pins and groups when signed in
+  useEffect(() => {
+    if (!accountId || !vaultKey) {
+      setLivePins([]);
+      setGroupsSummary([]);
+      setDefaultThreadId(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [fSnap, gList] = await Promise.all([fetchFriends(vaultKey), fetchGroups()]);
+        if (cancelled) return;
+        setGroupsSummary(gList.map((g) => ({ id: g.id, name: g.name })));
+        setDefaultThreadId(gList[0]?.id ?? null);
+        const names: Record<string, string> = { [accountId]: collection?.profileName || "You" };
+        for (const f of fSnap.friends) names[f.accountId] = f.profile?.name || f.displayName || "Friend";
+        for (const g of gList) {
+          for (const m of g.members) {
+            if (m.entry?.name) names[m.accountId] = m.entry.name;
+          }
+        }
+        const collected: Array<{ threadTitle: string; place: string; goingCount: number; creator: string; note?: string; expiresAt: number }> = [];
+        for (const g of gList.slice(0, 4)) {
+          const key = await resolveThreadKey(accountId, vaultKey, g.id);
+          if (!key) continue;
+          const msgs = await fetchThreadMessages(g.id, key, []);
+          const pins = resolveActivePins(msgs);
+          for (const ap of pins) {
+            collected.push({
+              threadTitle: g.name,
+              place: ap.pin.name,
+              goingCount: ap.goingIds.length,
+              creator: names[ap.creatorId] ?? "Member",
+              note: ap.pin.note,
+              expiresAt: ap.pin.untilEpochMs ?? ap.createdAt + 3_600_000,
+            });
+          }
+        }
+        if (!cancelled) setLivePins(collected);
+      } catch {
+        // non-blocking
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [accountId, vaultKey, collection?.profileName]);
+
+  const dayOverview = useMemo(() => overview(timetable, todayIso, minute), [timetable, todayIso, minute]);
+  const wkOverview = useMemo(() => weekOverview(timetable, todayIso, minute), [timetable, todayIso, minute]);
+  const todayBlocks = useMemo(() => ScheduleResolver.resolveDate(timetable, todayIso), [timetable, todayIso]);
+  const todaySharedFrees = useMemo(() => sharedFrees(timetable, people, todayIso), [timetable, people, todayIso]);
+
+  const achResult = useMemo(
+    () => evaluateAchievements(collection, timetable, todayIso, people, hasOwnedShare),
+    [collection, timetable, todayIso, people, hasOwnedShare],
+  );
+  const summary = useMemo(
+    () => (progressMode !== "OFF" ? Progress.summary(timetable, todayIso, achResult.bonusXp) : null),
+    [timetable, todayIso, progressMode, achResult.bonusXp],
+  );
+  const mondayIso = addDaysIso(todayIso, -(isoDayOfWeek(todayIso) - 1));
+  const recap = useMemo(() => Progress.weekRecap(timetable, mondayIso), [timetable, mondayIso]);
+
+  const freeRightNowNames = useMemo(
+    () =>
+      people
+        .filter((p) => overview(p.timetable, todayIso, minute).current?.kind === "free")
+        .map((p) => p.name),
+    [people, todayIso, minute],
+  );
+
+  const upcomingBlocks = useMemo(
+    () =>
+      todayBlocks.filter(
+        (b) => (b.kind === "lesson" || b.kind === "free") && b.time.end > minute,
+      ),
+    [todayBlocks, minute],
+  );
+
+  const favouriteFriends = people.filter((p) => favourites.includes(p.id) || favourites.includes(p.name));
+  const current = dayOverview.current;
+  const hasTodayBlocks = todayBlocks.some((b) => b.kind === "lesson" || b.kind === "break");
+  const isDoneForToday = current === null && hasTodayBlocks && upcomingBlocks.length === 0;
+
+  const isDark =
+    ownAppearance.mode === "DARK" ||
+    (ownAppearance.mode === "SYSTEM" &&
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches);
+
+  const toggleCheckIn = (sessionId: string) => {
+    const already = timetable.checkIns.some((c) => c.date === todayIso && c.sessionId === sessionId);
+    void update(already ? "Removed check-in" : "Checked in", (t) => ({
+      ...t,
+      checkIns: already
+        ? t.checkIns.filter((c) => !(c.date === todayIso && c.sessionId === sessionId))
+        : [...t.checkIns, { date: todayIso, sessionId }],
+    }));
+  };
+
+  // Hero card colors match Android BentoNowHeroCard
+  let heroBg = "var(--md-sys-color-secondary-container)";
+  let heroFg = "var(--md-sys-color-on-secondary-container)";
+  if (current?.kind === "lesson") {
+    heroBg = argbToHex(current.subject.colour);
+    heroFg = subjectForeground(current.subject.colour);
+  } else if (current?.kind === "break") {
+    const acc = breakAccentArgb(current.scheduled.kind);
+    heroBg = argbToHex(acc);
+    heroFg = subjectForeground(acc);
+  } else if (!current && dayOverview.next && dayOverview.next.date === todayIso) {
+    heroBg = argbToHex(dayOverview.next.lesson.subject.colour);
+    heroFg = subjectForeground(dayOverview.next.lesson.subject.colour);
+  } else if (isDoneForToday) {
+    heroBg = "var(--md-sys-color-primary-container)";
+    heroFg = "var(--md-sys-color-on-primary-container)";
+  }
+
+  const showPulse = signedIn && (freeRightNowNames.length > 0 || livePins.length > 0);
+  const unlockedList = achResult.items.filter((a) => a.unlocked);
+  const latestUnlocked = unlockedList[unlockedList.length - 1] ?? null;
+  const nextLocked = achResult.items.find((a) => !a.unlocked) ?? null;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+      {/* Date + Active Timetable Selector Subtitle */}
+      <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: -2 }}>
+        <span className="tempo-muted" style={{ fontSize: 13, fontWeight: 600 }}>
+          {formatShortHomeDate(todayIso)}
+        </span>
+        <span className="tempo-muted" style={{ fontSize: 13 }}>·</span>
+        <button
+          type="button"
+          className="tempo-text-action"
+          style={{ padding: "2px 4px", fontSize: 13 }}
+          onClick={() => setShowTimetables(true)}
+        >
+          <span>{timetable.name}</span>
+          <ExpandMoreIcon size={15} />
+        </button>
+      </div>
+
+      {/* Empty Timetable Build CTA */}
+      {timetable.sessions.length === 0 && timetable.person === null && (
+        <button
+          type="button"
+          className="tempo-account-gate tempo-pressable tempo-stagger"
+          style={{ ["--i" as string]: 0, border: "none", textAlign: "left", cursor: "pointer", width: "100%", flexDirection: "row", alignItems: "center" }}
+          onClick={() => onAddSession()}
+        >
+          <SpinningShapeBadge size={52}>
+            <CalendarIcon size={22} />
+          </SpinningShapeBadge>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontWeight: 700, fontSize: 18 }}>Build your timetable</div>
+            <div style={{ fontSize: 13, opacity: 0.85 }}>
+              Add your first {sessionWord(timetable)} to bring your week to life.
+            </div>
+          </div>
+          <span style={{ fontSize: 18, fontWeight: 700 }}>→</span>
+        </button>
+      )}
+
+      {/* Hero + Optional 3:2 Bento Pulse */}
+      <div className={`tempo-bento-hero-row ${showPulse ? "has-pulse" : ""} tempo-stagger`} style={{ ["--i" as string]: 0 }}>
+        <section
+          className="tempo-bento-card"
+          style={{
+            position: "relative",
+            overflow: "hidden",
+            background: heroBg,
+            color: heroFg,
+            border: "none",
+            padding: "20px",
+            cursor: "pointer",
+          }}
+          onClick={() => {
+            setSelectedDate(todayIso);
+            setTimetableIsWeek(false);
+            navigate("/timetable");
+          }}
+        >
+          <ConfettiCanvas
+            active={isDoneForToday && timetable.sessions.length > 0}
+            dateIso={todayIso}
+            feel={ownAppearance.feel}
+            progressMode={progressMode}
+          />
+
+          {current?.kind === "lesson" ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+              <CircularProgressRing
+                size={64}
+                progress={(minute - current.time.start) / Math.max(1, current.time.end - current.time.start)}
+              >
+                <SubjectIconSvg icon={current.subject.icon} size={24} />
+              </CircularProgressRing>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.02em" }}>{current.subject.name}</div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginTop: 6 }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 600, background: "rgba(0,0,0,0.12)", padding: "3px 9px", borderRadius: 999 }}>
+                    <HourglassIcon size={13} />
+                    {formatRemaining(current.time.end - minute)}
+                  </span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 600, background: "rgba(0,0,0,0.12)", padding: "3px 9px", borderRadius: 999 }}>
+                    <ClockIcon size={13} />
+                    {minuteLabel(current.time.start)}–{minuteLabel(current.time.end)}
+                  </span>
+                  {ownAppearance.showLocations && current.location && (
+                    <span style={{ fontSize: 12, fontWeight: 600, background: "rgba(0,0,0,0.12)", padding: "3px 9px", borderRadius: 999 }}>
+                      {current.location}
+                    </span>
+                  )}
+                </div>
+                {progressMode === "STREAKS" && (
+                  <button
+                    type="button"
+                    className="tempo-pill-btn tonal"
+                    style={{ marginTop: 10, height: 32, fontSize: 12 }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleCheckIn(current.session.id);
+                    }}
+                  >
+                    {timetable.checkIns.some((c) => c.date === todayIso && c.sessionId === current.session.id)
+                      ? "✓ Checked in"
+                      : "Check in"}
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : current?.kind === "break" ? (
+            <>
+              <SubjectIconSvg icon={current.scheduled.kind === "LUNCH" ? "LUNCH" : current.scheduled.kind === "CHANGEOVER" ? "CHANGEOVER" : "BREAK"} size={24} />
+              <h2 style={{ margin: "10px 0 4px", fontSize: 23, fontWeight: 700 }}>{current.scheduled.name}</h2>
+              <p style={{ margin: 0, opacity: 0.85, fontSize: 14 }}>
+                {minuteLabel(current.time.start)}–{minuteLabel(current.time.end)} · {formatRemaining(current.time.end - minute)}
+                {dayOverview.next ? ` · Next: ${dayOverview.next.lesson.subject.name}` : ""}
+              </p>
+            </>
+          ) : current?.kind === "free" ? (
+            <>
+              <CalendarIcon size={24} />
+              <h2 style={{ margin: "10px 0 4px", fontSize: 23, fontWeight: 700 }}>Free period</h2>
+              <p style={{ margin: "0 0 10px", opacity: 0.85, fontSize: 14 }}>
+                Free until {minuteLabel(current.time.end)}
+                {dayOverview.next ? ` · Next: ${dayOverview.next.lesson.subject.name} at ${minuteLabel(dayOverview.next.startMinute)}` : ""}
+              </p>
+              <button
+                type="button"
+                className="tempo-pill-btn"
+                style={{ height: 34, fontSize: 13 }}
+                onClick={(e) => { e.stopPropagation(); onEditBlock(current); }}
+              >
+                Fill this gap
+              </button>
+            </>
+          ) : isDoneForToday ? (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <CheckIcon size={24} />
+                <h2 style={{ margin: 0, fontSize: 23, fontWeight: 700 }}>Done for today</h2>
+              </div>
+              <p style={{ margin: 0, fontSize: 14, opacity: 0.85 }}>
+                Everything scheduled for today has finished.
+              </p>
+              {signedIn && (
+                <button
+                  type="button"
+                  className="tempo-pill-btn tonal"
+                  style={{ alignSelf: "flex-start", height: 34, fontSize: 13 }}
+                  onClick={(e) => { e.stopPropagation(); navigate("/meetups"); }}
+                >
+                  Meet-ups &amp; chat
+                </button>
+              )}
+            </div>
+          ) : dayOverview.next ? (
+            <>
+              <CalendarIcon size={24} />
+              <h2 style={{ margin: "10px 0 4px", fontSize: 23, fontWeight: 700 }}>
+                Up next: {dayOverview.next.lesson.subject.name}
+              </h2>
+              <p style={{ margin: 0, opacity: 0.85, fontSize: 14 }}>
+                {dayOverview.next.date === todayIso
+                  ? `Today at ${minuteLabel(dayOverview.next.startMinute)} (in ${dayOverview.next.startMinute - minute} min)`
+                  : `${displayDate(dayOverview.next.date)} at ${minuteLabel(dayOverview.next.startMinute)}`}
+                {ownAppearance.showLocations && dayOverview.next.lesson.location ? ` · ${dayOverview.next.lesson.location}` : ""}
+              </p>
+            </>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <CalendarIcon size={26} />
+              <h2 style={{ margin: 0, fontSize: 23, fontWeight: 700, letterSpacing: "-0.02em" }}>
+                Nothing scheduled
+              </h2>
+              {wkOverview.status === "EMPTY" && (
+                <button
+                  type="button"
+                  className="tempo-pill-btn"
+                  style={{ alignSelf: "flex-start", height: 34, fontSize: 13 }}
+                  onClick={(e) => { e.stopPropagation(); onAddSession(); }}
+                >
+                  Add {sessionWord(timetable)}
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+
+        {showPulse && (
+          <button
+            type="button"
+            className="tempo-bento-card tempo-pressable"
+            style={{
+              background: "var(--md-sys-color-primary-container)",
+              color: "var(--md-sys-color-on-primary-container)",
+              border: "none",
+              textAlign: "left",
+              display: "flex",
+              flexDirection: "column",
+              justifyContent: "space-between",
+              gap: 10,
+              cursor: "pointer",
+            }}
+            onClick={() => navigate("/meetups")}
+          >
+            <FriendAvatarStack names={freeRightNowNames} maxVisible={3} />
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 18 }}>
+                {freeRightNowNames.length > 0 ? `${freeRightNowNames.length} free` : "Meet-ups"}
+              </div>
+              <div style={{ fontSize: 12, opacity: 0.85 }}>
+                {livePins.length > 0 ? `${livePins.length} pins live` : "Tap to ping friends"}
+              </div>
+            </div>
+          </button>
+        )}
+      </div>
+
+      {/* Signed-out Shared Frees Card when imported/saved friends exist */}
+      {!signedIn && people.length > 0 && (
+        <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 1 }}>
+          <div className="tempo-section-head" style={{ marginTop: 0 }}>
+            <h2>Shared frees</h2>
+            <button type="button" className="tempo-text-action" onClick={() => navigate("/compare")}>
+              Compare →
+            </button>
+          </div>
+          {todaySharedFrees.length === 0 ? (
+            <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>
+              No overlapping free time today with {people.map((p) => p.name).join(", ")}.
+            </p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {todaySharedFrees.slice(0, 3).map((sf) => (
+                <div key={`${sf.time.start}-${sf.time.end}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 14 }}>
+                  <FriendAvatarStack names={sf.people} suffixText={sf.people.join(", ")} />
+                  <span className="tempo-muted" style={{ fontSize: 12 }}>{minuteLabel(sf.time.start)}–{minuteLabel(sf.time.end)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Signed-In Favourites (horizontal pills) */}
+      {signedIn && (
+        <section className="tempo-stagger" style={{ ["--i" as string]: 1 }}>
+          <div className="tempo-section-head">
+            <h2>Favourites</h2>
+            <button type="button" className="tempo-text-action" onClick={() => navigate("/friends")}>
+              <StarIcon size={16} filled={favouriteFriends.length > 0} />
+              <span>Edit favourites</span>
+            </button>
+          </div>
+
+          {favouriteFriends.length === 0 && groupsSummary.length === 0 ? (
+            <div className="tempo-dashed-card">
+              <span style={{ color: "var(--md-sys-color-primary)", flexShrink: 0 }}>
+                <StarIcon size={20} />
+              </span>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>No favourites yet</div>
+                <div className="tempo-muted" style={{ fontSize: 13 }}>
+                  Star friends in Friends to pin them here.
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "flex", gap: 8, overflowX: "auto", paddingBottom: 4 }}>
+              {favouriteFriends.map((person) => {
+                const ov = overview(person.timetable, todayIso, minute);
+                const isFreeNow = ov.current?.kind === "free";
+                const statusText = isFreeNow
+                  ? "Free now"
+                  : ov.current?.kind === "lesson"
+                    ? ov.current.subject.name
+                    : ov.next
+                      ? ov.next.lesson.subject.name
+                      : "Off today";
+                return (
+                  <button
+                    key={person.id}
+                    type="button"
+                    className="tempo-choice-chip tempo-pressable"
+                    style={{
+                      flexShrink: 0,
+                      borderColor: isFreeNow ? "var(--tempo-meetup-teal, #7DD3DB)" : undefined,
+                      padding: "6px 12px 6px 6px",
+                    }}
+                    onClick={() => navigate("/compare")}
+                  >
+                    <span className="tempo-avatar-circle" style={{ background: avatarPastelColour(person.name), border: "none", marginLeft: 0 }}>
+                      {(person.name[0] ?? "?").toUpperCase()}
+                    </span>
+                    <span style={{ fontWeight: 700 }}>{person.name}</span>
+                    <span className="tempo-muted" style={{ fontSize: 12 }}>· {statusText}</span>
+                  </button>
+                );
+              })}
+              {groupsSummary.map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  className="tempo-choice-chip tempo-pressable"
+                  style={{ flexShrink: 0, padding: "6px 12px 6px 6px" }}
+                  onClick={() => navigate("/meetups")}
+                >
+                  <span className="tempo-avatar-circle" style={{ background: avatarPastelColour(g.name), border: "none", marginLeft: 0 }}>
+                    {(g.name[0] ?? "G").toUpperCase()}
+                  </span>
+                  <span style={{ fontWeight: 700 }}>{g.name}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Who's where right now (hidden when signed out & empty) */}
+      {(signedIn || livePins.length > 0) && (
+        <section className="tempo-stagger" style={{ ["--i" as string]: 2 }}>
+          <div className="tempo-section-head">
+            <h2>Who&apos;s where right now</h2>
+            <button
+              type="button"
+              className="tempo-text-action"
+              onClick={() => {
+                if (defaultThreadId) setMapPickerOpen(true);
+                else navigate("/meetups");
+              }}
+            >
+              <AddLocationIcon size={16} />
+              <span>Drop pin</span>
+            </button>
+          </div>
+
+          {livePins.length === 0 ? (
+            <div className="tempo-dashed-card">
+              <span style={{ color: "var(--tempo-meetup-teal, #7DD3DB)", flexShrink: 0 }}>
+                <SendNavIcon size={18} />
+              </span>
+              <div>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>No pins live right now</div>
+                <div className="tempo-muted" style={{ fontSize: 13 }}>
+                  Drop a quick spot for coffee or lunch when you&apos;re free.
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 4 }}>
+              {livePins.map((pin, idx) => {
+                const remMin = Math.max(0, Math.round((pin.expiresAt - Date.now()) / 60_000));
+                return (
+                  <button
+                    key={`${pin.place}-${idx}`}
+                    type="button"
+                    className="tempo-bento-card tempo-pressable"
+                    style={{
+                      minWidth: 210,
+                      maxWidth: 250,
+                      flexShrink: 0,
+                      borderRadius: 24,
+                      border: "1.5px solid color-mix(in srgb, var(--tempo-meetup-teal, #7DD3DB) 60%, transparent)",
+                      padding: "14px 16px",
+                      textAlign: "left",
+                      cursor: "pointer",
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 6,
+                    }}
+                    onClick={() => navigate("/meetups")}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, fontSize: 13 }}>
+                        <span className="tempo-avatar-circle" style={{ background: avatarPastelColour(pin.creator), border: "none", marginLeft: 0 }}>
+                          {(pin.creator[0] ?? "?").toUpperCase()}
+                        </span>
+                        {pin.creator}
+                      </span>
+                      <span className="tempo-shared-frees-pill" style={{ fontSize: 11, padding: "2px 8px" }}>
+                        {remMin}m
+                      </span>
+                    </div>
+                    <div style={{ fontWeight: 700, fontSize: 15, color: "var(--tempo-meetup-teal, #7DD3DB)" }}>
+                      {pin.place}
+                    </div>
+                    {pin.note && (
+                      <div className="tempo-muted" style={{ fontSize: 12, fontStyle: "italic" }}>
+                        &ldquo;{pin.note}&rdquo;
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Today's rhythm (hidden when day is done; upcoming lessons & free periods only) */}
+      {!isDoneForToday && (
+        <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 3 }}>
+          <div className="tempo-section-head" style={{ marginTop: 0 }}>
+            <h2>Today&apos;s rhythm</h2>
+            <button
+              type="button"
+              className="tempo-text-action"
+              onClick={() => { setSelectedDate(todayIso); setTimetableIsWeek(false); navigate("/timetable"); }}
+            >
+              Full timetable →
+            </button>
+          </div>
+
+          {upcomingBlocks.length === 0 ? (
+            <div className="tempo-dashed-card" style={{ justifyContent: "space-between" }}>
+              <span className="tempo-muted" style={{ fontSize: 14 }}>Nothing scheduled today</span>
+              <button
+                type="button"
+                className="tempo-text-action"
+                onClick={() => { setSelectedDate(todayIso); setTimetableIsWeek(false); navigate("/timetable"); }}
+              >
+                Plan day
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              {upcomingBlocks.slice(0, 5).map((b, i) => {
+                if (b.kind === "lesson") {
+                  const bg = argbToHex(b.subject.colour);
+                  const fg = subjectForeground(b.subject.colour);
+                  return (
+                    <button
+                      key={`rhythm-${b.session.id}-${i}`}
+                      type="button"
+                      onClick={() => onEditBlock(b)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        padding: "10px 14px",
+                        borderRadius: 14,
+                        border: "none",
+                        background: bg,
+                        color: fg,
+                        fontFamily: "var(--tempo-font)",
+                        textAlign: "left",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 14 }}>
+                        {ownAppearance.showIcons && <SubjectIconSvg icon={b.subject.icon} size={16} />}
+                        <span>{b.subject.name}</span>
+                        {ownAppearance.showLocations && b.location && (
+                          <span style={{ opacity: 0.78, fontSize: 12 }}>· {b.location}</span>
+                        )}
+                      </span>
+                      <span style={{ fontSize: 12, fontWeight: 600, opacity: 0.85 }}>
+                        {minuteLabel(b.time.start)}–{minuteLabel(b.time.end)}
+                      </span>
+                    </button>
+                  );
+                }
+                const overlapNames = Array.from(
+                  new Set(
+                    todaySharedFrees
+                      .filter((sf) => sf.time.start < b.time.end && b.time.start < sf.time.end)
+                      .flatMap((sf) => sf.people),
+                  ),
+                );
+                return (
+                  <button
+                    key={`rhythm-free-${b.time.start}-${i}`}
+                    type="button"
+                    className="tempo-dashed-card"
+                    style={{ width: "100%", borderRadius: 14, padding: "10px 14px", justifyContent: "space-between", cursor: "pointer", color: "var(--md-sys-color-on-surface)" }}
+                    onClick={() => (signedIn && defaultThreadId ? setMapPickerOpen(true) : onEditBlock(b))}
+                  >
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                      <SendNavIcon size={15} />
+                      <span>
+                        {formatDur(b.time.end - b.time.start)} free
+                        {overlapNames.length > 0 ? ` · ${overlapNames.length} too` : ""}
+                      </span>
+                    </span>
+                    {overlapNames.length > 0 ? (
+                      <FriendAvatarStack names={overlapNames} />
+                    ) : signedIn ? (
+                      <span className="tempo-muted" style={{ fontSize: 12 }}>Tap to pin spot</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Streaks & Progress Card */}
+      {summary && progressMode === "STREAKS" && (
+        <section
+          className="tempo-bento-card tempo-stagger"
+          style={{
+            ["--i" as string]: 4,
+            background: "var(--md-sys-color-tertiary-container)",
+            color: "var(--md-sys-color-on-tertiary-container)",
+            border: "none",
+          }}
+        >
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 17 }}>Your progress</div>
+              <div style={{ fontSize: 12, opacity: 0.85 }}>
+                Level {summary.level} · {summary.xp} XP · {summary.streak}-day streak · {recap.attended}/{recap.scheduled} this week
+              </div>
+            </div>
+            <button type="button" className="tempo-pill-btn tonal" onClick={() => navigate("/you")}>
+              Profile
+            </button>
+          </div>
+          <div className="tempo-progress-track">
+            <div className="tempo-progress-fill" style={{ width: `${Math.min(100, (summary.levelXp / summary.levelGoal) * 100)}%`, background: "currentColor" }} />
+          </div>
+        </section>
+      )}
+
+      {/* Achievements Preview Card (Android shows when achievementsOn && progressMode != OFF && unlocked.isNotEmpty) */}
+      {achievementsEnabled && progressMode !== "OFF" && unlockedList.length > 0 && (
+        <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 5 }}>
+          <div className="tempo-section-head" style={{ marginTop: 0 }}>
+            <h2>Achievements · {unlockedList.length} of {achResult.items.length}</h2>
+            <button type="button" className="tempo-text-action" onClick={() => navigate("/you")}>
+              All →
+            </button>
+          </div>
+
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+            <button
+              type="button"
+              onClick={() => navigate("/you")}
+              style={{
+                textAlign: "left",
+                border: "none",
+                borderRadius: 20,
+                padding: 14,
+                background: "var(--md-sys-color-surface-container-high)",
+                color: "var(--md-sys-color-on-surface)",
+                fontFamily: "var(--tempo-font)",
+                cursor: "pointer",
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+              }}
+            >
+              <ScallopedBadge
+                size={44}
+                fill={avatarPastelColour(latestUnlocked?.title ?? "Tempo")}
+                color="#10140e"
+              >
+                <TrophyIcon size={20} />
+              </ScallopedBadge>
+              <div>
+                <div className="tempo-muted" style={{ fontSize: 12, fontWeight: 600 }}>Latest</div>
+                <div style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>
+                  {latestUnlocked?.title ?? "Get started"}
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate("/you")}
+              style={{
+                textAlign: "left",
+                border: "none",
+                borderRadius: 20,
+                padding: 14,
+                background: "var(--md-sys-color-surface-container-high)",
+                color: "var(--md-sys-color-on-surface)",
+                fontFamily: "var(--tempo-font)",
+                cursor: "pointer",
+                display: "flex",
+                flexDirection: "column",
+                gap: 8,
+              }}
+            >
+              <ScallopedBadge
+                size={44}
+                lobes={6}
+                fill="var(--md-sys-color-surface-container-highest)"
+                color="var(--md-sys-color-on-surface-variant)"
+              >
+                <LockIcon size={18} />
+              </ScallopedBadge>
+              <div>
+                <div className="tempo-muted" style={{ fontSize: 12, fontWeight: 600 }}>Up next</div>
+                <div style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>
+                  {nextLocked?.title ?? "All unlocked"}
+                </div>
+                {nextLocked && (
+                  <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>
+                    {nextLocked.detail}
+                  </div>
+                )}
+              </div>
+            </button>
+          </div>
+        </section>
+      )}
+
+      {mapPickerOpen && defaultThreadId && accountId && vaultKey && (
+        <Suspense fallback={null}>
+          <MapPickerModal
+            open={mapPickerOpen}
+            isDark={isDark}
+            onClose={() => setMapPickerOpen(false)}
+            onSubmitPin={(pin) => {
+              void (async () => {
+                const key = await resolveThreadKey(accountId, vaultKey, defaultThreadId);
+                if (!key) return;
+                await sendThreadMessage(defaultThreadId, key, { v: 1, type: "pin", text: pin.name, pin });
+                info(`Dropped pin at ${pin.name}`);
+                setMapPickerOpen(false);
+              })();
+            }}
+          />
+        </Suspense>
+      )}
+    </div>
+  );
+}
