@@ -438,6 +438,33 @@ test("Friends and group permissions enforce ownership and membership", async () 
   assert.equal((await req(env, "GET", `/api/chat/${g.id}`, { session: u2.session })).status, 403);
 });
 
+test("DM chat accepts the web client's percent-encoded thread id", async () => {
+  const { env } = makeEnv();
+  const u1 = await registerUser(env, "198.51.100.1");
+  const u2 = await registerUser(env, "198.51.100.2");
+
+  const inv = await (await req(env, "POST", "/api/friends/invite", { session: u1.session })).json();
+  await req(env, "POST", "/api/friends/request", { body: { inviteId: inv.inviteId, payload: "abc" }, session: u2.session });
+  const fList = await (await req(env, "GET", "/api/friends", { session: u1.session })).json();
+  await req(env, "POST", `/api/friends/accept/${fList.incoming[0].id}`, { session: u1.session });
+
+  const dmThread = u1.accountId < u2.accountId ? `dm:${u1.accountId}:${u2.accountId}` : `dm:${u2.accountId}:${u1.accountId}`;
+  // Web sends encodeURIComponent(threadId); Android sends colons raw. Both
+  // must authorise and address the same stored thread.
+  const encoded = encodeURIComponent(dmThread);
+  const posted = await req(env, "POST", `/api/chat/${encoded}`, {
+    body: { bodyBlob: b64url(new Uint8Array([1, 2, 3])) },
+    session: u1.session,
+  });
+  assert.equal(posted.status, 201);
+  const fetched = await req(env, "GET", `/api/chat/${encoded}`, { session: u2.session });
+  assert.equal(fetched.status, 200);
+  assert.equal((await fetched.json()).messages.length, 1);
+  const fetchedRaw = await req(env, "GET", `/api/chat/${dmThread}`, { session: u2.session });
+  assert.equal(fetchedRaw.status, 200);
+  assert.equal((await fetchedRaw.json()).messages.length, 1);
+});
+
 test("Rate limiting returns 429 with Retry-After", async () => {
   const { env } = makeEnv();
   for (let i = 0; i < 20; i++) {
