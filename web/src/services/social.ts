@@ -393,20 +393,35 @@ export async function acceptFriendRequest(
   if (accountId && vaultKey && req.identityPub) {
     try {
       const { depositProfileKeyWrap } = await import("./keyExchange");
-      await depositProfileKeyWrap(accountId, vaultKey, req.accountId, req.identityPub);
+      // Force past the sent-marker: after an unfriend/re-add the requester
+      // no longer holds our key, but a marker from the previous friendship
+      // would otherwise suppress this deposit for 30 days.
+      await depositProfileKeyWrap(accountId, vaultKey, req.accountId, req.identityPub, undefined, {
+        force: true,
+      });
     } catch {
       // reconciler retries
     }
   }
 }
 
-export async function removeFriend(accountId: string): Promise<void> {
+export async function removeFriend(accountId: string, selfAccountId?: string | null): Promise<void> {
   const res = await apiRequest(`/friends/remove/${encodeURIComponent(accountId)}`, {
     method: "POST",
     json: {},
   });
   if (res.status !== 204) throwApiError(res.status, res.bytes);
   await FriendStore.forget(accountId);
+  // Clear key-exchange markers/pin for this peer so re-adding them later
+  // re-deposits keys instead of being suppressed by the 30-day marker.
+  if (selfAccountId) {
+    try {
+      const { clearKeyExchangeStateForPeer } = await import("./keyExchange");
+      await clearKeyExchangeStateForPeer(selfAccountId, accountId);
+    } catch {
+      // reconciler marker pruning is the backstop
+    }
+  }
 }
 
 // ---- Groups ----

@@ -638,7 +638,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     style={{ background: "var(--md-sys-color-surface-container-high)", color: "var(--md-sys-color-on-surface)" }}
                     aria-label="Decline request"
                     onClick={async () => {
-                      await removeFriend(req.accountId);
+                      await removeFriend(req.accountId, accountId);
                       await refreshSocial();
                     }}
                   >
@@ -1094,7 +1094,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     type="button"
                     className="tempo-pill-btn danger"
                     onClick={async () => {
-                      await removeFriend(f.accountId);
+                      await removeFriend(f.accountId, accountId);
                       setSelectedDetail(null);
                       setConfirmRemove(false);
                       await refreshSocial();

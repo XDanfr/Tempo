@@ -185,6 +185,7 @@ export async function depositProfileKeyWrap(
   toAccount: string,
   toIdentityPub: string | null | undefined,
   deps: KeyExchangeDeps = defaultDeps,
+  opts: { force?: boolean } = {},
 ): Promise<boolean> {
   if (!toIdentityPub || !isValidKeyB64(toIdentityPub) || toAccount === accountId) return false;
   try {
@@ -195,7 +196,10 @@ export async function depositProfileKeyWrap(
     }
     const markers = await loadMarkers(deps, accountId);
     const mk = markerKey("profile-key", toAccount, "", toIdentityPub);
-    if (markers[mk]) return true; // already deposited within the marker window
+    // Accepting a friend request forces a fresh deposit: markers survive
+    // unfriend/re-add, but the recipient's stored key does not (unfriending
+    // deletes it), so a marker must not suppress the re-deposit.
+    if (markers[mk] && !opts.force) return true; // already deposited within the marker window
     const blob = await sealTo(
       toIdentityPub,
       { v: 1, kind: "profile-key", key: await profileKey(vaultKey) },
@@ -212,6 +216,38 @@ export async function depositProfileKeyWrap(
     return true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Forget sent-markers and the identity pin for a peer (unfriend/decline).
+ * Without this, re-adding the same person within 30 days never re-deposits
+ * keys the recipient deleted when the friendship ended. Best-effort.
+ */
+export async function clearKeyExchangeStateForPeer(
+  accountId: string,
+  peerAccountId: string,
+  deps: KeyExchangeDeps = defaultDeps,
+): Promise<void> {
+  try {
+    const markers = await loadMarkers(deps, accountId);
+    let markersDirty = false;
+    for (const key of Object.keys(markers)) {
+      if (key.split("|")[1] === peerAccountId) {
+        delete markers[key];
+        markersDirty = true;
+      }
+    }
+    if (markersDirty) {
+      await deps.setMeta(sentMarkersKey(accountId), markers).catch(() => undefined);
+    }
+    const pins = await loadRecord(deps, pinsKey(accountId));
+    if (pins[peerAccountId]) {
+      delete pins[peerAccountId];
+      await deps.setMeta(pinsKey(accountId), pins).catch(() => undefined);
+    }
+  } catch {
+    // best-effort cleanup
   }
 }
 
@@ -235,11 +271,12 @@ async function runKeyExchangeInner(
   const friendKeys: Record<string, string> = await deps.friendKeys().catch(() => ({}));
   const groupKeys: Record<string, string> = await deps.groupKeys().catch(() => ({}));
 
-  // ---- Collect: apply only if missing, ack everything (incl. forged /
-  // undecryptable blobs, so they can't wedge the mailbox). A legitimate wrap
-  // is always decryptable because the identity key is deterministic. The
-  // server only accepts wraps between friends / co-members, so no extra
-  // relationship check against a possibly-stale local snapshot here.
+  // ---- Collect: apply only if missing. Ack applied/already-held and
+  // structurally invalid wraps; leave well-formed-but-undecryptable wraps
+  // in the mailbox (acking would destroy the only copy while the sender's
+  // marker suppresses re-deposit). The server only accepts wraps between
+  // friends / co-members, so no extra relationship check against a
+  // possibly-stale local snapshot here.
   let collectRateLimited = false;
   try {
     const res = await apiRequest("/key-wraps");
@@ -260,6 +297,7 @@ async function runKeyExchangeInner(
         }>;
       }>();
       for (const wrap of body.wraps ?? []) {
+        let ack = false;
         try {
           if (wrap.kind !== "profile-key" && wrap.kind !== "group-key") throw new Error("kind");
           const kind = wrap.kind as SealedKeyKind;
@@ -283,14 +321,20 @@ async function runKeyExchangeInner(
             groupKeys[contextId] = payload.key;
             result.appliedGroupKeys++;
           }
-        } catch {
-          console.warn("Tempo: dropped an undecryptable key wrap.");
+          ack = true; // applied, or already held
+        } catch (e) {
+          // Structural garbage can never become valid: ack it away. A
+          // well-formed wrap that fails to open is left in the mailbox —
+          // acking it would destroy the only copy while the sender's
+          // 30-day marker suppresses any re-deposit. It expires server-side.
+          ack = e instanceof Error && (e.message === "kind" || e.message === "context");
+          console.warn("Tempo: could not open a key wrap; leaving it for a later retry.");
         }
-        // Ack whether applied, already held, or undecryptable. Idempotent
-        // server-side; a failed ack just re-collects next run.
-        await apiRequest(`/key-wraps/${encodeURIComponent(wrap.id)}`, {
-          method: "DELETE",
-        }).catch(() => undefined);
+        if (ack) {
+          await apiRequest(`/key-wraps/${encodeURIComponent(wrap.id)}`, {
+            method: "DELETE",
+          }).catch(() => undefined);
+        }
       }
     }
   } catch {
@@ -305,6 +349,30 @@ async function runKeyExchangeInner(
   // friendship is accepted even if a request payload never decrypted.
   const pins = await loadRecord(deps, pinsKey(accountId));
   const markers = await loadMarkers(deps, accountId);
+  // Prune markers for people/groups no longer in the snapshot: unfriending
+  // deletes the recipient's stored key, so if they are re-added the wrap
+  // must be deposited again rather than suppressed for 30 days.
+  const friendIds = new Set(friends.map((f) => f.accountId));
+  const groupMemberPairs = new Set(
+    groups.flatMap((g) => g.members.map((m) => `${g.id}|${m.accountId}`)),
+  );
+  let prunedMarkers = false;
+  for (const key of Object.keys(markers)) {
+    const [kind, toAccount, contextId] = key.split("|");
+    const stale =
+      kind === "profile-key"
+        ? !friendIds.has(toAccount)
+        : kind === "group-key"
+          ? !groupMemberPairs.has(`${contextId}|${toAccount}`)
+          : true;
+    if (stale) {
+      delete markers[key];
+      prunedMarkers = true;
+    }
+  }
+  if (prunedMarkers) {
+    await deps.setMeta(sentMarkersKey(accountId), markers).catch(() => undefined);
+  }
   const pinCheck = (peerId: string, peerPub: string): PinCheck => {
     const pinned = pins[peerId];
     return { changed: !!pinned && pinned !== peerPub };

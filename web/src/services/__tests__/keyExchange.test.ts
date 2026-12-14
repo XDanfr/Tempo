@@ -38,6 +38,7 @@ import {
 } from "../../core/crypto";
 import {
   __resetKeyExchangeThrottleForTests,
+  clearKeyExchangeStateForPeer,
   depositProfileKeyWrap,
   KeyExchangeDeps,
   runKeyExchange,
@@ -217,7 +218,7 @@ describe("key-exchange reconciler", () => {
     expect(server.wraps).toHaveLength(0); // all acked
   });
 
-  it("applies only if missing, never overwrites, acks undecryptable wraps", async () => {
+  it("applies only if missing, never overwrites, leaves undecryptable wraps unacked", async () => {
     const aliceVault = newKey();
     const bobVault = newKey();
     const bobPub = await identityPublicKey(bobVault);
@@ -243,7 +244,10 @@ describe("key-exchange reconciler", () => {
     });
     expect(r.appliedProfileKeys).toBe(0);
     expect(bob.friendKeys["alice"]).toBe(existingKey);
-    expect(server.wraps).toHaveLength(0); // everything acked incl. forged
+    // Legit wrap acked (already held); undecryptable ones stay in the
+    // mailbox rather than being destroyed while the sender's marker
+    // suppresses any re-deposit.
+    expect(server.wraps.map((w) => w.id)).toEqual(["w2", "w3"]);
   });
 
   it("distributes group keys only where held, skipping self and pub-less members", async () => {
@@ -384,5 +388,28 @@ describe("key-exchange reconciler", () => {
     await expect(
       depositProfileKeyWrap("alice", aliceVault, "carol", bobPub, carol.deps),
     ).resolves.toBe(false);
+  });
+
+  it("re-deposits after unfriend/re-add instead of marker-suppressing for 30 days", async () => {
+    const aliceVault = newKey();
+    const bobPub = await identityPublicKey(newKey());
+    const alice = makeDevice(nowRef);
+    server.currentAccount = "alice";
+    const run = (friends: FriendPerson[]) =>
+      runKeyExchange("alice", aliceVault, friends, [], { force: true, deps: alice.deps });
+
+    expect((await run([friend("bob", bobPub)])).deposited).toBe(1);
+    // Unfriended: a run with Bob absent prunes his sent-marker.
+    expect((await run([])).deposited).toBe(0);
+    // Re-added within the marker window: deposit happens again.
+    expect((await run([friend("bob", bobPub)])).deposited).toBe(1);
+    // Accept-path force deposit also bypasses the marker.
+    await expect(
+      depositProfileKeyWrap("alice", aliceVault, "bob", bobPub, alice.deps, { force: true }),
+    ).resolves.toBe(true);
+    expect(server.postBatchSizes).toHaveLength(3);
+    // Clearing peer state (unfriend handler) removes marker + pin.
+    await clearKeyExchangeStateForPeer("alice", "bob", alice.deps);
+    expect((await run([friend("bob", bobPub)])).deposited).toBe(1);
   });
 });
