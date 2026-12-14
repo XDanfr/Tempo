@@ -912,7 +912,14 @@ fun FriendsScreen(
                                                 Text(requestSub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             }
                                             Surface(
-                                                onClick = { act { Accounts.removeFriend(account, request.accountId) } },
+                                                onClick = {
+                                                    act {
+                                                        Accounts.removeFriend(account, request.accountId)
+                                                        KeyExchange.clearKeyExchangeStateForPeer(
+                                                            context, account, request.accountId,
+                                                        )
+                                                    }
+                                                },
                                                 shape = CircleShape,
                                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                 modifier = Modifier.size(36.dp),
@@ -928,10 +935,15 @@ fun FriendsScreen(
                                                         }
                                                         Accounts.accept(account, request.id)
                                                         // Deposit my profile key sealed to the
-                                                        // requester; reconciler retries on failure
-                                                        // and deposits both directions regardless.
+                                                        // requester, forcing past the sent-marker
+                                                        // (unfriend/re-add: they no longer hold
+                                                        // our key, but an old marker would
+                                                        // suppress this for 30 days); reconciler
+                                                        // retries on failure and deposits both
+                                                        // directions regardless.
                                                         KeyExchange.depositProfileKeyWrap(
                                                             context, account, request.accountId, request.identityPub,
+                                                            force = true,
                                                         )
                                                         runCatching { CloudSync.sync(context) }
                                                     }
@@ -1154,6 +1166,10 @@ fun FriendsScreen(
                         act {
                             Accounts.removeFriend(account!!, friend.accountId)
                             FriendStore.forget(context, friend.accountId)
+                            // Clear key-exchange markers/pin so re-adding
+                            // them later re-deposits keys instead of being
+                            // marker-suppressed.
+                            KeyExchange.clearKeyExchangeStateForPeer(context, account!!, friend.accountId)
                         }
                     },
                     colors = ButtonDefaults.buttonColors(

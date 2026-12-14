@@ -74,18 +74,27 @@ fun FriendsCard(account: SignedIn, collection: TimetableCollection?, profileName
                 ListItem(headlineContent = { Text(name) }, supportingContent = { Text("Wants to be friends") },
                     leadingContent = { PersonAvatar(name) },
                     trailingContent = { Row {
-                        TextButton(onClick = { act { Accounts.removeFriend(account, request.accountId) } }) { Text("Decline") }
+                        TextButton(onClick = { act {
+                            Accounts.removeFriend(account, request.accountId)
+                            KeyExchange.clearKeyExchangeStateForPeer(context, account, request.accountId)
+                        } }) { Text("Decline") }
                         FilledTonalButton(onClick = { act {
                             // Fill gaps only: never overwrite an existing key.
                             if (!FriendStore.keys(context).containsKey(request.accountId)) {
                                 request.profileKey?.let { FriendStore.saveKey(context, request.accountId, it) }
                             }
                             Accounts.accept(account, request.id)
-                            // Deposit my profile key sealed to the requester;
-                            // the reconciler retries if this fails, and
-                            // deposits in both directions regardless of
-                            // whether the request payload decrypted.
-                            KeyExchange.depositProfileKeyWrap(context, account, request.accountId, request.identityPub)
+                            // Deposit my profile key sealed to the requester,
+                            // forcing past the sent-marker: after an
+                            // unfriend/re-add they no longer hold our key,
+                            // but a marker from the previous friendship
+                            // would otherwise suppress this for 30 days. The
+                            // reconciler retries if this fails, and deposits
+                            // in both directions regardless of whether the
+                            // request payload decrypted.
+                            KeyExchange.depositProfileKeyWrap(
+                                context, account, request.accountId, request.identityPub, force = true,
+                            )
                             runCatching { CloudSync.sync(context) }
                         } }) { Text("Accept") }
                     } },
@@ -129,7 +138,11 @@ fun FriendsCard(account: SignedIn, collection: TimetableCollection?, profileName
         EditorSheet("Remove $name?", { removing = null }) {
             Text("You'll stop seeing each other's profile, and their shared timetable is removed from this phone.")
             Button(onClick = { removing = null; act {
-                Accounts.removeFriend(account, friend.accountId); FriendStore.forget(context, friend.accountId)
+                Accounts.removeFriend(account, friend.accountId)
+                FriendStore.forget(context, friend.accountId)
+                // Clear key-exchange markers/pin so re-adding them later
+                // re-deposits keys instead of being marker-suppressed.
+                KeyExchange.clearKeyExchangeStateForPeer(context, account, friend.accountId)
             } }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) { Text("Remove") }
         }
     }

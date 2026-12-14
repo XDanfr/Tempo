@@ -12,10 +12,11 @@ import org.junit.Test
 /**
  * Reconciler behaviour against in-memory stores and a fake mailbox, using
  * the real sealed-box crypto. Mirrors the web keyExchange tests: collect
- * applies only where a key is missing and acks everything (including
- * undecryptable wraps), distribution deposits profile/group wraps with
- * 30-day markers and identity-key pinning, and an old server (404) is
- * tolerated.
+ * applies only where a key is missing and acks applied/already-held and
+ * structurally invalid wraps (undecryptable ones stay unacked), distribution
+ * deposits profile/group wraps with 30-day markers and identity-key pinning,
+ * markers are pruned/cleared on unfriend so re-adding re-deposits, and an
+ * old server (404) is tolerated.
  */
 class KeyExchangeTest {
     // Fixed test vault keys (published test values, never real accounts).
@@ -77,7 +78,7 @@ class KeyExchangeTest {
         ),
     )
 
-    @Test fun collectAppliesOnlyIfMissingAndAcksEverything() = runBlocking {
+    @Test fun collectAppliesOnlyIfMissingAndLeavesUndecryptableUnacked() = runBlocking {
         val stores = FakeStores()
         val mailbox = FakeMailbox()
         val bobProfileKey = ShareCrypto.profileKey(bobVault)
@@ -94,9 +95,11 @@ class KeyExchangeTest {
                 "w2", bobId, "group-key", "test-group-1",
                 IdentityCrypto.sealKey(alicePub, "group-key", bobId, aliceId, "test-group-1", groupKey, "test-group-1"),
             ),
-            // Undecryptable/forged: acked and dropped so it can't wedge the mailbox.
+            // Well-formed but undecryptable: left unacked in the mailbox
+            // rather than destroyed while the sender's marker suppresses
+            // any re-deposit.
             Accounts.KeyWrap("w3", bobId, "profile-key", "", "x1.not-a-real-blob"),
-            // Wrong kind/context shape: also acked and dropped.
+            // Wrong kind/context shape: structural garbage, acked away.
             Accounts.KeyWrap("w4", bobId, "profile-key", "test-group-1", "x1.whatever"),
         )
         val result = KeyExchange.runInner(aliceId, aliceVault, emptyList(), emptyList(), deps(stores, mailbox))
@@ -104,7 +107,9 @@ class KeyExchangeTest {
         assertEquals(0, result.appliedGroupKeys)
         assertEquals(bobProfileKey, stores.friendKeys[bobId])
         assertEquals(existingGroupKey, stores.groupKeys["test-group-1"])
-        assertEquals(listOf("w1", "w2", "w3", "w4"), mailbox.acked)
+        // w1 applied and w2 already held are acked; w4 is structurally
+        // invalid so acked away; w3 undecryptable stays in the mailbox.
+        assertEquals(listOf("w1", "w2", "w4"), mailbox.acked)
     }
 
     @Test fun distributeDepositsBothKindsAndMarkersSuppressResend() = runBlocking {
@@ -208,6 +213,67 @@ class KeyExchangeTest {
         val changedPub = IdentityCrypto.identityPublicKey(ShareCrypto.newKey())
         assertFalse(KeyExchange.depositProfileKeyWrap(aliceId, aliceVault, bobId, changedPub, d))
         assertEquals(1, mailbox.posted.size)
+    }
+
+    @Test fun reDepositsAfterUnfriendReAddInsteadOfMarkerSuppressing() = runBlocking {
+        val stores = FakeStores()
+        val mailbox = FakeMailbox()
+        val d = deps(stores, mailbox)
+        suspend fun run(friends: List<Accounts.Person>) =
+            KeyExchange.runInner(aliceId, aliceVault, friends, emptyList(), d)
+
+        assertEquals(1, run(listOf(bobFriend())).deposited)
+        assertEquals(bobPub, stores.pins[bobId])
+        // Unfriended: a run with Bob absent prunes his sent-marker (the pin
+        // stays; only the unfriend handler clears it).
+        assertEquals(0, run(emptyList()).deposited)
+        assertTrue(stores.markers.isEmpty())
+        assertEquals(bobPub, stores.pins[bobId])
+        // Re-added within the marker window: deposit happens again.
+        assertEquals(1, run(listOf(bobFriend())).deposited)
+        // Accept-path force deposit also bypasses the marker; without force
+        // it is still a marker-suppressed no-op success.
+        assertTrue(KeyExchange.depositProfileKeyWrap(aliceId, aliceVault, bobId, bobPub, d))
+        assertEquals(2, mailbox.postBatchSizes.size)
+        assertTrue(
+            KeyExchange.depositProfileKeyWrap(aliceId, aliceVault, bobId, bobPub, d, force = true),
+        )
+        assertEquals(3, mailbox.postBatchSizes.size)
+        // Clearing peer state (unfriend handler) removes marker + pin, and
+        // only that peer's: another peer's marker/pin survive.
+        stores.markers["profile-key|test-account-carol||$bobPub"] = stores.now
+        stores.pins["test-account-carol"] = bobPub
+        KeyExchange.clearKeyExchangeStateForPeer(bobId, d)
+        assertEquals(setOf("profile-key|test-account-carol||$bobPub"), stores.markers.keys)
+        assertNull(stores.pins[bobId])
+        assertEquals(bobPub, stores.pins["test-account-carol"])
+        assertEquals(1, run(listOf(bobFriend())).deposited)
+    }
+
+    @Test fun prunesGroupMarkersForNonCoMembersOnly() = runBlocking {
+        val stores = FakeStores()
+        val mailbox = FakeMailbox()
+        stores.groupKeys["test-group-1"] = ShareCrypto.newKey()
+        val d = deps(stores, mailbox)
+
+        // Friend + co-member: profile and group wraps deposited.
+        val first = KeyExchange.runInner(
+            aliceId, aliceVault, listOf(bobFriend()), listOf(groupWithBob()), d,
+        )
+        assertEquals(2, first.deposited)
+        // Bob leaves the group but stays a friend: group marker pruned,
+        // profile marker kept, nothing re-deposited.
+        val second = KeyExchange.runInner(aliceId, aliceVault, listOf(bobFriend()), emptyList(), d)
+        assertEquals(0, second.deposited)
+        assertEquals(1, stores.markers.size)
+        assertTrue(stores.markers.keys.single().startsWith("profile-key|"))
+        // Bob rejoins the group within the marker window: only the group
+        // wrap is deposited again.
+        val third = KeyExchange.runInner(
+            aliceId, aliceVault, listOf(bobFriend()), listOf(groupWithBob()), d,
+        )
+        assertEquals(1, third.deposited)
+        assertEquals("group-key", mailbox.posted.last().kind)
     }
 
     @Test fun sealedProfilePayloadOnlyWhenRecipientPublished() {

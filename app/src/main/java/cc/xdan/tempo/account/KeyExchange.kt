@@ -8,8 +8,10 @@ import cc.xdan.tempo.data.ShareCrypto
 /**
  * Proactive key-exchange reconciler (identity-key plan §5.4), mirroring web
  * `keyExchange.ts`. Collects sealed key wraps addressed to me, applies them
- * only where a key is missing (never overwriting an existing key), acks
- * them, then distributes my profile key to friends and group keys to group
+ * only where a key is missing (never overwriting an existing key), acks the
+ * applied/already-held and structurally invalid ones (well-formed but
+ * undecryptable wraps are left in the mailbox, not destroyed), then
+ * distributes my profile key to friends and group keys to group
  * members who have published an identity key. This is the repair mechanism
  * for handle-added friends, group members who joined on another device,
  * lost local stores, and the web inviter-key asymmetry: friend-request
@@ -122,18 +124,24 @@ object KeyExchange {
      * Deposit one profile-key wrap to a friend (accept fast path). Applies
      * the same pinning and 30-day sent-marker rules as the reconciler, so
      * the two paths never double-send and a failed deposit is retried by the
-     * reconciler. Never throws; never runs with a locked vault.
+     * reconciler. Accepting a friend request passes [force] to deposit past
+     * the sent-marker: markers survive unfriend/re-add, but the recipient's
+     * stored key does not (unfriending deletes it), so a marker must not
+     * suppress the re-deposit. Never throws; never runs with a locked vault.
      */
     suspend fun depositProfileKeyWrap(
         context: Context,
         account: SignedIn,
         toAccount: String,
         toIdentityPub: String?,
+        force: Boolean = false,
     ): Boolean {
         val vaultKey = account.vaultKey ?: return false
         if (!IdentityCrypto.isValidKeyB64(toIdentityPub) || toAccount == account.accountId) return false
         return runCatching {
-            depositProfileKeyWrap(account.accountId, vaultKey, toAccount, toIdentityPub!!, deps(context, account))
+            depositProfileKeyWrap(
+                account.accountId, vaultKey, toAccount, toIdentityPub!!, deps(context, account), force,
+            )
         }.getOrDefault(false)
     }
 
@@ -143,6 +151,7 @@ object KeyExchange {
         toAccount: String,
         toIdentityPub: String,
         deps: Deps,
+        force: Boolean = false,
     ): Boolean {
         if (!IdentityCrypto.isValidKeyB64(toIdentityPub) || toAccount == accountId) return false
         val pins = deps.loadPins()
@@ -152,7 +161,7 @@ object KeyExchange {
         }
         val markers = pruneMarkers(deps.loadMarkers(), deps.now())
         val mk = markerKey(IdentityCrypto.KIND_PROFILE_KEY, toAccount, "", toIdentityPub)
-        if (markers.containsKey(mk)) return true // already deposited within the marker window
+        if (markers.containsKey(mk) && !force) return true // already deposited within the marker window
         val blob = runCatching {
             IdentityCrypto.sealKey(
                 toIdentityPub, IdentityCrypto.KIND_PROFILE_KEY, accountId, toAccount, "",
@@ -168,6 +177,28 @@ object KeyExchange {
         runCatching { deps.saveMarkers(markers) }
         runCatching { deps.savePins(pins) }
         return true
+    }
+
+    /**
+     * Forget sent-markers and the identity pin for a peer (unfriend/decline).
+     * Without this, re-adding the same person within 30 days never re-deposits
+     * keys the recipient deleted when the friendship ended. Best-effort; the
+     * reconciler's marker pruning is the backstop if this is skipped.
+     */
+    fun clearKeyExchangeStateForPeer(context: Context, account: SignedIn, peerAccountId: String) {
+        runCatching { clearKeyExchangeStateForPeer(peerAccountId, deps(context, account)) }
+    }
+
+    internal fun clearKeyExchangeStateForPeer(peerAccountId: String, deps: Deps) {
+        runCatching {
+            val markers = deps.loadMarkers()
+            val before = markers.size
+            // Marker keys are "kind|toAccount|contextId|peerPub".
+            markers.keys.removeAll { it.split("|").getOrNull(1) == peerAccountId }
+            if (markers.size != before) runCatching { deps.saveMarkers(markers) }
+            val pins = deps.loadPins()
+            if (pins.remove(peerAccountId) != null) runCatching { deps.savePins(pins) }
+        }
     }
 
     private fun pruneMarkers(markers: MutableMap<String, Long>, now: Long): MutableMap<String, Long> {
@@ -225,47 +256,49 @@ object KeyExchange {
         val friendKeys = deps.friendKeys().toMutableMap()
         val groupKeys = deps.groupKeys().toMutableMap()
 
-        // ---- Collect: apply only if missing, ack everything (incl. forged /
-        // undecryptable blobs, so they can't wedge the mailbox). A legitimate
-        // wrap is always decryptable because the identity key is
-        // deterministic. The server only accepts wraps between friends /
-        // co-members, so no extra relationship check against a possibly
-        // stale local snapshot here.
+        // ---- Collect: apply only if missing. Ack applied/already-held and
+        // structurally invalid wraps; leave well-formed-but-undecryptable
+        // wraps in the mailbox (acking would destroy the only copy while
+        // the sender's marker suppresses re-deposit). The server only
+        // accepts wraps between friends / co-members, so no extra
+        // relationship check against a possibly stale local snapshot here.
         val collected = runCatching { deps.getWraps() }.getOrNull()
         if (collected != null) {
             if (collected.unavailable) return Result(unavailable = true)
             if (collected.rateLimited) return Result()
             for (wrap in collected.wraps) {
-                try {
-                    require(
-                        wrap.kind == IdentityCrypto.KIND_PROFILE_KEY ||
-                            wrap.kind == IdentityCrypto.KIND_GROUP_KEY,
-                    ) { "Unknown wrap kind" }
-                    if (wrap.kind == IdentityCrypto.KIND_PROFILE_KEY) {
-                        require(wrap.contextId.isEmpty()) { "profile-key wrap with context" }
-                    } else {
-                        require(wrap.contextId.isNotEmpty()) { "group-key wrap without context" }
-                    }
-                    val key = IdentityCrypto.openSealed(
-                        seed, wrap.blob, wrap.kind, wrap.fromAccount, accountId, wrap.contextId,
-                        groupId = wrap.contextId.takeIf { wrap.kind == IdentityCrypto.KIND_GROUP_KEY },
-                    )
-                    if (wrap.kind == IdentityCrypto.KIND_PROFILE_KEY) {
-                        if (!friendKeys.containsKey(wrap.fromAccount)) {
-                            deps.saveFriendKey(wrap.fromAccount, key)
-                            friendKeys[wrap.fromAccount] = key
-                            appliedProfileKeys++
+                // Structural garbage can never become valid: ack it away.
+                val structurallyValid =
+                    (wrap.kind == IdentityCrypto.KIND_PROFILE_KEY && wrap.contextId.isEmpty()) ||
+                        (wrap.kind == IdentityCrypto.KIND_GROUP_KEY && wrap.contextId.isNotEmpty())
+                var ack = !structurallyValid
+                if (structurallyValid) {
+                    try {
+                        val key = IdentityCrypto.openSealed(
+                            seed, wrap.blob, wrap.kind, wrap.fromAccount, accountId, wrap.contextId,
+                            groupId = wrap.contextId.takeIf { wrap.kind == IdentityCrypto.KIND_GROUP_KEY },
+                        )
+                        if (wrap.kind == IdentityCrypto.KIND_PROFILE_KEY) {
+                            if (!friendKeys.containsKey(wrap.fromAccount)) {
+                                deps.saveFriendKey(wrap.fromAccount, key)
+                                friendKeys[wrap.fromAccount] = key
+                                appliedProfileKeys++
+                            }
+                        } else if (!groupKeys.containsKey(wrap.contextId)) {
+                            deps.saveGroupKey(wrap.contextId, key)
+                            groupKeys[wrap.contextId] = key
+                            appliedGroupKeys++
                         }
-                    } else if (!groupKeys.containsKey(wrap.contextId)) {
-                        deps.saveGroupKey(wrap.contextId, key)
-                        groupKeys[wrap.contextId] = key
-                        appliedGroupKeys++
+                        ack = true // applied, or already held
+                    } catch (e: Exception) {
+                        // A well-formed wrap that fails to open is left in
+                        // the mailbox — acking it would destroy the only
+                        // copy while the sender's 30-day marker suppresses
+                        // any re-deposit. It expires server-side.
+                        warnLog("Could not open a key wrap; leaving it for a later retry.")
                     }
-                } catch (e: Exception) {
-                    warnLog("Dropped an undecryptable key wrap.")
                 }
-                // Ack whether applied, already held, or undecryptable.
-                runCatching { deps.ackWrap(wrap.id) }
+                if (ack) runCatching { deps.ackWrap(wrap.id) }
             }
         }
 
@@ -277,6 +310,27 @@ object KeyExchange {
         // decrypted.
         val pins = deps.loadPins()
         val markers = pruneMarkers(deps.loadMarkers(), deps.now())
+        // Prune markers for people/groups no longer in the snapshot:
+        // unfriending deletes the recipient's stored key, so if they are
+        // re-added the wrap must be deposited again rather than suppressed
+        // for 30 days. (A stale/incomplete snapshot can only cause an extra
+        // deposit, which is harmless: recipients apply only if missing.)
+        val friendIds = friends.map { it.accountId }.toSet()
+        val groupMemberPairs = groups.flatMap { g -> g.members.map { "${g.id}|${it.accountId}" } }.toSet()
+        val markersBeforePrune = markers.size
+        markers.keys.removeAll { key ->
+            // Marker keys are "kind|toAccount|contextId|peerPub".
+            val parts = key.split("|")
+            val kind = parts.getOrNull(0)
+            val toAccount = parts.getOrNull(1)
+            val contextId = parts.getOrNull(2)
+            when (kind) {
+                IdentityCrypto.KIND_PROFILE_KEY -> toAccount !in friendIds
+                IdentityCrypto.KIND_GROUP_KEY -> "$contextId|$toAccount" !in groupMemberPairs
+                else -> true
+            }
+        }
+        if (markers.size != markersBeforePrune) runCatching { deps.saveMarkers(markers) }
 
         data class Candidate(
             val toAccount: String,
