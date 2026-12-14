@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fromBase64Url, newKey, open, profileKey, seal, toBase64Url } from "../crypto";
-import { ChatMessage, dmThreadId, dmThreadKey, resolveActivePins } from "../../services/chat";
+import { ChatMessage, dmThreadId, dmThreadKey, mergeChatMessages, resolveActivePins } from "../../services/chat";
 
 describe("E2EE Chat, DM Keys & Active Pins", () => {
   it("generates deterministic sorted DM thread IDs and symmetric DM keys", async () => {
@@ -76,5 +76,24 @@ describe("E2EE Chat, DM Keys & Active Pins", () => {
     expect(active[0].pin.id).toBe("p1");
     expect(active[0].goingIds).toEqual(["u1", "u2"]);
     expect(active[0].maybeIds).toEqual([]);
+  });
+
+  it("merges poll results into UI state without dropping optimistic sends", () => {
+    const msg = (id: string, createdAt: number): ChatMessage => ({
+      id,
+      threadId: "dm:a:b",
+      senderId: "a",
+      createdAt,
+      payload: { v: 1, type: "text", text: id },
+    });
+    // Poll started before the optimistic send landed: its result lacks m2.
+    const uiState = [msg("m1", 100), msg("m2", 200)];
+    const pollResult = [msg("m1", 100)];
+    expect(mergeChatMessages(uiState, pollResult).map((m) => m.id)).toEqual(["m1", "m2"]);
+    // Next poll brings the reply; union is deduped and ordered.
+    const nextPoll = [msg("m1", 100), msg("m2", 200), msg("m3", 300)];
+    expect(mergeChatMessages(uiState, nextPoll).map((m) => m.id)).toEqual(["m1", "m2", "m3"]);
+    expect(mergeChatMessages([], nextPoll)).toBe(nextPoll);
+    expect(mergeChatMessages(uiState, [])).toBe(uiState);
   });
 });
