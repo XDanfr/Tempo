@@ -916,7 +916,15 @@ async function authorizeThread(env, me, threadId) {
 async function chat(request, env, parts) {
   const me = await account(env, request);
   if (!me) return problem(401, "Signed out");
-  const threadId = parts[2];
+  // Web clients encodeURIComponent the thread id, so DM ids arrive as
+  // "dm%3A<id>%3A<id>"; Android sends the colons raw. Decode before
+  // authorising/storing so both address the same thread.
+  let threadId = parts[2];
+  try {
+    threadId = decodeURIComponent(threadId || "");
+  } catch {
+    return problem(404, "Not found");
+  }
   if (!threadId || parts.length > 3) return problem(404, "Not found");
   const allowed = await authorizeThread(env, me, threadId);
   if (!allowed) return problem(403, "Not in this thread");
