@@ -28,15 +28,37 @@ object SocialCache {
         snapshot = null
     }
 
-    suspend fun refresh(context: Context, account: SignedIn): SocialSnapshot = coroutineScope {
-        val friendsJob = async { Accounts.friends(account, FriendStore.keys(context)) }
-        val groupsJob = async { Accounts.groups(account, GroupStore.keys(context)) }
-        val friends = friendsJob.await()
-        val groups = groupsJob.await()
+    /**
+     * Fetches friends/groups, publishes the identity key and runs the
+     * key-exchange reconciler (collect/apply/distribute sealed key wraps),
+     * then re-fetches once if wraps filled in missing keys so profiles and
+     * group names decrypt in the same load. [profileName], when given,
+     * refreshes my own group entries. All identity work is best-effort and
+     * old-server tolerant; it never fails the refresh itself.
+     */
+    suspend fun refresh(context: Context, account: SignedIn, profileName: String? = null): SocialSnapshot {
+        suspend fun fetch(): Pair<Accounts.Friends, List<Accounts.Group>> = coroutineScope {
+            val friendsJob = async { Accounts.friends(account, FriendStore.keys(context)) }
+            val groupsJob = async { Accounts.groups(account, GroupStore.keys(context)) }
+            friendsJob.await() to groupsJob.await()
+        }
+        var (friends, groups) = fetch()
+        if (account.vaultKey != null) {
+            Accounts.publishIdentity(account)
+            val exchange = KeyExchange.run(context, account, friends.friends, groups)
+            if (exchange.applied > 0) {
+                runCatching { fetch() }.onSuccess { (f, g) -> friends = f; groups = g }
+            }
+            if (profileName != null) {
+                groups = runCatching {
+                    Accounts.refreshOwnGroupEntries(account, groups, GroupStore.keys(context), profileName)
+                }.getOrDefault(groups)
+            }
+        }
         val next = SocialSnapshot(account.accountId, friends, groups)
         snapshot = next
         runCatching { FriendStore.syncTimetables(context, friends.friends) }
         runCatching { GroupStore.syncTimetables(context, groups, account.accountId) }
-        next
+        return next
     }
 }

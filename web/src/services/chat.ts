@@ -92,6 +92,21 @@ export function resetChatStateForTests(): void {
   lastNominatimAt = 0;
 }
 
+/**
+ * Union two message lists by id, oldest first. Poll results are merged
+ * into current UI state with this so a poll that started before an
+ * optimistic send completed cannot wipe the just-sent message from view
+ * (it reappears on the next poll, but the flicker reads as a lost message).
+ */
+export function mergeChatMessages(a: ChatMessage[], b: ChatMessage[]): ChatMessage[] {
+  if (a.length === 0) return b;
+  if (b.length === 0) return a;
+  const byId = new Map<string, ChatMessage>();
+  for (const m of a) byId.set(m.id, m);
+  for (const m of b) byId.set(m.id, m);
+  return Array.from(byId.values()).sort((x, y) => x.createdAt - y.createdAt);
+}
+
 export async function fetchThreadMessages(
   threadId: string,
   key: string,
@@ -129,10 +144,7 @@ export async function fetchThreadMessages(
     }
   }
   if (fresh.length === 0) return cached;
-  const byId = new Map<string, ChatMessage>();
-  for (const m of cached) byId.set(m.id, m);
-  for (const m of fresh) byId.set(m.id, m);
-  return Array.from(byId.values()).sort((a, b) => a.createdAt - b.createdAt);
+  return mergeChatMessages(cached, fresh);
 }
 
 export async function sendThreadMessage(

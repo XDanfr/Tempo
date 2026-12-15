@@ -21,7 +21,9 @@ CREATE TABLE IF NOT EXISTS accounts (
   profile BLOB,                 -- AES-256-GCM ciphertext of the profile, key stays on devices
   profile_rev INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
-  recovery_vault TEXT
+  recovery_vault TEXT,
+  identity_pub TEXT,            -- X25519 identity public key, base64url 43 chars (first-write-wins)
+  identity_updated_at INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS passkeys (
@@ -124,6 +126,19 @@ CREATE TABLE IF NOT EXISTS handles (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS handles_account ON handles (account_id);
+
+CREATE TABLE IF NOT EXISTS key_wraps (
+  id TEXT PRIMARY KEY,
+  to_account TEXT NOT NULL,
+  from_account TEXT NOT NULL,
+  kind TEXT NOT NULL,              -- 'profile-key' | 'group-key'
+  context_id TEXT NOT NULL DEFAULT '',  -- '' or groupId
+  blob TEXT NOT NULL,              -- 'x1.' + base64url sealed box, opaque
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,     -- created + 180 days; cron-cleaned
+  UNIQUE (to_account, from_account, kind, context_id)
+);
+CREATE INDEX IF NOT EXISTS key_wraps_to ON key_wraps (to_account);
 
 CREATE TABLE IF NOT EXISTS rate_limits (
   key TEXT PRIMARY KEY,

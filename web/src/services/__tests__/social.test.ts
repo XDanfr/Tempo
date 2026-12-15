@@ -176,6 +176,7 @@ describe("services/social", () => {
           profile: { name: "Alex", level: 1, achievements: 0, link: { id: "sh-alex", key: shareKey } },
           handle: "alex",
           displayName: "Alex",
+          identityPub: null,
         },
       ],
       [],

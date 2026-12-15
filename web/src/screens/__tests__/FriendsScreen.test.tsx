@@ -49,6 +49,7 @@ describe("screens/FriendsScreen", () => {
           profile: { name: "Alex", level: 2, achievements: 3 },
           handle: "alex",
           displayName: "Alex",
+          identityPub: null,
         },
       ],
       incoming: [
@@ -59,6 +60,7 @@ describe("screens/FriendsScreen", () => {
           profile: { name: "Sam", level: 1, achievements: 0 },
           handle: "sam",
           displayName: "Sam",
+          identityPub: null,
         },
       ],
       outgoing: [],
@@ -82,7 +84,7 @@ describe("screens/FriendsScreen", () => {
       expect(screen.getByText("Alex")).toBeInTheDocument();
       expect(screen.getByText("Sam")).toBeInTheDocument();
     });
-    expect(fetchFriendsSpy).toHaveBeenCalledWith("vk-me");
+    expect(fetchFriendsSpy).toHaveBeenCalledWith("vk-me", "acc-me");
 
     // Star Alex -> persists favourite in localStorage
     await user.click(screen.getByRole("button", { name: "Star Alex" }));

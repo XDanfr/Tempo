@@ -1,5 +1,6 @@
 import {
   fromBase64Url,
+  identityPublicKey,
   newKey,
   newRecoveryCode,
   open,
@@ -360,6 +361,45 @@ export async function saveEncryptedProfile(vaultKey: string, profile: TempoProfi
   const ciphertext = await seal(utf8Encoder.encode(JSON.stringify(payload)), key);
   const res = await apiRequest("/me/profile", { method: "PUT", bytes: ciphertext });
   if (res.status !== 204) throwApiError(res.status, res.bytes);
+}
+
+export type PublishIdentityResult = "published" | "unavailable" | "conflict" | "failed";
+
+/**
+ * Publish this account's X25519 identity public key (derived from the vault
+ * key; the seed never leaves the device). Fire-and-forget by design: it must
+ * never block or fail sign-in. A 404 means an old server without identity
+ * support (retry on a later sync); a 409 means a different key is already
+ * published (first-write-wins server-side) — logged, never overwritten.
+ * Callers must only invoke this with an unlocked vault key; there is nothing
+ * correct to publish from the locked/blocked state.
+ */
+export async function publishIdentityKey(vaultKey: string): Promise<PublishIdentityResult> {
+  try {
+    const publicKey = await identityPublicKey(vaultKey);
+    const res = await apiRequest("/me/identity", { method: "PUT", json: { publicKey } });
+    if (res.status === 204 || res.status === 200) return "published";
+    if (res.status === 404) return "unavailable";
+    if (res.status === 409) {
+      console.warn("Tempo: a different identity key is already published for this account; keeping the existing one.");
+      return "conflict";
+    }
+    return "failed";
+  } catch {
+    return "failed";
+  }
+}
+
+/** Own published identity public key, or null if none / old server. */
+export async function fetchMyIdentityPub(): Promise<string | null> {
+  try {
+    const res = await apiRequest("/me");
+    if (res.status !== 200) return null;
+    const body = res.json<{ identityPub?: string | null }>();
+    return typeof body.identityPub === "string" ? body.identityPub : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchOwnedShareIds(): Promise<string[]> {

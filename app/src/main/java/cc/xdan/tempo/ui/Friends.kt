@@ -46,7 +46,16 @@ fun FriendsCard(account: SignedIn, collection: TimetableCollection?, profileName
     var sharedId by remember { mutableStateOf(FriendStore.sharedTimetable(context)) }
     LaunchedEffect(account, refresh) {
         runCatching { Accounts.friends(account, FriendStore.keys(context)) }
-            .onSuccess { friends = it; error = null; runCatching { FriendStore.syncTimetables(context, it.friends) } }
+            .onSuccess {
+                friends = it; error = null
+                // Repair missing keys (handle friends, lost stores) and
+                // distribute mine; reload once if a wrap filled a gap so
+                // profiles decrypt. Throttling prevents a loop.
+                val cachedGroups = SocialCache.forAccount(account.accountId)?.groups.orEmpty()
+                val exchange = KeyExchange.run(context, account, it.friends, cachedGroups)
+                if (exchange.applied > 0) refresh++
+                runCatching { FriendStore.syncTimetables(context, it.friends) }
+            }
             .onFailure { error = it.message }
     }
     fun act(action: suspend () -> Unit) {
@@ -65,10 +74,28 @@ fun FriendsCard(account: SignedIn, collection: TimetableCollection?, profileName
                 ListItem(headlineContent = { Text(name) }, supportingContent = { Text("Wants to be friends") },
                     leadingContent = { PersonAvatar(name) },
                     trailingContent = { Row {
-                        TextButton(onClick = { act { Accounts.removeFriend(account, request.accountId) } }) { Text("Decline") }
+                        TextButton(onClick = { act {
+                            Accounts.removeFriend(account, request.accountId)
+                            KeyExchange.clearKeyExchangeStateForPeer(context, account, request.accountId)
+                        } }) { Text("Decline") }
                         FilledTonalButton(onClick = { act {
-                            request.profileKey?.let { FriendStore.saveKey(context, request.accountId, it) }
+                            // Fill gaps only: never overwrite an existing key.
+                            if (!FriendStore.keys(context).containsKey(request.accountId)) {
+                                request.profileKey?.let { FriendStore.saveKey(context, request.accountId, it) }
+                            }
                             Accounts.accept(account, request.id)
+                            // Deposit my profile key sealed to the requester,
+                            // forcing past the sent-marker: after an
+                            // unfriend/re-add they no longer hold our key,
+                            // but a marker from the previous friendship
+                            // would otherwise suppress this for 30 days. The
+                            // reconciler retries if this fails, and deposits
+                            // in both directions regardless of whether the
+                            // request payload decrypted.
+                            KeyExchange.depositProfileKeyWrap(
+                                context, account, request.accountId, request.identityPub, force = true,
+                            )
+                            runCatching { CloudSync.sync(context) }
                         } }) { Text("Accept") }
                     } },
                     colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent))
@@ -111,7 +138,11 @@ fun FriendsCard(account: SignedIn, collection: TimetableCollection?, profileName
         EditorSheet("Remove $name?", { removing = null }) {
             Text("You'll stop seeing each other's profile, and their shared timetable is removed from this phone.")
             Button(onClick = { removing = null; act {
-                Accounts.removeFriend(account, friend.accountId); FriendStore.forget(context, friend.accountId)
+                Accounts.removeFriend(account, friend.accountId)
+                FriendStore.forget(context, friend.accountId)
+                // Clear key-exchange markers/pin so re-adding them later
+                // re-deposits keys instead of being marker-suppressed.
+                KeyExchange.clearKeyExchangeStateForPeer(context, account, friend.accountId)
             } }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) { Text("Remove") }
         }
     }
@@ -173,7 +204,11 @@ fun FriendInviteSheet(inviteId: String, theirKey: String, dismiss: () -> Unit) {
                     scope.launch {
                         try {
                             val inviter = Accounts.request(account, inviteId, theirKey)
-                            FriendStore.saveKey(context, inviter, theirKey); sent = true
+                            if (!FriendStore.keys(context).containsKey(inviter)) {
+                                FriendStore.saveKey(context, inviter, theirKey)
+                            }
+                            runCatching { CloudSync.sync(context) }
+                            sent = true
                         } catch (e: Exception) { error = e.message } finally { busy = false }
                     }
                 }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PersonAdd, null); Spacer(Modifier.width(8.dp)); Text("Send request") }
@@ -257,7 +292,7 @@ fun HandleFriendSheet(handle: String, dismiss: () -> Unit) {
                     busy = true
                     scope.launch {
                         try {
-                            Accounts.requestByHandle(account, target.handle)
+                            Accounts.requestByHandle(account, target.handle, target)
                             sent = true
                         } catch (e: Exception) { error = e.message } finally { busy = false }
                     }

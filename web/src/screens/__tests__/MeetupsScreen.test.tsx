@@ -70,8 +70,8 @@ describe("screens/MeetupsScreen", () => {
         isOwner: true,
         rev: 1,
         members: [
-          { accountId: "acc-me", entry: { name: "Dan", link: null } },
-          { accountId: "acc-alex", entry: { name: "Alex", link: null } },
+          { accountId: "acc-me", entry: { name: "Dan", link: null }, identityPub: null, handle: null, displayName: null },
+          { accountId: "acc-alex", entry: { name: "Alex", link: null }, identityPub: null, handle: null, displayName: null },
         ],
       },
     ]);
