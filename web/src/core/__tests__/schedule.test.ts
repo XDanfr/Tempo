@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeTimetable, addTimetableToCollection, createCollection, createTimetable, isScopedTimetableSetup, newTimetableForCollection, onboardingStepIds, selectTimetableInCollection, Timetable } from "../model";
+import { activeTimetable, addTimetableToCollection, createCollection, createTimetable, isScopedTimetableSetup, newTimetableForCollection, onboardingStepIds, selectTimetableInCollection, shouldContinueOnboardingAfterAccount, Timetable } from "../model";
 import {
   compareTimetablesDate,
   everyoneFree,
@@ -246,5 +246,23 @@ describe("scoped new-timetable setup", () => {
     expect(onboardingStepIds(false, false)).toEqual([
       "welcome", "purpose", "days", "subjects", "theme", "progress", "done",
     ]);
+  });
+
+  it("advances past welcome after account creation/sign-in unlocks the vault", () => {
+    expect(shouldContinueOnboardingAfterAccount("welcome", "account-id", "vault-key")).toBe(true);
+  });
+
+  it("stays on welcome when the account modal is cancelled signed-out", () => {
+    expect(shouldContinueOnboardingAfterAccount("welcome", null, null)).toBe(false);
+  });
+
+  it("stays on welcome while the vault is still locked", () => {
+    // Recovery-code prompt and blocked-no-recovery states: signed in, no key.
+    expect(shouldContinueOnboardingAfterAccount("welcome", "account-id", null)).toBe(false);
+  });
+
+  it("does not move the step once onboarding is past welcome", () => {
+    expect(shouldContinueOnboardingAfterAccount("purpose", "account-id", "vault-key")).toBe(false);
+    expect(shouldContinueOnboardingAfterAccount("done", "account-id", "vault-key")).toBe(false);
   });
 });
