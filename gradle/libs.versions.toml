@@ -10,6 +10,7 @@ serialization = "1.9.0"
 coroutines = "1.10.2"
 credentials = "1.5.0"
 maplibre = "13.8.0"
+bouncycastle = "1.87"
 
 [libraries]
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose" }
@@ -28,6 +29,8 @@ credentials = { module = "androidx.credentials:credentials", version.ref = "cred
 credentials-play = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
 junit = { module = "junit:junit", version = "4.13.2" }
 maplibre = { module = "org.maplibre.gl:android-sdk-opengl", version.ref = "maplibre" }
+# Lightweight API only (org.bouncycastle.math.ec.rfc7748.X25519); no JCA provider registration.
+bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
