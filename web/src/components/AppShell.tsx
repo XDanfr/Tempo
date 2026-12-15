@@ -64,6 +64,19 @@ function useSystemDark(): boolean {
   return dark;
 }
 
+function useIsDesktop(): boolean {
+  const [desktop, setDesktop] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(min-width: 840px)").matches : false,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 840px)");
+    const onChange = (e: MediaQueryListEvent) => setDesktop(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return desktop;
+}
+
 function shouldShowIosInstallHint(): boolean {
   if (typeof window === "undefined") return false;
   const ua = navigator.userAgent;
@@ -111,6 +124,7 @@ export function AppShell({
   const isSignedInUnlocked = Boolean(accountId && vaultKey);
 
   const systemDark = useSystemDark();
+  const isDesktop = useIsDesktop();
   const [fabExtended, setFabExtended] = useState(true);
   const themeRef = useRef<M3eThemeElement | null>(null);
   const [iosHintDismissed, setIosHintDismissed] = useState(() => {
@@ -158,7 +172,7 @@ export function AppShell({
     return () => window.clearTimeout(timer);
   }, [feedback, dismissFeedback]);
 
-  const effectiveHideChrome = hideChrome || (routeKind === "meetups" && immersiveThread);
+  const effectiveHideChrome = hideChrome || (routeKind === "meetups" && immersiveThread && !isDesktop);
   const inTopBar = !effectiveHideChrome && (routeKind === "now" || routeKind === "timetable" || routeKind === "meetups" || routeKind === "friends");
   const showIosHint = shouldShowIosInstallHint() && !iosHintDismissed;
   const trimmedName = collection?.profileName?.trim() || "";

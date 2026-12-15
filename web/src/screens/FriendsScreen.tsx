@@ -319,7 +319,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
   if (!accountId || !vaultKey) {
     const isLocked = Boolean(accountId && !vaultKey);
     return (
-      <div style={{ maxWidth: 680, display: "flex", flexDirection: "column", gap: 14 }}>
+      <div className="tempo-narrow-centered">
         <section className="tempo-account-gate tempo-stagger" style={{ ["--i" as string]: 0 }}>
           <SpinningShapeBadge size={56}>
             <GroupIcon size={24} filled />
@@ -481,7 +481,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 820 }}>
+    <div className="tempo-page-stack">
       {error && (
         <div className="tempo-bento-card" style={{ borderColor: "var(--md-sys-color-error)" }}>
           {error}

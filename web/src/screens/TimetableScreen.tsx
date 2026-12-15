@@ -454,8 +454,10 @@ export function TimetableScreen({
             )}
           </div>
 
-          {/* Week Strip */}
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <div className="tempo-timetable-day-grid">
+            <div className="tempo-timetable-day-sidebar">
+              {/* Week Strip */}
+              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
             <button
               type="button"
               className="tempo-icon-pill"
@@ -545,16 +547,18 @@ export function TimetableScreen({
             </div>
           )}
 
-          {conflicts.length > 0 && (
-            <div className="tempo-bento-card" style={{ borderColor: "var(--md-sys-color-error)" }}>
-              <strong>{conflicts.length} schedule overlap{conflicts.length > 1 ? "s" : ""}</strong>
-              <p className="tempo-muted" style={{ margin: "2px 0 0", fontSize: 13 }}>
-                Tap any block below to adjust times.
-              </p>
+              {conflicts.length > 0 && (
+                <div className="tempo-bento-card" style={{ borderColor: "var(--md-sys-color-error)" }}>
+                  <strong>{conflicts.length} schedule overlap{conflicts.length > 1 ? "s" : ""}</strong>
+                  <p className="tempo-muted" style={{ margin: "2px 0 0", fontSize: 13 }}>
+                    Tap any block below to adjust times.
+                  </p>
+                </div>
+              )}
             </div>
-          )}
 
-          {blocks.length === 0 ? (
+            <div className="tempo-timetable-day-main">
+              {blocks.length === 0 ? (
             <div className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 10, padding: "28px 20px" }}>
               <SpinningShapeBadge
                 size={60}
@@ -599,6 +603,8 @@ export function TimetableScreen({
               )}
             </div>
           )}
+            </div>
+          </div>
         </>
       ) : (
         /* Week View matching WeekScreen.kt */

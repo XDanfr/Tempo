@@ -92,7 +92,7 @@ export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 680, margin: "0 auto" }}>
+    <div className="tempo-narrow-centered">
       <section className="tempo-bento-card">
         {loading ? (
           <>
