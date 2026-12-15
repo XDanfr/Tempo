@@ -14,7 +14,7 @@ import {
   removeTimetableFromCollection,
   updateTimetableInCollection,
 } from "../core/model";
-import { getTempoDb, readCollection, updateCollectionAtomic } from "../storage/db";
+import { getTempoDb, updateCollectionAtomic } from "../storage/db";
 import { openEncryptedProfile, TempoProfile } from "./accounts";
 import { apiRequest, throwApiError } from "./api";
 import { fetchShareCiphertext, ShareStore } from "./shareSync";
@@ -142,6 +142,12 @@ export const GroupStore = {
   async saveKey(groupId: string, key: string): Promise<void> {
     const db = await getTempoDb();
     await db.put("groups", key, `key:${groupId}`);
+  },
+
+  async nameFor(groupId: string): Promise<string | null> {
+    const db = await getTempoDb();
+    const v = await db.get("groups", `name:${groupId}`);
+    return typeof v === "string" ? v : null;
   },
 
   async saveName(groupId: string, name: string): Promise<void> {
@@ -343,15 +349,21 @@ export async function fetchGroups(): Promise<GroupSnapshot[]> {
   return Promise.all(
     (raw.groups ?? []).map(async (g) => {
       const key = keys[g.id] ?? null;
-      let name = "Group";
+      let decryptedName: string | null = null;
       if (key && g.nameBlob) {
         try {
-          name = utf8Decoder.decode(await open(fromBase64Url(g.nameBlob), key)).trim() || "Group";
+          decryptedName = utf8Decoder.decode(await open(fromBase64Url(g.nameBlob), key)).trim() || null;
         } catch {
-          name = "Group";
+          decryptedName = null;
         }
       }
-      await GroupStore.saveName(g.id, name);
+      let name: string;
+      if (decryptedName) {
+        name = decryptedName;
+        await GroupStore.saveName(g.id, name);
+      } else {
+        name = (await GroupStore.nameFor(g.id)) ?? "Group";
+      }
       const members: GroupMember[] = await Promise.all(
         (g.members ?? []).map(async (m) => {
           let entry: GroupEntry | null = null;
@@ -433,14 +445,25 @@ export async function deleteGroup(groupId: string): Promise<void> {
 
 // ---- Sync Friend & Group Timetables Locally ----
 
+export interface SocialShareFailure {
+  personName: string;
+  shareId: string;
+  message: string;
+}
+
+export interface SyncSocialTimetablesResult {
+  failures: SocialShareFailure[];
+}
+
 export async function syncFriendAndGroupTimetables(
   friends: FriendPerson[],
   groups: GroupSnapshot[],
   myAccountId: string,
-): Promise<void> {
+): Promise<SyncSocialTimetablesResult> {
   const db = await getTempoDb();
   const followed = await ShareStore.followed();
   const activeFriendIds = new Set(friends.map((f) => f.accountId));
+  const failures: SocialShareFailure[] = [];
 
   // Remove timetables for unfriended people
   for (const k of await db.getAllKeys("friends")) {
@@ -477,7 +500,6 @@ export async function syncFriendAndGroupTimetables(
       const shared = await decryptShare(ciphertext, link.key);
       const name = personName.trim() || shared.sharer.trim() || "Friend";
       const targetId = typeof existingTtId === "string" ? existingTtId : crypto.randomUUID();
-      const col = await readCollection();
       await updateCollectionAtomic((c) => {
         const copy = {
           ...shared.timetable,
@@ -488,12 +510,16 @@ export async function syncFriendAndGroupTimetables(
         };
         return c.timetables.some((t) => t.id === targetId)
           ? updateTimetableInCollection(c, targetId, () => copy)
-          : { ...addTimetableToCollection(c, targetId, copy), activeId: col.activeId };
+          : { ...addTimetableToCollection(c, targetId, copy), activeId: c.activeId };
       });
       await ShareStore.follow(targetId, link, 0);
       await db.put(storageStore, targetId, prefKey);
-    } catch {
-      // Skip unavailable or undecryptable share
+    } catch (e) {
+      failures.push({
+        personName: personName.trim() || "Friend",
+        shareId: link.id,
+        message: e instanceof Error ? e.message : "Could not load shared timetable.",
+      });
     }
   };
 
@@ -511,4 +537,5 @@ export async function syncFriendAndGroupTimetables(
     }
   }
   void followed;
+  return { failures };
 }

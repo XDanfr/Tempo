@@ -4,6 +4,7 @@ import {
   addTimetableToCollection,
   Appearance,
   ChangeHistory,
+  deepEqual,
   newTimetableForCollection,
   ProgressMode,
   removeTimetableFromCollection,
@@ -67,6 +68,7 @@ interface TempoStoreState {
 
 const history = new ChangeHistory<TimetableCollection>(50);
 let feedbackCounter = 0;
+let initPromise: Promise<void> | null = null;
 
 function uniqueName(name: string, collection: TimetableCollection): string {
   const existing = new Set(collection.timetables.map((t) => t.timetable.name));
@@ -122,21 +124,40 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
 
     async init() {
       if (get().ready) return;
-      try {
-        const col = await readCollection();
-        set({ ready: true, collection: col });
-        void requestPersistentStorage();
-      } catch (e) {
-        set({
-          ready: true,
-          error: e instanceof Error ? e.message : "Could not read your saved timetables.",
-        });
-      }
+      if (initPromise) return initPromise;
+      const run = (async () => {
+        try {
+          const col = await readCollection();
+          set({ ready: true, collection: col });
+          void requestPersistentStorage();
+        } catch (e) {
+          set({
+            ready: true,
+            error: e instanceof Error ? e.message : "Could not read your saved timetables.",
+          });
+        } finally {
+          initPromise = null;
+        }
+      })();
+      initPromise = run;
+      return run;
     },
 
     async refreshFromDb() {
       const col = await readCollection();
-      set({ collection: col });
+      const current = get().collection;
+      if (!deepEqual(current, col)) {
+        history.clear();
+        set({
+          collection: col,
+          canUndo: history.canUndo,
+          canRedo: history.canRedo,
+          undoLabel: history.undoLabel,
+          redoLabel: history.redoLabel,
+        });
+      } else {
+        set({ collection: col });
+      }
     },
 
     async update(label, transform) {
@@ -229,54 +250,70 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
     },
 
     async undo(expectedRevision) {
-      if (expectedRevision !== undefined && expectedRevision !== history.revision) return;
-      const target = history.undoTarget();
-      if (!target) return;
-      let prevSnap: TimetableCollection | null = null;
-      const afterSnap = await updateCollectionAtomic((prev) => {
-        prevSnap = prev;
-        return target;
-      });
-      const label = history.didUndo(prevSnap!);
-      recordAchievementEvent("SECOND_THOUGHTS");
-      set({
-        collection: afterSnap,
-        canUndo: history.canUndo,
-        canRedo: history.canRedo,
-        undoLabel: history.undoLabel,
-        redoLabel: history.redoLabel,
-        feedback: {
-          kind: "undone",
-          id: ++feedbackCounter,
-          label: label ?? "last change",
-          revision: history.revision,
-        },
-      });
+      try {
+        let applied = false;
+        let label: string | null = null;
+        const afterSnap = await updateCollectionAtomic((prev) => {
+          if (expectedRevision !== undefined && expectedRevision !== history.revision) {
+            return prev;
+          }
+          const target = history.undoTarget();
+          if (!target) return prev;
+          label = history.didUndo(prev);
+          applied = true;
+          return target;
+        });
+        if (!applied) return;
+        recordAchievementEvent("SECOND_THOUGHTS");
+        set({
+          collection: afterSnap,
+          canUndo: history.canUndo,
+          canRedo: history.canRedo,
+          undoLabel: history.undoLabel,
+          redoLabel: history.redoLabel,
+          feedback: {
+            kind: "undone",
+            id: ++feedbackCounter,
+            label: label ?? "last change",
+            revision: history.revision,
+          },
+        });
+      } catch (e) {
+        set({ error: e instanceof Error ? e.message : "Could not undo this change. Try again." });
+      }
     },
 
     async redo(expectedRevision) {
-      if (expectedRevision !== undefined && expectedRevision !== history.revision) return;
-      const target = history.redoTarget();
-      if (!target) return;
-      let prevSnap: TimetableCollection | null = null;
-      const afterSnap = await updateCollectionAtomic((prev) => {
-        prevSnap = prev;
-        return target;
-      });
-      const label = history.didRedo(prevSnap!);
-      set({
-        collection: afterSnap,
-        canUndo: history.canUndo,
-        canRedo: history.canRedo,
-        undoLabel: history.undoLabel,
-        redoLabel: history.redoLabel,
-        feedback: {
-          kind: "changed",
-          id: ++feedbackCounter,
-          label: label ?? "Redid last change",
-          revision: history.revision,
-        },
-      });
+      try {
+        let applied = false;
+        let label: string | null = null;
+        const afterSnap = await updateCollectionAtomic((prev) => {
+          if (expectedRevision !== undefined && expectedRevision !== history.revision) {
+            return prev;
+          }
+          const target = history.redoTarget();
+          if (!target) return prev;
+          label = history.didRedo(prev);
+          applied = true;
+          return target;
+        });
+        if (!applied) return;
+        set({
+          collection: afterSnap,
+          canUndo: history.canUndo,
+          canRedo: history.canRedo,
+          undoLabel: history.undoLabel,
+          redoLabel: history.redoLabel,
+          feedback: {
+            kind: "changed",
+            id: ++feedbackCounter,
+            label: label ?? "Redid last change",
+            revision: history.revision,
+          },
+        });
+      } catch (e) {
+        set({ error: e instanceof Error ? e.message : "Could not redo this change. Try again." });
+      }
     },
 
     dismissFeedback(id) {

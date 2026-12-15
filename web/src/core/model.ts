@@ -745,4 +745,11 @@ export class ChangeHistory<T> {
     this.revision++;
     return target.label;
   }
+
+  clear(): void {
+    this.past = [];
+    this.future = [];
+    this.currentLabel = null;
+    this.revision++;
+  }
 }

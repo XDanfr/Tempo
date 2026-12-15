@@ -18,6 +18,7 @@ export interface ApiRequestOptions {
   bytes?: Uint8Array;
   headers?: Record<string, string>;
   cookieAuth?: boolean;
+  timeoutMs?: number;
 }
 
 export interface ApiResponse {
@@ -29,6 +30,7 @@ export interface ApiResponse {
 }
 
 const utf8Decoder = new TextDecoder("utf-8");
+const DEFAULT_TIMEOUT_MS = 15_000;
 
 export async function apiRequest(path: string, opts: ApiRequestOptions = {}): Promise<ApiResponse> {
   const headers = new Headers(opts.headers);
@@ -47,19 +49,37 @@ export async function apiRequest(path: string, opts: ApiRequestOptions = {}): Pr
     body = buf;
   }
 
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
   let res: Response;
+  let bytes: Uint8Array;
   try {
     res = await fetch(`/api${path}`, {
       method: opts.method ?? "GET",
       credentials: "same-origin",
       headers,
       body,
+      signal: controller.signal,
     });
+    bytes = opts.method === "HEAD" ? new Uint8Array(0) : new Uint8Array(await res.arrayBuffer());
   } catch {
+    if (timedOut) {
+      throw new ApiError("Request timed out. Check your connection and try again.", 0);
+    }
     throw new ApiError("Couldn't reach Tempo. Check your connection and try again.", 0);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
   }
 
-  const bytes = opts.method === "HEAD" ? new Uint8Array(0) : new Uint8Array(await res.arrayBuffer());
   const text = () => utf8Decoder.decode(bytes);
   return {
     status: res.status,

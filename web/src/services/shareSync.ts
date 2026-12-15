@@ -237,8 +237,26 @@ export async function stopSharingTimetable(timetableId: string, share: OwnedShar
   await ShareStore.forgetOwned(timetableId);
 }
 
-export async function pushOwnedShares(collection: TimetableCollection): Promise<void> {
+export interface ShareSyncFailure {
+  timetableId: string;
+  shareId: string;
+  message: string;
+  status?: number;
+}
+
+export interface PushOwnedSharesResult {
+  failures: ShareSyncFailure[];
+}
+
+export interface PullFollowedSharesResult {
+  removedNames: string[];
+  updatedCollection: TimetableCollection | null;
+  failures: ShareSyncFailure[];
+}
+
+export async function pushOwnedShares(collection: TimetableCollection): Promise<PushOwnedSharesResult> {
   const owned = await ShareStore.allOwned();
+  const failures: ShareSyncFailure[] = [];
   for (const [timetableId, share] of Object.entries(owned)) {
     const saved = collection.timetables.find((t) => t.id === timetableId);
     try {
@@ -267,17 +285,23 @@ export async function pushOwnedShares(collection: TimetableCollection): Promise<
     } catch (e) {
       if (e instanceof ApiError && e.gone) {
         await ShareStore.forgetOwned(timetableId);
+      } else {
+        failures.push({
+          timetableId,
+          shareId: share.id,
+          message: e instanceof Error ? e.message : "Could not update shared timetable.",
+          status: e instanceof ApiError ? e.status : undefined,
+        });
       }
     }
   }
+  return { failures };
 }
 
-export async function pullFollowedShares(collection: TimetableCollection): Promise<{
-  removedNames: string[];
-  updatedCollection: TimetableCollection | null;
-}> {
+export async function pullFollowedShares(collection: TimetableCollection): Promise<PullFollowedSharesResult> {
   const followed = await ShareStore.followed();
   const removedNames: string[] = [];
+  const failures: ShareSyncFailure[] = [];
   let updated: TimetableCollection | null = null;
 
   for (const [timetableId, info] of Object.entries(followed)) {
@@ -307,9 +331,16 @@ export async function pullFollowedShares(collection: TimetableCollection): Promi
           c.timetables.length > 1 ? removeTimetableFromCollection(c, timetableId) : c,
         );
         await ShareStore.unfollow(timetableId);
+      } else {
+        failures.push({
+          timetableId,
+          shareId: info.link.id,
+          message: e instanceof Error ? e.message : "Could not refresh followed timetable.",
+          status: e instanceof ApiError ? e.status : undefined,
+        });
       }
     }
   }
 
-  return { removedNames, updatedCollection: updated };
+  return { removedNames, updatedCollection: updated, failures };
 }
