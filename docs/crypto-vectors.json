@@ -1,0 +1,192 @@
+{
+  "format": "tempo-crypto-vectors",
+  "version": 1,
+  "warning": "TEST VECTORS ONLY. Every key in this file is a fixed, published test value. Never use any of them for real accounts, vaults, profiles, groups or messages.",
+  "purpose": "Byte-exact shared vectors for Tempo's X25519 identity keys and sealed-box key wraps (Phase 0). Web (WebCrypto + @noble/curves fallback) and Android (Bouncy Castle lightweight) test suites must both assert against this file so any byte-order, clamping, HKDF or AAD divergence fails CI on one side or the other.",
+  "encodings": "Field suffixes state the encoding: _hex is lowercase hex, _base64url is unpadded base64url (RFC 4648 §5, as used on the wire), _utf8 is the literal string whose UTF-8 bytes are the input. All byte strings are in wire order (X25519 keys/seeds are little-endian encodings per RFC 7748; no reversal anywhere).",
+  "constructions": {
+    "identityKey": "identitySeed = SHA-256(UTF8(\"tempo-identity-v1:\") || vaultKeyBytes); identityPublicKey = X25519(identitySeed, basepoint u=9). vaultKeyBytes is the base64url-decoded 32-byte vault key. The seed is not pre-clamped; clamping happens inside X25519 (RFC 7748).",
+    "sealedBox": "ephemeralPublicKey = X25519(ephemeralSeed, basepoint); sharedSecret = X25519(ephemeralSeed, recipientIdentityPublicKey), rejected if all zero; derivedKey = HKDF-SHA-256(ikm=sharedSecret, salt=ephemeralPublicKey || recipientIdentityPublicKey, info=UTF8(\"tempo-seal-v1\"), L=32); body = AES-256-GCM(derivedKey, iv, plaintext, aad) in wire form iv || ciphertext || tag(16); blob = 0x01 || ephemeralPublicKey || body; wire = \"x1.\" + base64url(blob). aad = UTF8(\"tempo-seal-v1|<kind>|<fromAccountId>|<toAccountId>|<contextId>\") with contextId \"\" for profile-key and the groupId for group-key. plaintext is compact JSON {\"v\":1,\"kind\":...,\"key\":<base64url>} plus \"groupId\" for group-key, keys in that order. Production ephemeralSeed and iv are random; vectors fix them.",
+    "profileKey": "profileKey = base64url(SHA-256(UTF8(vaultKeyBase64url + \"tempo-profile\"))). Note: hashes the base64url TEXT of the vault key, not the raw bytes (existing behaviour, unchanged).",
+    "dmKey": "dmKey = base64url(SHA-256(UTF8(\"tempo-dm-v1:\" + sortedProfileKeys[0] + \":\" + sortedProfileKeys[1]))) where the two profile keys are base64url strings sorted lexicographically (existing behaviour, unchanged).",
+    "legacySeal": "Legacy invite-link payload: base64url(AES-256-GCM(inviterProfileKeyBytes, iv, UTF8(requesterProfileKeyBase64url))) in wire form iv || ciphertext || tag(16), no AAD, no prefix. Production iv is random; the vector fixes it."
+  },
+  "fixedInputs": "Alice vault key bytes are 00 01 … 1f, Bob's are 20 21 … 3f, the group key is 40 41 … 5f. Account IDs are test-account-alice / test-account-bob, groupId is test-group-1. Sealed boxes are Alice sealing to Bob's identity key.",
+  "rfc7748X25519": [
+    {
+      "name": "rfc7748-5.2-vector-1",
+      "scalar_hex": "a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4",
+      "uCoordinate_hex": "e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c",
+      "output_hex": "c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552"
+    },
+    {
+      "name": "rfc7748-5.2-vector-2",
+      "scalar_hex": "4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d",
+      "uCoordinate_hex": "e5210f12786811d3f4b7959d0538ae2c31dbe7106fc03c3efc4cd549c715a493",
+      "output_hex": "95cbde9476e8907d7aade45cb4b873f88b595a68799fa152e6f8f7647aac7957"
+    }
+  ],
+  "rfc7748DiffieHellman": {
+    "name": "rfc7748-6.1-alice-bob",
+    "alicePrivateKey_hex": "77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a",
+    "alicePublicKey_hex": "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a",
+    "bobPrivateKey_hex": "5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb",
+    "bobPublicKey_hex": "de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f",
+    "sharedSecret_hex": "4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742"
+  },
+  "rfc5869HkdfSha256": [
+    {
+      "name": "rfc5869-a.1-test-case-1",
+      "ikm_hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "salt_hex": "000102030405060708090a0b0c",
+      "info_hex": "f0f1f2f3f4f5f6f7f8f9",
+      "length": 42,
+      "prk_hex": "077709362c2e32df0ddc3f0dc47bba6390b6c73bb50f9c3122ec844ad7c2b3e5",
+      "okm_hex": "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+    },
+    {
+      "name": "rfc5869-a.2-test-case-2",
+      "ikm_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f404142434445464748494a4b4c4d4e4f",
+      "salt_hex": "606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9fa0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+      "info_hex": "b0b1b2b3b4b5b6b7b8b9babbbcbdbebfc0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedfe0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff",
+      "length": 82,
+      "prk_hex": "06a6b88c5853361a06104c9ceb35b45cef760014904671014a193f40c15fc244",
+      "okm_hex": "b11e398dc80327a1c8e7f78c596a49344f012eda2d4efad8a050cc4c19afa97c59045a99cac7827271cb41c65e590e09da3275600c2f09b8367793a9aca3db71cc30c58179ec3e87c14c01d5c1f3434f1d87"
+    },
+    {
+      "name": "rfc5869-a.3-test-case-3-zero-salt-info",
+      "ikm_hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "salt_hex": "",
+      "info_hex": "",
+      "length": 42,
+      "prk_hex": "19ef24a32c717b167f33a91d6f648bdf96596776afdb6377ac434c1c293ccb04",
+      "okm_hex": "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
+    }
+  ],
+  "identityDerivation": [
+    {
+      "name": "identity-alice",
+      "accountId": "test-account-alice",
+      "vaultKey_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "vaultKey_base64url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "identitySeed_hex": "e66afa1baf416f217ea835b2f123f873b6531556cb22bc948ab96e0e1777fb09",
+      "identityPublicKey_hex": "7d848b609eae15e06a89252419e666e0e758fcdabfea6c83c60e1f7e9b70d209",
+      "identityPublicKey_base64url": "fYSLYJ6uFeBqiSUkGeZm4OdY_Nq_6myDxg4ffptw0gk"
+    },
+    {
+      "name": "identity-bob",
+      "accountId": "test-account-bob",
+      "vaultKey_hex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "vaultKey_base64url": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+      "identitySeed_hex": "4b943c3878f2ee74f223671d14ae3e7f837680276efff6eb4c942b8df4dd804e",
+      "identityPublicKey_hex": "1cf3b7d90d41e36e3eca3b3b624a9f54a49c5434e5b4340fdb8741f387daca10",
+      "identityPublicKey_base64url": "HPO32Q1B424-yjs7YkqfVKScVDTltDQP24dB84fayhA"
+    }
+  ],
+  "profileKeyDerivation": [
+    {
+      "name": "profile-key-alice",
+      "accountId": "test-account-alice",
+      "vaultKey_base64url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "profileKey_hex": "9fbb6ec18c9ce4d39126c8daab37d96478453c584877439787d63c0b5a64e547",
+      "profileKey_base64url": "n7tuwYyc5NORJsjaqzfZZHhFPFhId0OXh9Y8C1pk5Uc"
+    },
+    {
+      "name": "profile-key-bob",
+      "accountId": "test-account-bob",
+      "vaultKey_base64url": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+      "profileKey_hex": "55e4336bb3719022572372ad3dfc2f4e84a662d373633b0e7c288e8d3c610f6d",
+      "profileKey_base64url": "VeQza7NxkCJXI3KtPfwvToSmYtNzYzsOfCiOjTxhD20"
+    }
+  ],
+  "dmKeyDerivation": {
+    "name": "dm-key-alice-bob",
+    "profileKeyAlice_base64url": "n7tuwYyc5NORJsjaqzfZZHhFPFhId0OXh9Y8C1pk5Uc",
+    "profileKeyBob_base64url": "VeQza7NxkCJXI3KtPfwvToSmYtNzYzsOfCiOjTxhD20",
+    "sortedProfileKeys_base64url": [
+      "VeQza7NxkCJXI3KtPfwvToSmYtNzYzsOfCiOjTxhD20",
+      "n7tuwYyc5NORJsjaqzfZZHhFPFhId0OXh9Y8C1pk5Uc"
+    ],
+    "material_utf8": "tempo-dm-v1:VeQza7NxkCJXI3KtPfwvToSmYtNzYzsOfCiOjTxhD20:n7tuwYyc5NORJsjaqzfZZHhFPFhId0OXh9Y8C1pk5Uc",
+    "dmKey_hex": "beaa9d590de79d211a00750b9fe78247736287b60bdc4c7727f7a99c9859f72d",
+    "dmKey_base64url": "vqqdWQ3nnSEaAHULn-eCR3Nih7YL3Ex3J_epnJhZ9y0"
+  },
+  "sealedBox": [
+    {
+      "name": "sealed-box-profile-key",
+      "kind": "profile-key",
+      "fromAccountId": "test-account-alice",
+      "toAccountId": "test-account-bob",
+      "contextId": "",
+      "recipientIdentityPublicKey_hex": "1cf3b7d90d41e36e3eca3b3b624a9f54a49c5434e5b4340fdb8741f387daca10",
+      "recipientIdentityPublicKey_base64url": "HPO32Q1B424-yjs7YkqfVKScVDTltDQP24dB84fayhA",
+      "ephemeralSeed_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf",
+      "ephemeralPublicKey_hex": "605a725d2a4adfeeb1a29e17edd621c1b7593ee8cdbc44ac6c4ab6e2f805d23c",
+      "sharedSecret_hex": "a02951409c9cc6fa1184301133b184e606737b913462455cee77a5ce37663a53",
+      "hkdfSalt_hex": "605a725d2a4adfeeb1a29e17edd621c1b7593ee8cdbc44ac6c4ab6e2f805d23c1cf3b7d90d41e36e3eca3b3b624a9f54a49c5434e5b4340fdb8741f387daca10",
+      "hkdfInfo_utf8": "tempo-seal-v1",
+      "derivedKey_hex": "60f8b6271bf65101efb62f6f68b03fe2b1640f7ece31047d8a6fd07443e97688",
+      "aad_utf8": "tempo-seal-v1|profile-key|test-account-alice|test-account-bob|",
+      "plaintext_utf8": "{\"v\":1,\"kind\":\"profile-key\",\"key\":\"n7tuwYyc5NORJsjaqzfZZHhFPFhId0OXh9Y8C1pk5Uc\"}",
+      "iv_hex": "000102030405060708090a0b",
+      "body_hex": "000102030405060708090a0b2841be647a650852bbe5d46546c0f590085ee81f21a13a3d5ae890586c447943ddd97504c82696108b1f53baffef472ba48157852c2b0003c8fcfc76f5b0bb9887a7157ee37baf9b6f6cbae2fb68693b073a694446e5a72851954a743c6e2a9b",
+      "blob_hex": "01605a725d2a4adfeeb1a29e17edd621c1b7593ee8cdbc44ac6c4ab6e2f805d23c000102030405060708090a0b2841be647a650852bbe5d46546c0f590085ee81f21a13a3d5ae890586c447943ddd97504c82696108b1f53baffef472ba48157852c2b0003c8fcfc76f5b0bb9887a7157ee37baf9b6f6cbae2fb68693b073a694446e5a72851954a743c6e2a9b",
+      "blob_base64url": "AWBacl0qSt_usaKeF-3WIcG3WT7ozbxErGxKtuL4BdI8AAECAwQFBgcICQoLKEG-ZHplCFK75dRlRsD1kAhe6B8hoTo9WuiQWGxEeUPd2XUEyCaWEIsfU7r_70crpIFXhSwrAAPI_Px29bC7mIenFX7je6-bb2y64vtoaTsHOmlERuWnKFGVSnQ8biqb",
+      "wire": "x1.AWBacl0qSt_usaKeF-3WIcG3WT7ozbxErGxKtuL4BdI8AAECAwQFBgcICQoLKEG-ZHplCFK75dRlRsD1kAhe6B8hoTo9WuiQWGxEeUPd2XUEyCaWEIsfU7r_70crpIFXhSwrAAPI_Px29bC7mIenFX7je6-bb2y64vtoaTsHOmlERuWnKFGVSnQ8biqb"
+    },
+    {
+      "name": "sealed-box-group-key",
+      "kind": "group-key",
+      "fromAccountId": "test-account-alice",
+      "toAccountId": "test-account-bob",
+      "contextId": "test-group-1",
+      "recipientIdentityPublicKey_hex": "1cf3b7d90d41e36e3eca3b3b624a9f54a49c5434e5b4340fdb8741f387daca10",
+      "recipientIdentityPublicKey_base64url": "HPO32Q1B424-yjs7YkqfVKScVDTltDQP24dB84fayhA",
+      "ephemeralSeed_hex": "c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf",
+      "ephemeralPublicKey_hex": "dc2cca31e8e43bbd91dff7e475cca3347eb478107d5bd765aba4ae4a30c35d44",
+      "sharedSecret_hex": "c58413577a14f999061dbf7e54e86ccc2ac12b89ede606085e41dc03a5c50130",
+      "hkdfSalt_hex": "dc2cca31e8e43bbd91dff7e475cca3347eb478107d5bd765aba4ae4a30c35d441cf3b7d90d41e36e3eca3b3b624a9f54a49c5434e5b4340fdb8741f387daca10",
+      "hkdfInfo_utf8": "tempo-seal-v1",
+      "derivedKey_hex": "939dc08a3fc6ab6def98940fe0e38d306c83060dc437acf92328765ba9203bf9",
+      "aad_utf8": "tempo-seal-v1|group-key|test-account-alice|test-account-bob|test-group-1",
+      "plaintext_utf8": "{\"v\":1,\"kind\":\"group-key\",\"key\":\"QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8\",\"groupId\":\"test-group-1\"}",
+      "iv_hex": "101112131415161718191a1b",
+      "body_hex": "101112131415161718191a1b4fbf0d2c91f6aefd3f206d91ff86aca0a93860580d660c591ab9926e70b417f2270bc84b889327c90d27c680edca626f36fbf54d2ac95192d1dab323baf5a3684bf0500bf0ca8036f96f0b976bc34ce1616b88be5bd3b1782c5efc4758e4d85dc0641a42b0a5e2343546f83db0d6699083da6aa1131f54",
+      "blob_hex": "01dc2cca31e8e43bbd91dff7e475cca3347eb478107d5bd765aba4ae4a30c35d44101112131415161718191a1b4fbf0d2c91f6aefd3f206d91ff86aca0a93860580d660c591ab9926e70b417f2270bc84b889327c90d27c680edca626f36fbf54d2ac95192d1dab323baf5a3684bf0500bf0ca8036f96f0b976bc34ce1616b88be5bd3b1782c5efc4758e4d85dc0641a42b0a5e2343546f83db0d6699083da6aa1131f54",
+      "blob_base64url": "AdwsyjHo5Du9kd_35HXMozR-tHgQfVvXZaukrkoww11EEBESExQVFhcYGRobT78NLJH2rv0_IG2R_4asoKk4YFgNZgxZGrmSbnC0F_InC8hLiJMnyQ0nxoDtymJvNvv1TSrJUZLR2rMjuvWjaEvwUAvwyoA2-W8Ll2vDTOFha4i-W9OxeCxe_EdY5NhdwGQaQrCl4jQ1Rvg9sNZpkIPaaqETH1Q",
+      "wire": "x1.AdwsyjHo5Du9kd_35HXMozR-tHgQfVvXZaukrkoww11EEBESExQVFhcYGRobT78NLJH2rv0_IG2R_4asoKk4YFgNZgxZGrmSbnC0F_InC8hLiJMnyQ0nxoDtymJvNvv1TSrJUZLR2rMjuvWjaEvwUAvwyoA2-W8Ll2vDTOFha4i-W9OxeCxe_EdY5NhdwGQaQrCl4jQ1Rvg9sNZpkIPaaqETH1Q"
+    }
+  ],
+  "legacySeal": {
+    "name": "legacy-invite-payload-alice-to-bob",
+    "description": "Alice (requester) seals her profile key under Bob's (inviter's) profile key, as in today's invite-link friend request. Open with Bob's profile key bytes; plaintext is Alice's profile key as base64url text.",
+    "sealingKeyProfileKeyBob_hex": "55e4336bb3719022572372ad3dfc2f4e84a662d373633b0e7c288e8d3c610f6d",
+    "sealingKeyProfileKeyBob_base64url": "VeQza7NxkCJXI3KtPfwvToSmYtNzYzsOfCiOjTxhD20",
+    "plaintext_utf8": "n7tuwYyc5NORJsjaqzfZZHhFPFhId0OXh9Y8C1pk5Uc",
+    "iv_hex": "202122232425262728292a2b",
+    "blob_hex": "202122232425262728292a2b57f574346b2125900057a4a2665764fa3e03ddd55825c7e05f4435f5a28e5768bb018b74afe7d40ae4bd12cc3d6c400095d94fb4ba8e3c0d215d89",
+    "blob_base64url": "ICEiIyQlJicoKSorV_V0NGshJZAAV6SiZldk-j4D3dVYJcfgX0Q19aKOV2i7AYt0r-fUCuS9Esw9bEAAldlPtLqOPA0hXYk"
+  },
+  "negativeCases": [
+    {
+      "name": "small-order-public-key-zero",
+      "peerPublicKey_hex": "0000000000000000000000000000000000000000000000000000000000000000",
+      "expected": "reject: X25519 shared secret is all zero (small-order peer public key)"
+    },
+    {
+      "name": "small-order-public-key-one",
+      "peerPublicKey_hex": "0100000000000000000000000000000000000000000000000000000000000000",
+      "expected": "reject: X25519 shared secret is all zero (small-order peer public key)"
+    },
+    {
+      "name": "sealed-box-aad-mismatch",
+      "description": "Opening sealedBox[0] (profile-key) with any other AAD — e.g. kind group-key, swapped from/to, or a non-empty contextId — must fail AES-GCM authentication. Likewise sealedBox[1] opened with a different groupId in the AAD must fail.",
+      "expected": "reject: AES-256-GCM tag verification failure"
+    },
+    {
+      "name": "sealed-box-wrong-recipient",
+      "description": "Opening either sealedBox entry with Alice's identity seed instead of Bob's must fail (different shared secret, tag verification failure).",
+      "expected": "reject: AES-256-GCM tag verification failure"
+    }
+  ]
+}
