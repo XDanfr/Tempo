@@ -16,6 +16,7 @@ import {
 import { achievementBonusXp } from "../core/achievements";
 import { Progress } from "../core/schedule";
 import { applyTempoTheme, resolveDarkMode } from "../design/theme";
+import { publishDisplayName } from "../services/profilePublish";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
 import {
@@ -136,6 +137,21 @@ export function AppShell({
   useEffect(() => {
     applyTempoTheme(appearance, systemDark, themeRef.current);
   }, [appearance, systemDark]);
+
+  // Keep the published display name current (encrypted profile + handle
+  // display_name), mirroring Android. Runs on sign-in/unlock too, so
+  // stale "Tempo user" rows self-heal. Debounced like Android's 1s delay.
+  const profileName = collection?.profileName ?? "";
+  const collectionRef = useRef(collection);
+  collectionRef.current = collection;
+  useEffect(() => {
+    if (!accountId || !vaultKey || !profileName.trim()) return;
+    const timer = window.setTimeout(() => {
+      const latest = collectionRef.current;
+      if (latest) void publishDisplayName(vaultKey, latest).catch(() => {});
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [accountId, vaultKey, profileName]);
 
   // Global keyboard shortcuts for desktop (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z)
   useEffect(() => {
