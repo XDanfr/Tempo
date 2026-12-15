@@ -20,14 +20,14 @@ import {
   todayIsoLocal,
 } from "../core/model";
 import {
-  groupFrees,
-  isGroupEveryoneFree,
   Progress,
   ScheduleBlock,
   scheduleLanes,
   ScheduleResolver,
+  SharedFree,
   sharedFrees,
 } from "../core/schedule";
+import { computeWeekSummary } from "../core/weekSummary";
 import { argbToHex, breakAccentArgb, subjectForeground, subjectOutline } from "../design/theme";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
@@ -43,6 +43,8 @@ import {
 } from "../components/Icons";
 import { ModalSheet } from "../components/ModalSheet";
 import { SubjectIconSvg } from "../components/SubjectIconSvg";
+import { SwipePager } from "../components/SwipePager";
+import { TimetableNowCard } from "../components/TimetableNowCard";
 import { fetchGroups, GroupSnapshot } from "../services/social";
 
 function formatDuration(minutes: number): string {
@@ -182,21 +184,13 @@ export function TimetableScreen({
     [mondayIso],
   );
 
-  const cycleWeek = ScheduleResolver.cycleWeek(timetable, selectedDate);
-  const blocks = useMemo(() => ScheduleResolver.resolveDate(timetable, selectedDate), [timetable, selectedDate]);
-  const conflicts = useMemo(
-    () => ScheduleResolver.blockConflicts(ScheduleResolver.resolvedTemplate(timetable, selectedDate), isoDayOfWeek(selectedDate)),
-    [timetable, selectedDate],
-  );
-  const daySharedFrees = useMemo(() => sharedFrees(timetable, people, selectedDate), [timetable, people, selectedDate]);
-
   // Android ScheduleScreen parity: on a lesson block, show friends in the same subject at overlapping times
-  const sharedLessonPeople = (lessonSubject: Subject, span: TimeSpan): string[] => {
+  const sharedLessonPeople = (lessonSubject: Subject, span: TimeSpan, dateIso: string): string[] => {
     if (people.length === 0) return [];
     const targetName = lessonSubject.name.trim().toLowerCase();
     const matched: string[] = [];
     for (const p of people) {
-      const pBlocks = ScheduleResolver.resolveDate(p.timetable, selectedDate);
+      const pBlocks = ScheduleResolver.resolveDate(p.timetable, dateIso);
       const sameLesson = pBlocks.some(
         (b) =>
           b.kind === "lesson" &&
@@ -209,41 +203,13 @@ export function TimetableScreen({
     return matched;
   };
 
-  const dayLessonStats = useMemo(() => {
-    let count = 0;
-    let mins = 0;
-    for (const b of blocks) {
-      if (b.kind === "lesson") {
-        count++;
-        mins += b.time.end - b.time.start;
-      }
-    }
-    return { count, mins };
-  }, [blocks]);
-
-  const holidayMatch = useMemo(() => {
-    const ms = parseIsoDateUtcMs(selectedDate);
-    return timetable.holidays.find((h) => ms >= parseIsoDateUtcMs(h.startDate) && ms <= parseIsoDateUtcMs(h.endDate));
-  }, [timetable.holidays, selectedDate]);
-  const exceptionMatch = timetable.exceptions.find((e) => e.date === selectedDate);
-
-  const isToday = selectedDate === todayIso;
-  const isPastDate = parseIsoDateUtcMs(selectedDate) < parseIsoDateUtcMs(todayIso);
-  const hasActiveBlockNow = isToday && blocks.some((b) => b.time.start <= minute && minute < b.time.end);
-
-  let nowLineIndex = -1;
-  if (isToday && !hasActiveBlockNow && blocks.length > 0) {
-    nowLineIndex = blocks.findIndex((b) => minute < b.time.end);
-    if (nowLineIndex === -1) nowLineIndex = blocks.length;
-  }
-
-  const toggleCheckIn = (sessionId: string) => {
-    const exists = timetable.checkIns.some((c) => c.date === selectedDate && c.sessionId === sessionId);
+  const toggleCheckIn = (sessionId: string, dateIso: string) => {
+    const exists = timetable.checkIns.some((c) => c.date === dateIso && c.sessionId === sessionId);
     void update(exists ? "Removed check-in" : "Checked in", (t) => ({
       ...t,
       checkIns: exists
-        ? t.checkIns.filter((c) => !(c.date === selectedDate && c.sessionId === sessionId))
-        : [...t.checkIns, { date: selectedDate, sessionId }],
+        ? t.checkIns.filter((c) => !(c.date === dateIso && c.sessionId === sessionId))
+        : [...t.checkIns, { date: dateIso, sessionId }],
     }));
   };
 
@@ -269,97 +235,21 @@ export function TimetableScreen({
 
   const effectiveAhead = isThisWeek && stillAheadOnly;
 
-  const weekData = useMemo(() => {
-    let sessions = 0;
-    let scheduledMin = 0;
-    let freeMin = 0;
-    let breakMin = 0;
-    const bySubjectMap = new Map<string, { subject: Subject; sessions: number; mins: number }>();
-
-    for (const d of weekDates) {
-      const datePast = parseIsoDateUtcMs(d) < parseIsoDateUtcMs(todayIso);
-      const dateToday = d === todayIso;
-      for (const b of ScheduleResolver.resolveDate(timetable, d)) {
-        if (effectiveAhead && (datePast || (dateToday && b.time.end <= minute))) continue;
-        const dur = b.time.end - b.time.start;
-        if (b.kind === "lesson") {
-          sessions++;
-          scheduledMin += dur;
-          const cur = bySubjectMap.get(b.subject.id) ?? { subject: b.subject, sessions: 0, mins: 0 };
-          cur.sessions += 1;
-          cur.mins += dur;
-          bySubjectMap.set(b.subject.id, cur);
-        } else if (b.kind === "free") {
-          freeMin += dur;
-        } else {
-          breakMin += dur;
-        }
-      }
-    }
-
-    const bySubject = Array.from(bySubjectMap.values()).sort((a, b) => b.mins - a.mins);
-    const maxSubjectMins = Math.max(1, ...bySubject.map((s) => s.mins));
-
-    // Inverted filter polarity: everyone selected unless inside hiddenFriends
-    const visiblePeople = people.filter((p) => !hiddenFriends.includes(p.name));
-    const weekSharedSlots: Array<{ dateIso: string; dayName: string; start: number; end: number; people: string[] }> = [];
-    for (const d of weekDates) {
-      const datePast = parseIsoDateUtcMs(d) < parseIsoDateUtcMs(todayIso);
-      const dateToday = d === todayIso;
-      for (const sf of sharedFrees(timetable, visiblePeople, d)) {
-        if (effectiveAhead && (datePast || (dateToday && sf.time.end <= minute))) continue;
-        weekSharedSlots.push({
-          dateIso: d,
-          dayName: WEEKDAYS_FULL[isoDayOfWeek(d) - 1],
-          start: sf.time.start,
-          end: sf.time.end,
-          people: sf.people,
-        });
-      }
-    }
-
-    // Group free overlaps
-    const groupRows: Array<{
-      groupName: string;
-      dateIso: string;
-      dayName: string;
-      start: number;
-      end: number;
-      freePeople: string[];
-      totalMembers: number;
-      everyone: boolean;
-    }> = [];
-    for (const g of groups) {
-      const memberTables = g.members
-        .filter((m) => m.accountId !== accountId && m.entry?.link)
-        .map((m) => {
-          const label = m.entry!.name || "Member";
-          const found = people.find((p) => p.name === label);
-          return found ? { name: label, timetable: found.timetable } : null;
-        })
-        .filter((x): x is { name: string; timetable: Timetable } => x !== null);
-      if (memberTables.length === 0) continue;
-      for (const d of weekDates) {
-        const datePast = parseIsoDateUtcMs(d) < parseIsoDateUtcMs(todayIso);
-        const dateToday = d === todayIso;
-        for (const gf of groupFrees(timetable, memberTables, d)) {
-          if (effectiveAhead && (datePast || (dateToday && gf.time.end <= minute))) continue;
-          groupRows.push({
-            groupName: g.name,
-            dateIso: d,
-            dayName: WEEKDAYS_FULL[isoDayOfWeek(d) - 1],
-            start: gf.time.start,
-            end: gf.time.end,
-            freePeople: gf.freePeople,
-            totalMembers: gf.totalMembers,
-            everyone: isGroupEveryoneFree(gf),
-          });
-        }
-      }
-    }
-
-    return { sessions, scheduledMin, freeMin, breakMin, bySubject, maxSubjectMins, weekSharedSlots, groupRows };
-  }, [timetable, weekDates, todayIso, minute, effectiveAhead, people, hiddenFriends, groups, accountId]);
+  const weekData = useMemo(
+    () =>
+      computeWeekSummary({
+        timetable,
+        weekDates,
+        todayIso,
+        minute,
+        effectiveAhead,
+        people,
+        hiddenFriends,
+        groups,
+        accountId,
+      }),
+    [timetable, weekDates, todayIso, minute, effectiveAhead, people, hiddenFriends, groups, accountId],
+  );
 
   const toggleFriendVisible = (name: string) => {
     setHiddenFriends((prev) => (prev.includes(name) ? prev.filter((x) => x !== name) : [...prev, name]));
@@ -454,50 +344,62 @@ export function TimetableScreen({
             )}
           </div>
 
-          {/* Week Strip */}
+          {/* Week Strip (swipe left/right shifts by 7 days) */}
           <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
             <button
               type="button"
               className="tempo-icon-pill"
-              style={{ width: 30, height: 30 }}
+              style={{ width: 30, height: 30, flexShrink: 0 }}
               aria-label="Previous week"
               onClick={() => setSelectedDate(addDaysIso(selectedDate, -7))}
             >
               ‹
             </button>
-            <div className="tempo-week-strip" style={{ flex: 1 }}>
-              {weekDates.map((d, idx) => {
-                const selected = d === selectedDate;
-                const today = d === todayIso;
-                const dayNum = Number(d.slice(8, 10));
-                const rawDots = ScheduleResolver.resolveDate(timetable, d)
-                  .filter((b): b is Extract<ScheduleBlock, { kind: "lesson" }> => b.kind === "lesson")
-                  .map((b) => argbToHex(b.subject.colour));
-                const dayDots = Array.from(new Set(rawDots)).slice(0, 3);
+            <SwipePager
+              pageKey={mondayIso}
+              onStep={(delta) => setSelectedDate(addDaysIso(selectedDate, delta * 7))}
+              style={{ flex: 1 }}
+              ariaLabel="Week strip"
+              renderPage={(offset) => {
+                const paneMonday = addDaysIso(mondayIso, offset * 7);
+                const paneDates = Array.from({ length: 7 }, (_, i) => addDaysIso(paneMonday, i));
                 return (
-                  <button
-                    key={d}
-                    type="button"
-                    className={`tempo-day-pill ${selected ? "is-selected" : ""} ${today ? "is-today" : ""}`}
-                    onClick={() => setSelectedDate(d)}
-                    aria-label={displayDate(d)}
-                    aria-pressed={selected}
-                  >
-                    <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.78 }}>{WEEKDAYS_INITIAL[idx]}</span>
-                    <span className="tempo-day-circle" style={{ width: "min(40px, 100%)", height: "auto" }}>{dayNum}</span>
-                    <span className="tempo-day-dots" aria-hidden="true">
-                      {dayDots.map((hex, di) => (
-                        <span key={di} className="tempo-day-dot" style={{ background: hex }} />
-                      ))}
-                    </span>
-                  </button>
+                  <div className="tempo-week-strip">
+                    {paneDates.map((d, idx) => {
+                      const selected = d === selectedDate;
+                      const today = d === todayIso;
+                      const dayNum = Number(d.slice(8, 10));
+                      const rawDots = ScheduleResolver.resolveDate(timetable, d)
+                        .filter((b): b is Extract<ScheduleBlock, { kind: "lesson" }> => b.kind === "lesson")
+                        .map((b) => argbToHex(b.subject.colour));
+                      const dayDots = Array.from(new Set(rawDots)).slice(0, 3);
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          className={`tempo-day-pill ${selected ? "is-selected" : ""} ${today ? "is-today" : ""}`}
+                          onClick={() => setSelectedDate(d)}
+                          aria-label={displayDate(d)}
+                          aria-pressed={selected}
+                        >
+                          <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.78 }}>{WEEKDAYS_INITIAL[idx]}</span>
+                          <span className="tempo-day-circle" style={{ width: "min(40px, 100%)", height: "auto" }}>{dayNum}</span>
+                          <span className="tempo-day-dots" aria-hidden="true">
+                            {dayDots.map((hex, di) => (
+                              <span key={di} className="tempo-day-dot" style={{ background: hex }} />
+                            ))}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 );
-              })}
-            </div>
+              }}
+            />
             <button
               type="button"
               className="tempo-icon-pill"
-              style={{ width: 30, height: 30 }}
+              style={{ width: 30, height: 30, flexShrink: 0 }}
               aria-label="Next week"
               onClick={() => setSelectedDate(addDaysIso(selectedDate, 7))}
             >
@@ -505,100 +407,13 @@ export function TimetableScreen({
             </button>
           </div>
 
-          {/* Summary Row: count + inline cycle/exception/holiday/shared-frees */}
-          {(dayLessonStats.count > 0 || timetable.cycle.weeks > 1 || daySharedFrees.length > 0 || holidayMatch || exceptionMatch) && (
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <span className="tempo-muted" style={{ fontSize: 13, fontWeight: 600 }}>
-                {dayLessonStats.count > 0 && (
-                  <>
-                    {dayLessonStats.count} {dayLessonStats.count === 1 ? sWord : `${sWord}s`}
-                    {dayLessonStats.mins > 0 ? ` · ${formatDuration(dayLessonStats.mins)} scheduled` : ""}
-                  </>
-                )}
-              </span>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                {timetable.cycle.weeks > 1 && (
-                  <span className="tempo-choice-chip is-selected" style={{ padding: "2px 10px", fontSize: 11 }}>
-                    Week {cycleWeek} of {timetable.cycle.weeks}
-                  </span>
-                )}
-                {exceptionMatch?.closed ? (
-                  <span className="tempo-choice-chip" style={{ padding: "2px 10px", fontSize: 11 }}>
-                    Day off{exceptionMatch.name ? `: ${exceptionMatch.name}` : ""}
-                  </span>
-                ) : holidayMatch && !exceptionMatch ? (
-                  <span className="tempo-choice-chip" style={{ padding: "2px 10px", fontSize: 11 }}>
-                    {holidayMatch.name}
-                  </span>
-                ) : null}
-                {daySharedFrees.length > 0 && (
-                  <button
-                    type="button"
-                    className="tempo-shared-frees-pill tempo-pressable"
-                    style={{ border: "none", cursor: "pointer" }}
-                    onClick={() => navigate("/compare")}
-                  >
-                    {daySharedFrees.length} shared {daySharedFrees.length === 1 ? "free" : "frees"}
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {conflicts.length > 0 && (
-            <div className="tempo-bento-card" style={{ borderColor: "var(--md-sys-color-error)" }}>
-              <strong>{conflicts.length} schedule overlap{conflicts.length > 1 ? "s" : ""}</strong>
-              <p className="tempo-muted" style={{ margin: "2px 0 0", fontSize: 13 }}>
-                Tap any block below to adjust times.
-              </p>
-            </div>
-          )}
-
-          {blocks.length === 0 ? (
-            <div className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 10, padding: "28px 20px" }}>
-              <SpinningShapeBadge
-                size={60}
-                fill="var(--md-sys-color-primary-container)"
-                color="var(--md-sys-color-on-primary-container)"
-              >
-                <CalendarIcon size={24} />
-              </SpinningShapeBadge>
-              <strong style={{ fontSize: 18 }}>
-                {exceptionMatch?.closed
-                  ? "A day off"
-                  : timetable.person
-                    ? `${timetable.person} is off`
-                    : "A little breathing room"}
-              </strong>
-              <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>
-                No sessions or active day hours configured for {WEEKDAYS_FULL[isoDayOfWeek(selectedDate) - 1]}.
-              </p>
-            </div>
-          ) : (
-            <div className="tempo-timeline">
-              {blocks.map((block, index) => {
-                const showNowBefore = isToday && !hasActiveBlockNow && nowLineIndex === index;
-                const isPast = isPastDate || (isToday && block.time.end <= minute);
-
-                return (
-                  <div
-                    key={`${block.kind}-${block.time.start}-${block.time.end}-${index}`}
-                    className="tempo-stagger"
-                    style={{ ["--i" as string]: index, display: "flex", flexDirection: "column", gap: 8 }}
-                  >
-                    {showNowBefore && <div className="tempo-now-line">Now · {minuteLabel(minute)}</div>}
-                    <div className="tempo-timeline-row">
-                      <span className="tempo-time-gutter">{minuteLabel(block.time.start)}</span>
-                      {renderBlock(block, isPast)}
-                    </div>
-                  </div>
-                );
-              })}
-              {isToday && !hasActiveBlockNow && nowLineIndex === blocks.length && (
-                <div className="tempo-now-line">Now · {minuteLabel(minute)}</div>
-              )}
-            </div>
-          )}
+          {/* Day Timeline SwipePager (renders previous, current, next day side by side) */}
+          <SwipePager
+            pageKey={selectedDate}
+            onStep={(delta) => setSelectedDate(addDaysIso(selectedDate, delta))}
+            ariaLabel="Day timetable"
+            renderPage={(offset) => renderDayPane(addDaysIso(selectedDate, offset), offset === 0)}
+          />
         </>
       ) : (
         /* Week View matching WeekScreen.kt */
@@ -829,14 +644,14 @@ export function TimetableScreen({
           {/* Week at a glance */}
           <div style={{ fontWeight: 700, fontSize: 16, marginTop: 4 }}>Week at a glance</div>
           <div className="tempo-week-grid-scroll tempo-stagger" style={{ ["--i" as string]: 4 }}>
-            <div style={{ display: "flex", gap: 6, minWidth: Math.max(360, weekDaysToShow.length * 76) }}>
-              {/* Left hour gutter */}
-              <div style={{ width: 26, paddingTop: 28, display: "flex", flexDirection: "column", flexShrink: 0 }}>
+            <div style={{ display: "flex", gap: 6, width: "100%", minWidth: 0 }}>
+              {/* Compact 24px left hour gutter */}
+              <div style={{ width: 24, paddingTop: 28, display: "flex", flexDirection: "column", flexShrink: 0 }}>
                 {Array.from(
                   { length: weekGridBounds.endHour - weekGridBounds.startHour },
                   (_, i) => weekGridBounds.startHour + i,
                 ).map((hr) => (
-                  <div key={hr} style={{ height: 60 * 0.9, fontSize: 11, fontWeight: 600, color: "var(--md-sys-color-on-surface-variant)" }}>
+                  <div key={hr} style={{ height: 60 * 0.9, fontSize: 11, fontWeight: 700, color: "var(--md-sys-color-on-surface-variant)" }}>
                     {String(hr).padStart(2, "0")}
                   </div>
                 ))}
@@ -847,8 +662,8 @@ export function TimetableScreen({
                 style={{
                   flex: 1,
                   minWidth: 0,
-                  gridTemplateColumns: `repeat(${weekDaysToShow.length}, minmax(64px, 1fr))`,
-                  gap: 6,
+                  gridTemplateColumns: `repeat(${weekDaysToShow.length}, minmax(0, 1fr))`,
+                  gap: 5,
                 }}
               >
                 {weekDaysToShow.map((d) => {
@@ -859,17 +674,19 @@ export function TimetableScreen({
                   const idx = isoDayOfWeek(d) - 1;
                   const colIsToday = d === todayIso;
                   const colIsPast = parseIsoDateUtcMs(d) < parseIsoDateUtcMs(todayIso);
-                  const colSharedFrees = sharedFrees(timetable, people, d);
+                  const colSharedFrees = weekData.sharedByDate[d] ?? [];
 
                   return (
-                    <div key={d} className="tempo-week-col" style={{ padding: 4 }}>
+                    <div key={d} className="tempo-week-col">
                       <button
                         type="button"
                         onClick={() => {
                           setSelectedDate(d);
                           setTimetableIsWeek(false);
                         }}
+                        aria-label={`Open ${WEEKDAYS_FULL[idx]} ${Number(d.slice(8, 10))}`}
                         style={{
+                          width: "100%",
                           border: "none",
                           borderRadius: 999,
                           background: colIsToday ? "var(--md-sys-color-primary)" : "transparent",
@@ -878,20 +695,22 @@ export function TimetableScreen({
                           fontSize: 12,
                           fontWeight: 700,
                           textAlign: "center",
-                          padding: "3px 6px",
+                          padding: "3px 2px",
+                          whiteSpace: "nowrap",
                           cursor: "pointer",
                         }}
                       >
                         {WEEKDAYS_INITIAL[idx]} {Number(d.slice(8, 10))}
                       </button>
                       <div className="tempo-week-canvas" style={{ height: colHeight }}>
-                        {/* Soft tertiary shared-free bands */}
+                        {/* Soft tertiary shared-free bands (filtered by visiblePeople & effectiveAhead) */}
                         {colSharedFrees.map((sf, sIdx) => {
                           const top = (sf.time.start - weekGridBounds.minStart) * pxPerMin;
                           const height = Math.max(8, (sf.time.end - sf.time.start) * pxPerMin);
                           return (
                             <div
                               key={`sfband-${sIdx}`}
+                              data-shared-free-band={sf.people.join(",")}
                               style={{
                                 position: "absolute",
                                 top,
@@ -907,8 +726,9 @@ export function TimetableScreen({
                         })}
 
                         {lanes.map((lb, lIdx) => {
+                          const durMin = lb.block.time.end - lb.block.time.start;
                           const top = (lb.block.time.start - weekGridBounds.minStart) * pxPerMin;
-                          const height = Math.max(18, (lb.block.time.end - lb.block.time.start) * pxPerMin - 2);
+                          const height = Math.max(18, durMin * pxPerMin - 2);
                           const leftPct = (lb.lane / lb.laneCount) * 100;
                           const widthPct = 100 / lb.laneCount;
                           const blockPast = colIsPast || (colIsToday && lb.block.time.end <= minute);
@@ -917,11 +737,13 @@ export function TimetableScreen({
                             const lesson = lb.block;
                             const bg = argbToHex(lesson.subject.colour);
                             const fg = subjectForeground(lesson.subject.colour);
+                            const maxLines = Math.max(1, Math.min(4, Math.floor(durMin / 20)));
                             return (
                               <button
                                 key={`${lesson.session.id}-${lIdx}`}
                                 type="button"
                                 className="tempo-week-event"
+                                aria-label={`${lesson.subject.name}, ${WEEKDAYS_FULL[idx]} ${minuteLabel(lesson.time.start)} to ${minuteLabel(lesson.time.end)}`}
                                 style={{
                                   top,
                                   height,
@@ -930,17 +752,19 @@ export function TimetableScreen({
                                   background: bg,
                                   color: fg,
                                   opacity: blockPast ? 0.5 : 1,
-                                  borderRadius: 10,
-                                  padding: "4px 5px",
+                                  borderRadius: 9,
                                 }}
                                 onClick={() => {
                                   setSelectedDate(d);
                                   setTimetableIsWeek(false);
                                 }}
                               >
-                                <div style={{ fontWeight: 700, fontSize: 10, lineHeight: 1.15 }}>
+                                <span
+                                  className="tempo-week-event-label"
+                                  style={{ WebkitLineClamp: maxLines }}
+                                >
                                   {lesson.subject.name}
-                                </div>
+                                </span>
                               </button>
                             );
                           }
@@ -952,6 +776,7 @@ export function TimetableScreen({
                                 key={`${brk.scheduled.id}-${lIdx}`}
                                 type="button"
                                 className="tempo-week-event"
+                                aria-label={`${brk.scheduled.name}, ${WEEKDAYS_FULL[idx]} ${minuteLabel(brk.time.start)} to ${minuteLabel(brk.time.end)}`}
                                 style={{
                                   top,
                                   height,
@@ -975,15 +800,8 @@ export function TimetableScreen({
                         {/* Today's now line */}
                         {colIsToday && minute >= weekGridBounds.minStart && minute <= weekGridBounds.maxEnd && (
                           <div
-                            style={{
-                              position: "absolute",
-                              left: 0,
-                              right: 0,
-                              top: (minute - weekGridBounds.minStart) * pxPerMin,
-                              height: 2,
-                              background: "var(--md-sys-color-primary)",
-                              pointerEvents: "none",
-                            }}
+                            className="tempo-week-now-line"
+                            style={{ top: (minute - weekGridBounds.minStart) * pxPerMin }}
                           />
                         )}
                       </div>
@@ -1033,11 +851,170 @@ export function TimetableScreen({
     </div>
   );
 
-  function renderBlock(block: ScheduleBlock, isPast: boolean) {
+  function renderDayPane(paneDate: string, isCenter: boolean) {
+    const paneCycleWeek = ScheduleResolver.cycleWeek(timetable, paneDate);
+    const paneBlocks = ScheduleResolver.resolveDate(timetable, paneDate);
+    const paneConflicts = ScheduleResolver.blockConflicts(
+      ScheduleResolver.resolvedTemplate(timetable, paneDate),
+      isoDayOfWeek(paneDate),
+    );
+    const paneSharedFrees = sharedFrees(timetable, people, paneDate);
+
+    let lessonCount = 0;
+    let lessonMins = 0;
+    for (const b of paneBlocks) {
+      if (b.kind === "lesson") {
+        lessonCount++;
+        lessonMins += b.time.end - b.time.start;
+      }
+    }
+
+    const paneMs = parseIsoDateUtcMs(paneDate);
+    const paneHoliday = timetable.holidays.find(
+      (h) => paneMs >= parseIsoDateUtcMs(h.startDate) && paneMs <= parseIsoDateUtcMs(h.endDate),
+    );
+    const paneException = timetable.exceptions.find((e) => e.date === paneDate);
+    const paneIsToday = paneDate === todayIso;
+    const paneIsPast = paneMs < parseIsoDateUtcMs(todayIso);
+    const paneDayDiff = daysBetweenIso(todayIso, paneDate);
+    const paneHasActiveNow = paneIsToday && paneBlocks.some((b) => b.time.start <= minute && minute < b.time.end);
+
+    let paneNowLineIndex = -1;
+    if (paneIsToday && !paneHasActiveNow && paneBlocks.length > 0) {
+      paneNowLineIndex = paneBlocks.findIndex((b) => minute < b.time.end);
+      if (paneNowLineIndex === -1) paneNowLineIndex = paneBlocks.length;
+    }
+
+    return (
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        {/* Live NowCard rendered above today's timeline in Day mode */}
+        {paneIsToday && (
+          <TimetableNowCard
+            timetable={timetable}
+            blocks={paneBlocks}
+            dateIso={paneDate}
+            shared={paneSharedFrees}
+            appearance={ownAppearance}
+            progressMode={progressMode}
+            readOnly={readOnly}
+            clockEnabled={isCenter && !timetableIsWeek && paneIsToday}
+            onEditSession={onEditSession}
+            onEditBreak={onEditBreak}
+            onTapFree={onTapFree}
+            onSelectDate={setSelectedDate}
+          />
+        )}
+
+        {/* Summary Row: count + inline cycle/exception/holiday/shared-frees */}
+        {(lessonCount > 0 || timetable.cycle.weeks > 1 || paneSharedFrees.length > 0 || paneHoliday || paneException) && (
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <span className="tempo-muted" style={{ fontSize: 13, fontWeight: 600 }}>
+              {lessonCount > 0 && (
+                <>
+                  {lessonCount} {lessonCount === 1 ? sWord : `${sWord}s`}
+                  {lessonMins > 0 ? ` · ${formatDuration(lessonMins)} scheduled` : ""}
+                </>
+              )}
+            </span>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              {timetable.cycle.weeks > 1 && (
+                <span className="tempo-choice-chip is-selected" style={{ padding: "2px 10px", fontSize: 11 }}>
+                  Week {paneCycleWeek} of {timetable.cycle.weeks}
+                </span>
+              )}
+              {paneException?.closed ? (
+                <span className="tempo-choice-chip" style={{ padding: "2px 10px", fontSize: 11 }}>
+                  Day off{paneException.name ? `: ${paneException.name}` : ""}
+                </span>
+              ) : paneHoliday && !paneException ? (
+                <span className="tempo-choice-chip" style={{ padding: "2px 10px", fontSize: 11 }}>
+                  {paneHoliday.name}
+                </span>
+              ) : null}
+              {paneSharedFrees.length > 0 && (
+                <button
+                  type="button"
+                  className="tempo-shared-frees-pill tempo-pressable"
+                  style={{ border: "none", cursor: "pointer" }}
+                  onClick={() => navigate("/compare")}
+                >
+                  {paneSharedFrees.length} shared {paneSharedFrees.length === 1 ? "free" : "frees"}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {paneConflicts.length > 0 && (
+          <div className="tempo-bento-card" style={{ borderColor: "var(--md-sys-color-error)" }}>
+            <strong>{paneConflicts.length} schedule overlap{paneConflicts.length > 1 ? "s" : ""}</strong>
+            <p className="tempo-muted" style={{ margin: "2px 0 0", fontSize: 13 }}>
+              Tap any block below to adjust times.
+            </p>
+          </div>
+        )}
+
+        {paneBlocks.length === 0 ? (
+          <div className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 10, padding: "28px 20px" }}>
+            <SpinningShapeBadge
+              size={60}
+              fill="var(--md-sys-color-primary-container)"
+              color="var(--md-sys-color-on-primary-container)"
+            >
+              <CalendarIcon size={24} />
+            </SpinningShapeBadge>
+            <strong style={{ fontSize: 18 }}>
+              {paneException?.closed
+                ? "A day off"
+                : timetable.person
+                  ? `${timetable.person} is off`
+                  : "A little breathing room"}
+            </strong>
+            <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>
+              No sessions or active day hours configured for {WEEKDAYS_FULL[isoDayOfWeek(paneDate) - 1]}.
+            </p>
+          </div>
+        ) : (
+          <div className="tempo-timeline">
+            {paneBlocks.map((block, index) => {
+              const showNowBefore = paneIsToday && !paneHasActiveNow && paneNowLineIndex === index;
+              const isPast = paneIsPast || (paneIsToday && block.time.end <= minute);
+
+              return (
+                <div
+                  key={`${block.kind}-${block.time.start}-${block.time.end}-${index}`}
+                  className="tempo-stagger"
+                  style={{ ["--i" as string]: index, display: "flex", flexDirection: "column", gap: 8 }}
+                >
+                  {showNowBefore && <div className="tempo-now-line">Now · {minuteLabel(minute)}</div>}
+                  <div className="tempo-timeline-row">
+                    <span className="tempo-time-gutter">{minuteLabel(block.time.start)}</span>
+                    {renderBlock(block, isPast, paneDate, paneIsToday, paneDayDiff, paneSharedFrees)}
+                  </div>
+                </div>
+              );
+            })}
+            {paneIsToday && !paneHasActiveNow && paneNowLineIndex === paneBlocks.length && (
+              <div className="tempo-now-line">Now · {minuteLabel(minute)}</div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  function renderBlock(
+    block: ScheduleBlock,
+    isPast: boolean,
+    paneDate: string,
+    paneIsToday: boolean,
+    paneDayDiff: number,
+    paneSharedFrees: SharedFree[],
+  ) {
     const durMin = block.time.end - block.time.start;
     const minHeight = Math.min(150, Math.max(56, Math.round(durMin * 1.1)));
     const radius = durMin < 40 ? 18 : 24;
-    const activeNow = isToday && block.time.start <= minute && minute < block.time.end;
+    const activeNow = paneIsToday && block.time.start <= minute && minute < block.time.end;
     const elapsedPct = activeNow
       ? Math.min(100, Math.max(0, ((minute - block.time.start) / Math.max(1, durMin)) * 100))
       : 0;
@@ -1047,14 +1024,14 @@ export function TimetableScreen({
       const bg = outlined ? "var(--md-sys-color-surface)" : argbToHex(block.subject.colour);
       const outlineStroke = subjectOutline(block.subject.colour, surfaceArgb);
       const fg = outlined ? "var(--md-sys-color-on-surface)" : subjectForeground(block.subject.colour);
-      const checked = timetable.checkIns.some((c) => c.date === selectedDate && c.sessionId === block.session.id);
+      const checked = timetable.checkIns.some((c) => c.date === paneDate && c.sessionId === block.session.id);
       const canCheckInNow =
         progressMode === "STREAKS" &&
         !readOnly &&
-        dayDiffFromToday <= 0 &&
-        dayDiffFromToday >= -2 &&
-        (dayDiffFromToday < 0 || minute >= block.time.start);
-      const peersSameSubject = sharedLessonPeople(block.subject, block.time);
+        paneDayDiff <= 0 &&
+        paneDayDiff >= -2 &&
+        (paneDayDiff < 0 || minute >= block.time.start);
+      const peersSameSubject = sharedLessonPeople(block.subject, block.time, paneDate);
 
       return (
         <div
@@ -1066,13 +1043,13 @@ export function TimetableScreen({
             color: fg,
             border: outlined ? `1.5px solid ${outlineStroke}` : "1px solid transparent",
           }}
-          onClick={() => !readOnly && onEditSession(block.session, selectedDate)}
+          onClick={() => !readOnly && onEditSession(block.session, paneDate)}
           role="button"
           tabIndex={0}
           onKeyDown={(e) => {
             if ((e.key === "Enter" || e.key === " ") && !readOnly) {
               e.preventDefault();
-              onEditSession(block.session, selectedDate);
+              onEditSession(block.session, paneDate);
             }
           }}
         >
@@ -1141,7 +1118,7 @@ export function TimetableScreen({
                   onClick={(e) => {
                     e.stopPropagation();
                     if (!checked) navigator.vibrate?.(12);
-                    toggleCheckIn(block.session.id);
+                    toggleCheckIn(block.session.id, paneDate);
                   }}
                 >
                   {checked ? <CheckFilledIcon size={22} /> : <TaskAltIcon size={22} />}
@@ -1179,7 +1156,7 @@ export function TimetableScreen({
             color: fg,
             border: outlined ? `1.5px solid ${outlineStroke}` : "1px solid transparent",
           }}
-          onClick={() => !readOnly && onEditBreak(block.scheduled, selectedDate)}
+          onClick={() => !readOnly && onEditBreak(block.scheduled, paneDate)}
         >
           {activeNow && (
             <div className="tempo-block-elapsed" style={{ height: `${elapsedPct}%` }} />
@@ -1217,7 +1194,7 @@ export function TimetableScreen({
       );
     }
 
-    const overlappingPeople = daySharedFrees
+    const overlappingPeople = paneSharedFrees
       .filter((sf) => sf.time.start < block.time.end && block.time.start < sf.time.end)
       .flatMap((sf) => sf.people);
     const uniquePeople = Array.from(new Set(overlappingPeople));
@@ -1227,7 +1204,7 @@ export function TimetableScreen({
         type="button"
         className={`tempo-block tempo-block-free ${isPast ? "is-past" : ""}`}
         style={{ borderRadius: 18 }}
-        onClick={() => onTapFree(selectedDate, block.time)}
+        onClick={() => onTapFree(paneDate, block.time)}
       >
         <span style={{ fontWeight: 600, fontSize: 14 }}>+ {formatDuration(durMin)} free</span>
         {uniquePeople.length > 0 ? (
