@@ -65,7 +65,7 @@ interface TempoStoreState {
   setImmersiveThread: (immersive: boolean) => void;
 }
 
-const history = new ChangeHistory<TimetableCollection>(50);
+let history = new ChangeHistory<TimetableCollection>(50);
 let feedbackCounter = 0;
 
 function uniqueName(name: string, collection: TimetableCollection): string {
@@ -321,3 +321,24 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
     },
   };
 });
+
+export function resetTempoStoreForTests(): void {
+  history = new ChangeHistory<TimetableCollection>(50);
+  feedbackCounter = 0;
+  useTempoStore.setState({
+    ready: false,
+    collection: null,
+    error: null,
+    feedback: null,
+    canUndo: false,
+    canRedo: false,
+    undoLabel: null,
+    redoLabel: null,
+    selectedDate: todayIsoLocal(),
+    timetableIsWeek: false,
+    showTimetables: false,
+    showProgress: false,
+    showImageExport: false,
+    immersiveThread: false,
+  });
+}

@@ -1,0 +1,112 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import { createCollection, createTimetable } from "../../core/model";
+import * as socialSvc from "../../services/social";
+import { useAccountStore } from "../../state/accountStore";
+import { useTempoStore } from "../../state/store";
+import { FriendsScreen } from "../FriendsScreen";
+
+function seedCollection() {
+  const tt = createTimetable({ name: "My Week", onboarded: true });
+  useTempoStore.setState({
+    ready: true,
+    collection: createCollection({
+      activeId: "mine",
+      timetables: [{ id: "mine", timetable: tt, updatedAt: 100 }],
+      profileName: "Dan",
+    }),
+  });
+}
+
+describe("screens/FriendsScreen", () => {
+  it("renders signed-out gate card and vault-locked gate card appropriately", async () => {
+    seedCollection();
+    const navigate = vi.fn();
+    const user = userEvent.setup();
+
+    const { rerender } = render(<FriendsScreen navigate={navigate} onOpenThread={vi.fn()} />);
+    expect(screen.getByText("Meet-ups & friends need an account")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Set up account/i })).toBeInTheDocument();
+
+    // Vault-locked state (accountId present, vaultKey null)
+    useAccountStore.setState({ accountId: "acc-1", vaultKey: null, accountReady: true });
+    rerender(<FriendsScreen navigate={navigate} onOpenThread={vi.fn()} />);
+    expect(screen.getByText("Unlock your account")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Open profile/i }));
+    expect(navigate).toHaveBeenCalledWith("/you");
+  });
+
+  it("loads friends, incoming requests, and groups when signed in, and supports accept, star, ping, and create group", async () => {
+    seedCollection();
+    useAccountStore.setState({ accountId: "acc-me", vaultKey: "vk-me", accountReady: true });
+
+    const fetchFriendsSpy = vi.spyOn(socialSvc, "fetchFriends").mockResolvedValue({
+      friends: [
+        {
+          accountId: "acc-alex",
+          profile: { name: "Alex", level: 2, achievements: 3 },
+          handle: "alex",
+          displayName: "Alex",
+        },
+      ],
+      incoming: [
+        {
+          id: "req-1",
+          accountId: "acc-sam",
+          profileKey: "pk-sam",
+          profile: { name: "Sam", level: 1, achievements: 0 },
+          handle: "sam",
+          displayName: "Sam",
+        },
+      ],
+      outgoing: [],
+    });
+    vi.spyOn(socialSvc, "fetchGroups").mockResolvedValue([]);
+    vi.spyOn(socialSvc, "getMyHandle").mockResolvedValue({ handle: "dan", displayName: "Dan" });
+    vi.spyOn(socialSvc, "syncFriendAndGroupTimetables").mockResolvedValue(undefined);
+    const acceptSpy = vi.spyOn(socialSvc, "acceptFriendRequest").mockResolvedValue(undefined);
+    const createGroupSpy = vi.spyOn(socialSvc, "createGroup").mockResolvedValue({
+      id: "grp-new",
+      key: "gk-new",
+      inviteUrl: "https://tempo.xdan.cc/g/grp-new#k=gk-new",
+    });
+
+    const onOpenThread = vi.fn();
+    const user = userEvent.setup();
+
+    render(<FriendsScreen navigate={vi.fn()} onOpenThread={onOpenThread} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Alex")).toBeInTheDocument();
+      expect(screen.getByText("Sam")).toBeInTheDocument();
+    });
+    expect(fetchFriendsSpy).toHaveBeenCalledWith("vk-me");
+
+    // Star Alex -> persists favourite in localStorage
+    await user.click(screen.getByRole("button", { name: "Star Alex" }));
+    expect(screen.getByRole("button", { name: "Unstar Alex" })).toBeInTheDocument();
+    expect(localStorage.getItem("tempo-favourite-people")).toContain("Alex");
+
+    // Ping Alex -> opens DM thread
+    await user.click(screen.getByRole("button", { name: "Ping Alex" }));
+    expect(onOpenThread).toHaveBeenCalledWith("dm:acc-alex:acc-me");
+
+    // Accept incoming request from Sam
+    await user.click(screen.getByRole("button", { name: "Accept request" }));
+    await waitFor(() => {
+      expect(acceptSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Open New group modal and create a group
+    const newGroupBtns = screen.getAllByRole("button", { name: /New group/i });
+    await user.click(newGroupBtns[0]);
+    const nameInput = screen.getByPlaceholderText(/Study group|name/i);
+    await user.type(nameInput, "Lab Partners");
+    await user.click(screen.getByRole("button", { name: /Create & copy invite/i }));
+    await waitFor(() => {
+      expect(createGroupSpy).toHaveBeenCalledWith("Lab Partners", expect.any(Object));
+    });
+  });
+});

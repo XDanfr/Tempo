@@ -263,3 +263,17 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
     }
   },
 }));
+
+export function resetAccountStoreForTests(): void {
+  useAccountStore.setState({
+    accountReady: false,
+    accountId: null,
+    vaultKey: null,
+    syncing: false,
+    lastSyncedAt: 0,
+    pendingRecoveryVault: null,
+    needsRecoverySetup: false,
+    newRecoveryCodeToShow: null,
+    accountError: null,
+  });
+}
