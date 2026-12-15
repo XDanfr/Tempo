@@ -39,12 +39,15 @@ import {
   HandleProfile,
   leaveGroup,
   lookupHandle,
+  memberDisplayName,
+  refreshOwnGroupEntries,
   removeFriend,
   removeGroupMember,
   sendFriendRequestByHandle,
   setMyHandle,
   syncFriendAndGroupTimetables,
 } from "../services/social";
+import { runKeyExchange } from "../services/keyExchange";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
 
@@ -127,13 +130,26 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
     setLoading(true);
     setError(null);
     try {
-      const [fSnap, gList, hMe, sharedTt, followed] = await Promise.all([
-        fetchFriends(vaultKey),
+      let [fSnap, gList, hMe, sharedTt, followed] = await Promise.all([
+        fetchFriends(vaultKey, accountId),
         fetchGroups(),
         getMyHandle(),
         FriendStore.sharedTimetable(),
         ShareStore.followed(),
       ]);
+      // Exchange/repair encryption keys; re-fetch if anything applied so
+      // profiles and group entries decrypt with the fresh keys.
+      const exchange = await runKeyExchange(accountId, vaultKey, fSnap.friends, gList);
+      if (exchange.appliedProfileKeys > 0 || exchange.appliedGroupKeys > 0) {
+        [fSnap, gList] = await Promise.all([fetchFriends(vaultKey, accountId), fetchGroups()]);
+      }
+      if (exchange.pinningWarnings.length > 0) {
+        setError(
+          "A contact's encryption key changed unexpectedly, so Tempo paused sharing keys with them. " +
+            "If they reset their account, remove and re-add them to start fresh.",
+        );
+      }
+      await refreshOwnGroupEntries(gList, accountId, collection?.profileName);
       setFriendsSnap(fSnap);
       setGroups(gList);
       setFollowedMap(followed);
@@ -227,7 +243,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       for (const m of g.members) {
         if (m.accountId === accountId || friendIds.has(m.accountId) || seen.has(m.accountId)) continue;
         seen.add(m.accountId);
-        out.push({ accountId: m.accountId, name: m.entry?.name || "Member" });
+        out.push({ accountId: m.accountId, name: memberDisplayName(m) });
       }
     }
     return out;
@@ -417,7 +433,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
   const handleSendToHandle = async (targetHandle: string) => {
     try {
       setError(null);
-      await sendFriendRequestByHandle(targetHandle);
+      await sendFriendRequestByHandle(targetHandle, accountId, vaultKey);
       setSearchHandle("");
       setLiveMatch(null);
       setAddFriendOpen(false);
@@ -626,7 +642,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     style={{ background: "var(--md-sys-color-surface-container-high)", color: "var(--md-sys-color-on-surface)" }}
                     aria-label="Decline request"
                     onClick={async () => {
-                      await removeFriend(req.accountId);
+                      await removeFriend(req.accountId, accountId);
                       await refreshSocial();
                     }}
                   >
@@ -638,8 +654,9 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     style={{ background: "var(--md-sys-color-primary)", color: "var(--md-sys-color-on-primary)" }}
                     aria-label="Accept request"
                     onClick={async () => {
-                      await acceptFriendRequest(req);
+                      await acceptFriendRequest(req, accountId, vaultKey);
                       info("Friend added");
+                      void syncNow(true);
                       await refreshSocial();
                     }}
                   >
@@ -791,7 +808,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
         ) : (
           <div className="tempo-settings-list">
             {groups.map((g) => {
-              const memberNamesList = g.members.map((m) => m.entry?.name || "Member");
+              const memberNamesList = g.members.map((m) => memberDisplayName(m));
               return (
                 <button
                   key={g.id}
@@ -1081,7 +1098,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     type="button"
                     className="tempo-pill-btn danger"
                     onClick={async () => {
-                      await removeFriend(f.accountId);
+                      await removeFriend(f.accountId, accountId);
                       setSelectedDetail(null);
                       setConfirmRemove(false);
                       await refreshSocial();
@@ -1098,7 +1115,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
           const memberTimetables = g.members
             .filter((m) => m.accountId !== accountId && m.entry?.link)
             .map((m) => {
-              const label = m.entry!.name || "Member";
+              const label = memberDisplayName(m);
               const found = collection?.timetables.find((t) => t.timetable.person === label)?.timetable;
               return found ? { name: label, timetable: found } : null;
             })
@@ -1131,7 +1148,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
 
               <div className="tempo-settings-list">
                 {g.members.map((m) => {
-                  const mName = m.entry?.name || "Member";
+                  const mName = memberDisplayName(m);
                   const status = friendLiveStatus(mName);
                   return (
                     <div key={m.accountId} className="tempo-settings-row" style={{ cursor: "default", padding: "10px 12px" }}>

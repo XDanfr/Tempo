@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../../services/accounts", () => ({
   createAccount: vi.fn(),
   deleteAccount: vi.fn(),
+  publishIdentityKey: vi.fn(async () => "published"),
   signInWithPasskey: vi.fn(),
   signOutAccount: mocks.signOutAccount,
   unlockWithRecoveryCode: vi.fn(),

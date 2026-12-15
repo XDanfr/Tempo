@@ -3,6 +3,7 @@ import { ApiError } from "../services/api";
 import {
   createAccount,
   deleteAccount as apiDeleteAccount,
+  publishIdentityKey,
   signInWithPasskey,
   signOutAccount,
   unlockWithRecoveryCode,
@@ -14,6 +15,39 @@ import { clearAccountSessionLocally, loadAccountSessionLocally } from "../storag
 import { useTempoStore } from "./store";
 
 const PENDING_RECOVERY_KEY = "pending-recovery-vault";
+const IDENTITY_PUBLISHED_KEY = "identity-published";
+const IDENTITY_PUBLISH_OK_INTERVAL_MS = 24 * 86_400_000;
+const IDENTITY_PUBLISH_RETRY_INTERVAL_MS = 15 * 60_000;
+
+/**
+ * Fire-and-forget identity-key publication, throttled by a device-local meta
+ * marker. Only ever called with an unlocked vault key — never from the
+ * locked/blocked state, where there is nothing correct to publish.
+ * Publication failure never blocks sign-in or sync.
+ */
+async function publishIdentityThrottled(accountId: string, vaultKey: string): Promise<void> {
+  try {
+    const marker = await getMeta<{ accountId: string; at: number; ok: boolean }>(
+      IDENTITY_PUBLISHED_KEY,
+    );
+    if (marker && marker.accountId === accountId) {
+      const interval = marker.ok
+        ? IDENTITY_PUBLISH_OK_INTERVAL_MS
+        : IDENTITY_PUBLISH_RETRY_INTERVAL_MS;
+      if (Date.now() - marker.at < interval) return;
+    }
+    const result = await publishIdentityKey(vaultKey);
+    await setMeta(IDENTITY_PUBLISHED_KEY, {
+      accountId,
+      at: Date.now(),
+      // A conflict is stable (first-write-wins): don't hammer it. 404/failed
+      // retry sooner so a server deploy/rollback heals quickly.
+      ok: result === "published" || result === "conflict",
+    });
+  } catch {
+    // never block sign-in/sync on identity publication
+  }
+}
 
 let restorePromise: Promise<void> | null = null;
 let activeSyncPromise: Promise<void> | null = null;
@@ -72,6 +106,9 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
           needsRecoverySetup: !!(saved && !saved.vaultKey && !pending),
           lastSyncedAt,
         });
+        if (saved?.accountId && saved.vaultKey) {
+          void publishIdentityThrottled(saved.accountId, saved.vaultKey);
+        }
       } catch (e) {
         set({
           accountReady: true,
@@ -202,6 +239,9 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
   async syncNow(silent = false) {
     if (activeSyncPromise) return activeSyncPromise;
     const { accountId, vaultKey, syncing } = get();
+    // Covers register / sign-in / recovery-unlock (all funnel into syncNow)
+    // plus periodic retry. Skipped entirely when the vault is locked.
+    if (accountId && vaultKey) void publishIdentityThrottled(accountId, vaultKey);
     if (syncing) return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
 

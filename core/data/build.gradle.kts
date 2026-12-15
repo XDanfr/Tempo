@@ -14,5 +14,8 @@ dependencies {
     implementation(libs.datastore)
     implementation(libs.serialization)
     implementation(libs.coroutines)
+    // X25519 for identity keys: platform JCA XDH needs API 33+, minSdk is 26.
+    // Lightweight API used directly; see IdentityCrypto.kt.
+    implementation(libs.bcprov)
     testImplementation(libs.junit)
 }

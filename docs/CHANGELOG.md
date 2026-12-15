@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.8.2 — Identity keys: handle-friend DMs and group keys repair themselves
+
+- **X25519 identity keys**: each account publishes an identity public key derived from its vault key (the private seed never leaves the device), so profile and group keys can be sealed directly to friends and group members. Handle-added friends can now message and drop pins, group members who joined on another device receive the group key automatically, and existing broken friendships/groups heal once both sides have opened the latest Tempo — no re-friending or fresh invite links.
+- **Group member names**: members no longer show as "Member" when their encrypted entry is missing or stale — display name and @handle are used as fallbacks, and your own group entry refreshes when your name changes.
+- **Missing-key threads**: a thread still waiting for encryption keys says so explicitly and disables the composer and pin button instead of failing at send time.
+
 ## 0.8.1 — Security hardening, friend links & linked-timetable cleanup
 
 - **Short friend-request links**: Share your profile at `tempo.xdan.cc/@handle` with a minimal web preview ("[Name] is on Tempo", Open in Tempo, and Get Tempo) that opens directly in the app.
