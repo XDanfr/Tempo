@@ -50,7 +50,15 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
   const todayIso = todayIsoLocal();
 
   useEffect(() => {
-    void ShareStore.allOwned().then((owned) => setHasOwnedShare(Object.keys(owned).length > 0));
+    let cancelled = false;
+    void ShareStore.allOwned()
+      .then((owned) => {
+        if (!cancelled) setHasOwnedShare(Object.keys(owned).length > 0);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [collection]);
 
   useEffect(() => {
@@ -58,7 +66,17 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
       setMyHandle(null);
       return;
     }
-    void getMyHandle().then((h) => setMyHandle(h.handle)).catch(() => setMyHandle(null));
+    let cancelled = false;
+    void getMyHandle()
+      .then((h) => {
+        if (!cancelled) setMyHandle(h.handle);
+      })
+      .catch(() => {
+        if (!cancelled) setMyHandle(null);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [accountId]);
 
   const people = useMemo(
@@ -69,15 +87,16 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
     [collection],
   );
 
-  if (!collection) return null;
-  const active = activeTimetable(collection);
-  const progressMode = collectionProgressMode(collection);
-  const appearance = collectionOwnAppearance(collection);
+  const active = useMemo(() => (collection ? activeTimetable(collection) : null), [collection]);
 
   const achResult = useMemo(
-    () => evaluateAchievements(collection, active, todayIso, people, hasOwnedShare),
+    () => (collection && active ? evaluateAchievements(collection, active, todayIso, people, hasOwnedShare) : null),
     [collection, active, todayIso, people, hasOwnedShare],
   );
+
+  if (!collection || !active || !achResult) return null;
+  const progressMode = collectionProgressMode(collection);
+  const appearance = collectionOwnAppearance(collection);
   const summary = Progress.summary(active, todayIso, achResult.bonusXp);
   const unlockedList = achResult.items.filter((a) => a.unlocked);
   const latestUnlocked = unlockedList[unlockedList.length - 1] ?? null;

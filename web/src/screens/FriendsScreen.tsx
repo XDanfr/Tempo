@@ -122,7 +122,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
     return () => window.removeEventListener("tempo:open-add-friend", onOpen);
   }, [accountId, vaultKey]);
 
-  const refreshSocial = async () => {
+  const refreshSocial = async (isCancelled?: () => boolean) => {
     if (!accountId || !vaultKey) return;
     setLoading(true);
     setError(null);
@@ -134,6 +134,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
         FriendStore.sharedTimetable(),
         ShareStore.followed(),
       ]);
+      if (isCancelled?.()) return;
       setFriendsSnap(fSnap);
       setGroups(gList);
       setFollowedMap(followed);
@@ -142,25 +143,37 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       setSharedTableId(sharedTt);
       if (sharedTt) {
         const owned = await ShareStore.getOwned(sharedTt);
+        if (isCancelled?.()) return;
         if (owned) {
           setShareRooms(owned.rooms);
           setShareNotes(owned.notes);
         }
       }
       await syncFriendAndGroupTimetables(fSnap.friends, gList, accountId);
+      if (isCancelled?.()) return;
       await refreshFromDb();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't load friends and groups.");
+      if (!isCancelled?.()) {
+        setError(e instanceof Error ? e.message : "Couldn't load friends and groups.");
+      }
     } finally {
-      setLoading(false);
+      if (!isCancelled?.()) setLoading(false);
     }
   };
 
   useEffect(() => {
-    void ShareStore.followed().then(setFollowedMap);
+    let cancelled = false;
+    void ShareStore.followed()
+      .then((followed) => {
+        if (!cancelled) setFollowedMap(followed);
+      })
+      .catch(() => undefined);
     if (accountId && vaultKey) {
-      void refreshSocial();
+      void refreshSocial(() => cancelled);
     }
+    return () => {
+      cancelled = true;
+    };
   }, [accountId, vaultKey]);
 
   // 350ms debounced handle lookup
@@ -362,31 +375,36 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
     opts: { rooms: boolean; notes: boolean } = { rooms: shareRooms, notes: shareNotes },
   ) => {
     if (!collection || !vaultKey) return;
-    await FriendStore.setSharedTimetable(ttId);
-    setSharedTableId(ttId);
+    setError(null);
+    try {
+      await FriendStore.setSharedTimetable(ttId);
+      setSharedTableId(ttId);
 
-    let link = null;
-    if (ttId) {
-      const target = collection.timetables.find((t) => t.id === ttId);
-      if (target) {
-        let owned = await ShareStore.getOwned(ttId);
-        if (!owned) {
-          owned = await createShareForTimetable(ttId, collection.profileName, target.timetable, opts);
-        } else if (owned.rooms !== opts.rooms || owned.notes !== opts.notes) {
-          owned = await updateShareOptions(ttId, collection.profileName, target.timetable, owned, opts);
+      let link = null;
+      if (ttId) {
+        const target = collection.timetables.find((t) => t.id === ttId);
+        if (target) {
+          let owned = await ShareStore.getOwned(ttId);
+          if (!owned) {
+            owned = await createShareForTimetable(ttId, collection.profileName, target.timetable, opts);
+          } else if (owned.rooms !== opts.rooms || owned.notes !== opts.notes) {
+            owned = await updateShareOptions(ttId, collection.profileName, target.timetable, owned, opts);
+          }
+          link = { id: owned.id, key: owned.key };
         }
-        link = { id: owned.id, key: owned.key };
       }
+      const summary = activeOwn ? Progress.summary(activeOwn, todayIso, 0) : null;
+      await saveEncryptedProfile(vaultKey, {
+        name: collection.profileName || "Tempo user",
+        level: summary?.level ?? 1,
+        achievements: collection.achievements ? 1 : 0,
+        link,
+      });
+      void syncNow(true);
+      info(ttId ? "Updated shared timetable for friends" : "Stopped sharing timetable with friends");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't update shared timetable.");
     }
-    const summary = activeOwn ? Progress.summary(activeOwn, todayIso, 0) : null;
-    await saveEncryptedProfile(vaultKey, {
-      name: collection.profileName || "Tempo user",
-      level: summary?.level ?? 1,
-      achievements: collection.achievements ? 1 : 0,
-      link,
-    });
-    void syncNow(true);
-    info(ttId ? "Updated shared timetable for friends" : "Stopped sharing timetable with friends");
   };
 
   const handleToggleVisibilityChip = async (field: "rooms" | "notes") => {
@@ -622,8 +640,13 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     style={{ background: "var(--md-sys-color-surface-container-high)", color: "var(--md-sys-color-on-surface)" }}
                     aria-label="Decline request"
                     onClick={async () => {
-                      await removeFriend(req.accountId);
-                      await refreshSocial();
+                      try {
+                        setError(null);
+                        await removeFriend(req.accountId);
+                        await refreshSocial();
+                      } catch (e) {
+                        setError(e instanceof Error ? e.message : "Couldn't decline friend request.");
+                      }
                     }}
                   >
                     <CloseIcon size={16} />
@@ -634,9 +657,14 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     style={{ background: "var(--md-sys-color-primary)", color: "var(--md-sys-color-on-primary)" }}
                     aria-label="Accept request"
                     onClick={async () => {
-                      await acceptFriendRequest(req);
-                      info("Friend added");
-                      await refreshSocial();
+                      try {
+                        setError(null);
+                        await acceptFriendRequest(req);
+                        info("Friend added");
+                        await refreshSocial();
+                      } catch (e) {
+                        setError(e instanceof Error ? e.message : "Couldn't accept friend request.");
+                      }
                     }}
                   >
                     <CheckIcon size={16} />
@@ -880,8 +908,13 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                   type="button"
                   className="tempo-choice-chip"
                   onClick={async () => {
-                    const url = await createFriendInvite(vaultKey);
-                    await copyText(url, `invite link for ${s.name}`);
+                    try {
+                      setError(null);
+                      const url = await createFriendInvite(vaultKey);
+                      await copyText(url, `invite link for ${s.name}`);
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : "Couldn't create invite link.");
+                    }
                   }}
                 >
                   Invite
@@ -896,9 +929,14 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
             type="button"
             className="tempo-pill-btn outlined"
             onClick={async () => {
-              const url = await createFriendInvite(vaultKey);
-              setInviteUrl(url);
-              await copyText(url, "friend invite link");
+              try {
+                setError(null);
+                const url = await createFriendInvite(vaultKey);
+                setInviteUrl(url);
+                await copyText(url, "friend invite link");
+              } catch (e) {
+                setError(e instanceof Error ? e.message : "Couldn't create invite link.");
+              }
             }}
           >
             Share invite link instead
@@ -1077,10 +1115,15 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     type="button"
                     className="tempo-pill-btn danger"
                     onClick={async () => {
-                      await removeFriend(f.accountId);
-                      setSelectedDetail(null);
-                      setConfirmRemove(false);
-                      await refreshSocial();
+                      try {
+                        setError(null);
+                        await removeFriend(f.accountId);
+                        setSelectedDetail(null);
+                        setConfirmRemove(false);
+                        await refreshSocial();
+                      } catch (e) {
+                        setError(e instanceof Error ? e.message : "Couldn't remove friend.");
+                      }
                     }}
                   >
                     Confirm remove
@@ -1142,8 +1185,13 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                           type="button"
                           className="tempo-choice-chip"
                           onClick={async () => {
-                            await removeGroupMember(g.id, m.accountId);
-                            await refreshSocial();
+                            try {
+                              setError(null);
+                              await removeGroupMember(g.id, m.accountId);
+                              await refreshSocial();
+                            } catch (e) {
+                              setError(e instanceof Error ? e.message : "Couldn't remove member.");
+                            }
                           }}
                         >
                           Remove
@@ -1169,8 +1217,13 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                   type="button"
                   className="tempo-pill-btn tonal"
                   onClick={async () => {
-                    const key = await GroupStore.keyFor(g.id);
-                    if (key) await copyText(groupInviteLink(g.id, key), "group invite link");
+                    try {
+                      setError(null);
+                      const key = await GroupStore.keyFor(g.id);
+                      if (key) await copyText(groupInviteLink(g.id, key), "group invite link");
+                    } catch (e) {
+                      setError(e instanceof Error ? e.message : "Couldn't copy group invite.");
+                    }
                   }}
                 >
                   Copy invite
@@ -1184,11 +1237,16 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     type="button"
                     className="tempo-pill-btn danger"
                     onClick={async () => {
-                      if (g.isOwner) await deleteGroup(g.id);
-                      else await leaveGroup(g.id);
-                      setSelectedDetail(null);
-                      setConfirmRemove(false);
-                      await refreshSocial();
+                      try {
+                        setError(null);
+                        if (g.isOwner) await deleteGroup(g.id);
+                        else await leaveGroup(g.id);
+                        setSelectedDetail(null);
+                        setConfirmRemove(false);
+                        await refreshSocial();
+                      } catch (e) {
+                        setError(e instanceof Error ? e.message : g.isOwner ? "Couldn't delete group." : "Couldn't leave group.");
+                      }
                     }}
                   >
                     Confirm {g.isOwner ? "delete" : "leave"}

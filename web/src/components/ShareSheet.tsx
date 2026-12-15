@@ -34,14 +34,25 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
 
   useEffect(() => {
     if (!open || !timetableId) return;
+    let cancelled = false;
     setError(null);
     setSharerName(collection?.profileName ?? "");
     void (async () => {
-      const existing = await ShareStore.getOwned(timetableId);
-      setShare(existing);
-      setRooms(existing?.rooms ?? false);
-      setNotes(existing?.notes ?? false);
+      try {
+        const existing = await ShareStore.getOwned(timetableId);
+        if (cancelled) return;
+        setShare(existing);
+        setRooms(existing?.rooms ?? false);
+        setNotes(existing?.notes ?? false);
+      } catch (e) {
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : "Couldn't load share settings.");
+        }
+      }
     })();
+    return () => {
+      cancelled = true;
+    };
   }, [open, timetableId, collection?.profileName]);
 
   if (!timetableId || !timetable) return null;

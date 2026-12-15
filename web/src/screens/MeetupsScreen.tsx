@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { activeTimetable, collectionOwnAppearance, currentMinuteLocal, defaultAppearance, todayIsoLocal } from "../core/model";
 import { overview } from "../core/schedule";
 import { AccountFlowModal } from "../components/AccountFlowModal";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import {
   AddIcon,
   AddLocationIcon,
@@ -104,7 +105,15 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
   }, [activeOwn, todayIso, minute]);
 
   useEffect(() => {
-    void SavedSpotsStore.list().then(setSavedSpots);
+    let cancelled = false;
+    void SavedSpotsStore.list()
+      .then((spots) => {
+        if (!cancelled) setSavedSpots(spots);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Sync immersive header/nav hiding when a thread is open
@@ -133,13 +142,14 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
     return () => window.removeEventListener("tempo:open-drop-pin", onDropPin);
   }, [accountId, vaultKey, activeThreadId, threadsList]);
 
-  const loadThreads = async () => {
+  const loadThreads = async (isCancelled?: () => boolean) => {
     if (!accountId || !vaultKey) return;
     try {
       const [fSnap, gList]: [{ friends: FriendPerson[] }, GroupSnapshot[]] = await Promise.all([
         fetchFriends(vaultKey),
         fetchGroups(),
       ]);
+      if (isCancelled?.()) return;
       setGroups(gList);
       const names: Record<string, string> = { [accountId]: collection?.profileName || "You" };
       for (const f of fSnap.friends) {
@@ -191,14 +201,18 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
           }
         }),
       );
-      setThreadsList(enriched);
+      if (!isCancelled?.()) setThreadsList(enriched);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't load threads.");
+      if (!isCancelled?.()) setError(e instanceof Error ? e.message : "Couldn't load threads.");
     }
   };
 
   useEffect(() => {
-    void loadThreads();
+    let cancelled = false;
+    void loadThreads(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [accountId, vaultKey]);
 
   useEffect(() => {
@@ -305,47 +319,62 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
   };
 
   const sendPinToThread = async (threadId: string, pin: MeetupPin) => {
-    const key = await resolveThreadKey(accountId, vaultKey, threadId);
-    if (!key) return;
-    const sent = await sendThreadMessage(threadId, key, {
-      v: 1,
-      type: "pin",
-      text: pin.kind === "spot" ? `I'm at ${pin.name}` : `Meet at ${pin.name}?`,
-      pin,
-    });
-    if (activeThreadId === threadId) {
-      setMessages((prev) => [...prev, sent]);
-    } else {
-      info(`Dropped pin at ${pin.name}`);
-      void loadThreads();
+    setError(null);
+    try {
+      const key = await resolveThreadKey(accountId, vaultKey, threadId);
+      if (!key) throw new Error("Missing encryption key for this thread.");
+      const sent = await sendThreadMessage(threadId, key, {
+        v: 1,
+        type: "pin",
+        text: pin.kind === "spot" ? `I'm at ${pin.name}` : `Meet at ${pin.name}?`,
+        pin,
+      });
+      if (activeThreadId === threadId) {
+        setMessages((prev) => [...prev, sent]);
+      } else {
+        info(`Dropped pin at ${pin.name}`);
+        void loadThreads();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not send pin.");
     }
   };
 
   const sendRsvp = async (pinId: string, rsvp: "going" | "maybe" | "cant_go") => {
     if (!activeThreadId) return;
-    const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
-    if (!key) return;
-    const sent = await sendThreadMessage(activeThreadId, key, {
-      v: 1,
-      type: "rsvp",
-      text: "",
-      replyToPinId: pinId,
-      rsvp,
-    });
-    setMessages((prev) => [...prev, sent]);
+    setError(null);
+    try {
+      const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
+      if (!key) throw new Error("Missing encryption key for this thread.");
+      const sent = await sendThreadMessage(activeThreadId, key, {
+        v: 1,
+        type: "rsvp",
+        text: "",
+        replyToPinId: pinId,
+        rsvp,
+      });
+      setMessages((prev) => [...prev, sent]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not send RSVP.");
+    }
   };
 
   const clearPin = async (pinId: string) => {
     if (!activeThreadId) return;
-    const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
-    if (!key) return;
-    const sent = await sendThreadMessage(activeThreadId, key, {
-      v: 1,
-      type: "pin_clear",
-      text: "",
-      replyToPinId: pinId,
-    });
-    setMessages((prev) => [...prev, sent]);
+    setError(null);
+    try {
+      const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
+      if (!key) throw new Error("Missing encryption key for this thread.");
+      const sent = await sendThreadMessage(activeThreadId, key, {
+        v: 1,
+        type: "pin_clear",
+        text: "",
+        replyToPinId: pinId,
+      });
+      setMessages((prev) => [...prev, sent]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not clear pin.");
+    }
   };
 
   const handleCreateGroup = async () => {
@@ -714,14 +743,19 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
         </ModalSheet>
 
         {mapPickerOpen && dropPinThreadId && (
-          <Suspense fallback={null}>
-            <MapPickerModal
-              open={mapPickerOpen}
-              isDark={isDark}
-              onClose={() => setMapPickerOpen(false)}
-              onSubmitPin={(pin) => void sendPinToThread(dropPinThreadId, pin)}
-            />
-          </Suspense>
+          <ErrorBoundary
+            title="Map picker couldn't load"
+            onClose={() => setMapPickerOpen(false)}
+          >
+            <Suspense fallback={null}>
+              <MapPickerModal
+                open={mapPickerOpen}
+                isDark={isDark}
+                onClose={() => setMapPickerOpen(false)}
+                onSubmitPin={(pin) => void sendPinToThread(dropPinThreadId, pin)}
+              />
+            </Suspense>
+          </ErrorBoundary>
         )}
       </div>
     );
@@ -990,14 +1024,19 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       </ModalSheet>
 
       {mapPickerOpen && dropPinThreadId && (
-        <Suspense fallback={null}>
-          <MapPickerModal
-            open={mapPickerOpen}
-            isDark={isDark}
-            onClose={() => setMapPickerOpen(false)}
-            onSubmitPin={(pin) => void sendPinToThread(dropPinThreadId, pin)}
-          />
-        </Suspense>
+        <ErrorBoundary
+          title="Map picker couldn't load"
+          onClose={() => setMapPickerOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <MapPickerModal
+              open={mapPickerOpen}
+              isDark={isDark}
+              onClose={() => setMapPickerOpen(false)}
+              onSubmitPin={(pin) => void sendPinToThread(dropPinThreadId, pin)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </div>
   );
