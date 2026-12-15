@@ -83,11 +83,11 @@ object ThreadNotifications {
         val memberNames = buildMap<String, String> {
             put(account.accountId, myName)
             snapshot.friends.friends.forEach { f ->
-                put(f.accountId, f.profile?.name?.ifBlank { null } ?: "Friend")
+                put(f.accountId, f.profile?.name?.ifBlank { null } ?: f.displayName?.ifBlank { null } ?: f.handle?.let { "@$it" } ?: "Friend")
             }
             snapshot.groups.forEach { g ->
                 g.members.forEach { m ->
-                    m.entry?.name?.takeIf { it.isNotBlank() }?.let { put(m.accountId, it) }
+                    m.displayLabel().takeIf { it != "Member" || m.accountId !in this }?.let { put(m.accountId, it) }
                 }
             }
         }
@@ -333,11 +333,11 @@ class ThreadReplyReceiver : BroadcastReceiver() {
                     val memberNames = buildMap<String, String> {
                         put(account.accountId, "You")
                         snapshot?.friends?.friends.orEmpty().forEach { f ->
-                            put(f.accountId, f.profile?.name?.ifBlank { null } ?: "Friend")
+                            put(f.accountId, f.profile?.name?.ifBlank { null } ?: f.displayName?.ifBlank { null } ?: f.handle?.let { "@$it" } ?: "Friend")
                         }
                         snapshot?.groups.orEmpty().forEach { g ->
                             g.members.forEach { m ->
-                                m.entry?.name?.takeIf { it.isNotBlank() }?.let { put(m.accountId, it) }
+                                m.displayLabel().takeIf { it != "Member" || m.accountId !in this }?.let { put(m.accountId, it) }
                             }
                         }
                     }

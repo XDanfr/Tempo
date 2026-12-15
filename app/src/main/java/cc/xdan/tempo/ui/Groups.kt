@@ -110,10 +110,17 @@ fun GroupsCard(
     LaunchedEffect(account, refresh, externalGroups != null) {
         if (externalGroups != null) return@LaunchedEffect
         runCatching { Accounts.groups(account, GroupStore.keys(context)) }
-            .onSuccess {
-                internalGroups = it
+            .onSuccess { fetched ->
+                // Collect/distribute group-key wraps and refresh my own
+                // entry name; reload once if a wrap filled a missing key.
+                val cachedFriends = SocialCache.forAccount(account.accountId)?.friends?.friends.orEmpty()
+                val exchange = KeyExchange.run(context, account, cachedFriends, fetched)
+                internalGroups = runCatching {
+                    Accounts.refreshOwnGroupEntries(account, fetched, GroupStore.keys(context), profileName)
+                }.getOrDefault(fetched)
                 error = null
-                runCatching { GroupStore.syncTimetables(context, it, account.accountId) }
+                if (exchange.applied > 0) refresh++
+                runCatching { GroupStore.syncTimetables(context, internalGroups.orEmpty(), account.accountId) }
             }
             .onFailure { error = it.message }
     }
@@ -152,7 +159,7 @@ fun GroupsCard(
                 }
             }
             list.orEmpty().forEach { group ->
-                val memberNames = group.members.map { m -> m.entry?.name?.ifBlank { null } ?: "Member" }
+                val memberNames = group.members.map { m -> m.displayLabel() }
                 Surface(
                     onClick = { if (onOpenGroup != null) onOpenGroup(group) else openedGroupId = group.id },
                     shape = RoundedCornerShape(16.dp),
@@ -214,6 +221,7 @@ fun GroupsCard(
                         val (id, key) = Accounts.createGroup(account, trimmed, entry)
                         GroupStore.saveKey(context, id, key)
                         GroupStore.saveGroupName(context, id, trimmed)
+                        runCatching { CloudSync.sync(context) }
                         openedGroupId = id
                     }
                 }
@@ -332,7 +340,7 @@ private fun GroupDetailSheet(
         group.members.forEach { member ->
             val isMe = member.accountId == account.accountId
             val isOwnerMember = member.accountId == group.ownerId
-            val name = member.entry?.name?.ifBlank { null } ?: if (isMe) profileName.ifBlank { "You" } else "Member"
+            val name = member.displayLabel().takeIf { it != "Member" } ?: if (isMe) profileName.ifBlank { "You" } else "Member"
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -466,8 +474,13 @@ fun GroupJoinSheet(
                                 val entry = buildGroupEntry(context, collection, profileName, shareTimetable)
                                 Accounts.joinGroup(account, groupId, groupKey, entry)
                                 GroupStore.saveKey(context, groupId, groupKey)
+                                runCatching { CloudSync.sync(context) }
                                 runCatching {
                                     val updated = Accounts.groups(account, GroupStore.keys(context))
+                                    // Distribute the group key to co-members who
+                                    // may be missing it, and collect any wraps.
+                                    val cachedFriends = SocialCache.forAccount(account.accountId)?.friends?.friends.orEmpty()
+                                    KeyExchange.run(context, account, cachedFriends, updated, force = true)
                                     GroupStore.syncTimetables(context, updated, account.accountId)
                                 }
                                 joined = true
