@@ -1267,7 +1267,7 @@ html, body, #root {
   gap: 10px;
 }
 
-@media (min-width: 840px) {
+@media (min-width: 840px) and (min-height: 500px) {
   .tempo-stat-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 12px;
@@ -1447,7 +1447,7 @@ html, body, #root {
   outline: none;
 }
 
-@media (min-width: 840px) {
+@media (min-width: 840px) and (min-height: 500px) {
   .tempo-two-pane-detail .tempo-chat-shell {
     min-height: 480px;
     height: calc(100dvh - var(--tempo-topbar-height) - 52px);
