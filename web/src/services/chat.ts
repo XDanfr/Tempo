@@ -85,6 +85,12 @@ export async function resolveThreadKey(
 }
 
 const threadEtags = new Map<string, string>();
+let lastNominatimAt = 0;
+
+export function resetChatStateForTests(): void {
+  threadEtags.clear();
+  lastNominatimAt = 0;
+}
 
 /**
  * Union two message lists by id, oldest first. Poll results are merged
@@ -206,8 +212,6 @@ export function resolveActivePins(messages: ChatMessage[], nowMs = Date.now()): 
 }
 
 // ---- Place Search (Photon primary, Nominatim fallback) & Saved Spots ----
-
-let lastNominatimAt = 0;
 
 export async function searchPlaces(
   query: string,

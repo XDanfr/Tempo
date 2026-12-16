@@ -1,4 +1,4 @@
-import { DBSchema, IDBPDatabase, openDB } from "idb";
+import { DBSchema, deleteDB, IDBPDatabase, openDB } from "idb";
 import { createCollection, TimetableCollection, validateCollection } from "../core/model";
 import { decodeCollection } from "../core/codec";
 
@@ -142,6 +142,27 @@ export async function setMeta(key: string, value: unknown): Promise<void> {
 export async function deleteMeta(key: string): Promise<void> {
   const db = await getTempoDb();
   await db.delete("meta", key);
+}
+
+export async function resetTempoDbForTests(): Promise<void> {
+  const pending = collectionMutex;
+  collectionMutex = Promise.resolve();
+  await pending.catch(() => undefined);
+  const existing = dbPromise;
+  dbPromise = null;
+  if (existing) {
+    try {
+      const db = await existing;
+      db?.close?.();
+    } catch {
+      // ignore failed open during teardown
+    }
+  }
+  try {
+    await deleteDB(DB_NAME);
+  } catch {
+    // ignore if idb is partially mocked in unit tests
+  }
 }
 
 export async function requestPersistentStorage(): Promise<boolean> {

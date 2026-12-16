@@ -350,3 +350,9 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
     }
   },
 }));
+
+export function resetAccountStoreForTests(): void {
+  restorePromise = null;
+  activeSyncPromise = null;
+  useAccountStore.setState(useAccountStore.getInitialState(), true);
+}

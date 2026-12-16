@@ -66,7 +66,7 @@ interface TempoStoreState {
   setImmersiveThread: (immersive: boolean) => void;
 }
 
-const history = new ChangeHistory<TimetableCollection>(50);
+let history = new ChangeHistory<TimetableCollection>(50);
 let feedbackCounter = 0;
 let initPromise: Promise<void> | null = null;
 
@@ -358,3 +358,16 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
     },
   };
 });
+
+export function resetTempoStoreForTests(): void {
+  history = new ChangeHistory<TimetableCollection>(50);
+  feedbackCounter = 0;
+  initPromise = null;
+  useTempoStore.setState(
+    {
+      ...useTempoStore.getInitialState(),
+      selectedDate: todayIsoLocal(),
+    },
+    true,
+  );
+}
