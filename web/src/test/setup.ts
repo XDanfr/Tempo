@@ -2,6 +2,11 @@ import "@testing-library/jest-dom/vitest";
 import "fake-indexeddb/auto";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
+import { ensureJsdomWebStorage } from "./storageShim";
+
+// Ensure jsdom owns localStorage/sessionStorage (avoids Node 25/26 experimental
+// Web Storage shadowing jsdom or causing split-brain / SQLite lock errors).
+ensureJsdomWebStorage();
 
 // Shim window.matchMedia (required by AppShell, HomeScreen, TimetableScreen, etc.)
 function defaultMatchMedia(query: string): MediaQueryList {
@@ -93,6 +98,7 @@ async function safeReset(loader: () => Promise<Record<string, unknown>>, fnName:
 afterEach(async () => {
   vi.useRealTimers();
   cleanup();
+  ensureJsdomWebStorage();
   localStorage.clear();
   sessionStorage.clear();
   window.history.replaceState(null, "", "/");
