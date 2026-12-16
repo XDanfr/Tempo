@@ -1014,3 +1014,192 @@ test("Key wrap cleanup: expiry cron, unfriend, group leave/member-remove, and ac
   assert.equal((await req(env, "DELETE", "/api/me", { session: u1.session })).status, 204);
   assert.equal(wrapCount("1 = 1"), 0);
 });
+
+test("CBOR decoder rejects truncated arrays/maps, uint64 overflows, truncated strings, deep nesting, and item budget abuse", async () => {
+  const { env } = makeEnv();
+
+  const submitAttestation = async (attestationBytes, ipSuffix) => {
+    const ip = `203.0.113.${ipSuffix}`;
+    const cRes = await req(env, "POST", "/api/auth/challenge", { body: { kind: "register" }, ip });
+    assert.equal(cRes.status, 200);
+    const c = await cRes.json();
+    const clientDataJSON = b64url(Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: c.challenge, origin: ORIGIN })));
+    return req(env, "POST", "/api/auth/register", {
+      ip,
+      body: {
+        challengeId: c.challengeId,
+        response: { clientDataJSON, attestationObject: b64url(attestationBytes) },
+      },
+    });
+  };
+
+  // 5-byte truncated CBOR array header declaring 2,000,000 items (issue #72 PoC)
+  const heapBefore = process.memoryUsage().heapUsed;
+  const startedAt = performance.now();
+  const largeArrayRes = await submitAttestation(Uint8Array.from([0x9a, 0x00, 0x1e, 0x84, 0x80]), 50);
+  const elapsedMs = performance.now() - startedAt;
+  const heapDelta = process.memoryUsage().heapUsed - heapBefore;
+  assert.equal(largeArrayRes.status, 400);
+  const largeArrayErr = (await largeArrayRes.json()).error;
+  assert.match(largeArrayErr, /Truncated CBOR array/);
+  assert.ok(heapDelta < 2 * 1024 * 1024, `expected small heap delta, got ${heapDelta} bytes`);
+  assert.ok(elapsedMs < 1000, `expected prompt rejection, took ${elapsedMs}ms`);
+
+  const malformedCases = [
+    // Truncated uint32 map header declaring 2,000,000 entries
+    { name: "truncated uint32 map", bytes: Uint8Array.from([0xba, 0x00, 0x1e, 0x84, 0x80]), match: /Truncated CBOR map/ },
+    // Truncated uint64 array header (within safe integer range)
+    { name: "truncated uint64 array", bytes: Uint8Array.from([0x9b, 0x00, 0x00, 0x00, 0x00, 0x00, 0x1e, 0x84, 0x80]), match: /Truncated CBOR array/ },
+    // uint64 array header exceeding Number.MAX_SAFE_INTEGER
+    { name: "uint64 overflow array", bytes: Uint8Array.from([0x9b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), match: /CBOR integer overflow/ },
+    // uint64 map header exceeding Number.MAX_SAFE_INTEGER
+    { name: "uint64 overflow map", bytes: Uint8Array.from([0xbb, 0x00, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), match: /CBOR integer overflow/ },
+    // Truncated byte string (declares 65,536 bytes, has 1)
+    { name: "truncated byte string", bytes: Uint8Array.from([0x5a, 0x00, 0x01, 0x00, 0x00, 0xaa]), match: /Truncated CBOR input/ },
+    // Truncated text string (declares 65,536 bytes, has 1)
+    { name: "truncated text string", bytes: Uint8Array.from([0x7a, 0x00, 0x01, 0x00, 0x00, 0x61]), match: /Truncated CBOR input/ },
+    // Truncated additional-info length headers (info 24, 25, 26, 27)
+    { name: "truncated info 24", bytes: Uint8Array.from([0x18]), match: /Truncated CBOR input/ },
+    { name: "truncated info 25", bytes: Uint8Array.from([0x19, 0x00]), match: /Truncated CBOR input/ },
+    { name: "truncated info 26", bytes: Uint8Array.from([0x1a, 0x00, 0x01]), match: /Truncated CBOR input/ },
+    { name: "truncated info 27", bytes: Uint8Array.from([0x1b, 0x00, 0x01, 0x02, 0x03]), match: /Truncated CBOR input/ },
+    // Excessive nesting depth (10 nested 1-element arrays > MAX_CBOR_DEPTH=8)
+    { name: "excessive nesting depth", bytes: Uint8Array.from([...Array(10).fill(0x81), 0x00]), match: /CBOR nesting too deep/ },
+    // Item budget exhaustion (valid CBOR array of 300 zeros > MAX_CBOR_ITEMS=256)
+    { name: "item budget exceeded", bytes: Uint8Array.from([0x99, 0x01, 0x2c, ...Array(300).fill(0x00)]), match: /CBOR item limit exceeded/ },
+  ];
+
+  for (let idx = 0; idx < malformedCases.length; idx++) {
+    const tc = malformedCases[idx];
+    const res = await submitAttestation(tc.bytes, 51 + idx);
+    assert.equal(res.status, 400, `expected 400 for ${tc.name}`);
+    const err = (await res.json()).error;
+    assert.match(err, tc.match, `unexpected error for ${tc.name}: ${err}`);
+  }
+});
+
+test("WebAuthn endpoints bound payload sizes and reject malformed trailing COSE bytes in authData", async () => {
+  const { env } = makeEnv();
+  const user = await registerUser(env, "203.0.113.100");
+
+  // Oversized attestationObject (> 16 KiB) on POST /api/auth/register
+  {
+    const c = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "register" }, ip: "203.0.113.101" })).json();
+    const clientDataJSON = b64url(Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: c.challenge, origin: ORIGIN })));
+    const res = await req(env, "POST", "/api/auth/register", {
+      ip: "203.0.113.101",
+      body: {
+        challengeId: c.challengeId,
+        response: { clientDataJSON, attestationObject: b64url(Buffer.alloc(16 * 1024 + 1, 0x41)) },
+      },
+    });
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /attestationObject too large/);
+  }
+
+  // Oversized clientDataJSON (> 4 KiB) on POST /api/auth/register
+  {
+    const c = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "register" }, ip: "203.0.113.102" })).json();
+    const res = await req(env, "POST", "/api/auth/register", {
+      ip: "203.0.113.102",
+      body: {
+        challengeId: c.challengeId,
+        response: {
+          clientDataJSON: b64url(Buffer.alloc(4 * 1024 + 1, 0x41)),
+          attestationObject: b64url(Uint8Array.from([0xa0])),
+        },
+      },
+    });
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /clientDataJSON too large/);
+  }
+
+  // Malformed CBOR and oversized attestationObject on POST /api/me/passkeys
+  {
+    const c1 = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "add-passkey" }, session: user.session, ip: "203.0.113.103" })).json();
+    const clientData1 = b64url(Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: c1.challenge, origin: ORIGIN })));
+    const badCbor = await req(env, "POST", "/api/me/passkeys", {
+      session: user.session,
+      ip: "203.0.113.103",
+      body: {
+        challengeId: c1.challengeId,
+        response: { clientDataJSON: clientData1, attestationObject: b64url(Uint8Array.from([0x9a, 0x00, 0x1e, 0x84, 0x80])) },
+      },
+    });
+    assert.equal(badCbor.status, 400);
+    assert.match((await badCbor.json()).error, /Truncated CBOR array/);
+
+    const c2 = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "add-passkey" }, session: user.session, ip: "203.0.113.104" })).json();
+    const clientData2 = b64url(Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: c2.challenge, origin: ORIGIN })));
+    const tooBig = await req(env, "POST", "/api/me/passkeys", {
+      session: user.session,
+      ip: "203.0.113.104",
+      body: {
+        challengeId: c2.challengeId,
+        response: { clientDataJSON: clientData2, attestationObject: b64url(Buffer.alloc(16 * 1024 + 1, 0x42)) },
+      },
+    });
+    assert.equal(tooBig.status, 400);
+    assert.match((await tooBig.json()).error, /attestationObject too large/);
+  }
+
+  // Malformed trailing COSE key bytes in authData when flags & 64 is set during POST /api/auth/login
+  {
+    const c = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.105" })).json();
+    const rpIdHash = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("tempo.xdan.cc")));
+    const maliciousAuthData = Buffer.concat([
+      rpIdHash,
+      Buffer.from([0x45]), // UP | UV | AT (flags & 64)
+      Buffer.from([0, 0, 0, 2]), // signCount
+      Buffer.alloc(16, 0), // aaguid
+      Buffer.from([0, 16]), // credentialId length = 16
+      Buffer.alloc(16, 1), // credentialId
+      Buffer.from([0x9a, 0x00, 0x1e, 0x84, 0x80]), // truncated 2,000,000-element CBOR array
+    ]);
+    const clientDataJSON = b64url(Buffer.from(JSON.stringify({ type: "webauthn.get", challenge: c.challenge, origin: ORIGIN })));
+    const res = await req(env, "POST", "/api/auth/login", {
+      ip: "203.0.113.105",
+      body: {
+        challengeId: c.challengeId,
+        credentialId: user.passkey.credIdB64,
+        response: {
+          clientDataJSON,
+          authenticatorData: b64url(maliciousAuthData),
+          signature: b64url(Buffer.alloc(64, 1)),
+        },
+      },
+    });
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /Truncated CBOR array/);
+  }
+
+  // Oversized authenticatorData (> 4 KiB) on POST /api/auth/login
+  {
+    const c = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.106" })).json();
+    const clientDataJSON = b64url(Buffer.from(JSON.stringify({ type: "webauthn.get", challenge: c.challenge, origin: ORIGIN })));
+    const res = await req(env, "POST", "/api/auth/login", {
+      ip: "203.0.113.106",
+      body: {
+        challengeId: c.challengeId,
+        credentialId: user.passkey.credIdB64,
+        response: {
+          clientDataJSON,
+          authenticatorData: b64url(Buffer.alloc(4 * 1024 + 1, 0x41)),
+          signature: b64url(Buffer.alloc(64, 1)),
+        },
+      },
+    });
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /authenticatorData too large/);
+  }
+
+  // Valid login and add-passkey flows still succeed after hardening
+  const cLogin = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.107" })).json();
+  const assertion = await buildAssertion(user.passkey, cLogin.challenge, { signCount: 2 });
+  const loginRes = await req(env, "POST", "/api/auth/login", {
+    ip: "203.0.113.107",
+    body: { challengeId: cLogin.challengeId, credentialId: user.passkey.credIdB64, response: assertion },
+  });
+  assert.equal(loginRes.status, 200);
+});
+
