@@ -1726,7 +1726,7 @@ button.tempo-now-card {
   overflow: hidden;
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
-  border: 1.5px solid color-mix(in srgb, var(--md-sys-color-primary) 60%, transparent);
+  border: 1.5px solid var(--md-sys-color-primary);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
   font-family: var(--tempo-font);
 }

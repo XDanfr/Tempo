@@ -54,7 +54,7 @@ fun presetColorScheme(preset: ThemePreset, dark: Boolean): ColorScheme {
         ThemePreset.FOREST, ThemePreset.MATERIAL_YOU -> Triple(Color(0xFFB7F397), Color(0xFF386A25), Color(0xFFACE0D3))
         ThemePreset.OCEAN -> Triple(Color(0xFFA2DFFF), Color(0xFF00658A), Color(0xFF9DE3CF))
         ThemePreset.AMBER -> Triple(Color(0xFFFFD59B), Color(0xFF805600), Color(0xFFFFBEA5))
-        ThemePreset.RED -> Triple(Color(0xFFFF3B30), Color(0xFFB3261E), Color(0xFFFFA36C))
+        ThemePreset.RED -> Triple(Color(0xFFFFB4AB), Color(0xFFB3261E), Color(0xFFFFA36C))
         ThemePreset.VIOLET -> Triple(Color(0xFFD3BCFF), Color(0xFF67508D), Color(0xFFF4B8DB))
         ThemePreset.ROSE -> Triple(Color(0xFFFFB6C6), Color(0xFF914660), Color(0xFFD3BCFF))
     }
@@ -69,7 +69,7 @@ fun presetColorScheme(preset: ThemePreset, dark: Boolean): ColorScheme {
     val base = if (dark) darkColorScheme() else lightColorScheme()
     return base.copy(
         primary = if (dark) seed else ink, onPrimary = if (dark) darkText else Color.White,
-        primaryContainer = if (dark) lerp(Color.Black, seed, .27f) else seed,
+        primaryContainer = if (dark) lerp(Color.Black, seed, .27f) else lerp(seed, Color.White, .5f),
         onPrimaryContainer = if (dark) seed else darkText,
         secondary = secondary, onSecondary = if (dark) darkText else Color.White,
         secondaryContainer = if (dark) darkTone(.27f) else lightTone(.48f),
@@ -96,8 +96,8 @@ fun presetColorScheme(preset: ThemePreset, dark: Boolean): ColorScheme {
         surfaceContainerHigh = if (dark) darkTone(.24f) else lightTone(.38f),
         surfaceContainerHighest = if (dark) darkTone(.29f) else lightTone(.48f),
         primaryFixed = seed, primaryFixedDim = lerp(seed, ink, .20f),
-        onPrimaryFixed = if (preset == ThemePreset.RED) Color.Black else darkText,
-        onPrimaryFixedVariant = if (preset == ThemePreset.RED) Color.Black else lerp(ink, Color.Black, .35f),
+        onPrimaryFixed = darkText,
+        onPrimaryFixedVariant = lerp(ink, Color.Black, .35f),
         secondaryFixed = neutral, secondaryFixedDim = lerp(neutral, Color.Black, .10f),
         onSecondaryFixed = darkText, onSecondaryFixedVariant = darkTone(.36f),
         tertiaryFixed = complement, tertiaryFixedDim = lerp(complement, Color.Black, .10f),

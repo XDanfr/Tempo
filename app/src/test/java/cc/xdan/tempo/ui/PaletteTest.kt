@@ -24,9 +24,18 @@ class PaletteTest {
                 s.secondaryFixedDim to s.onSecondaryFixed, s.secondaryFixedDim to s.onSecondaryFixedVariant,
                 s.tertiaryFixed to s.onTertiaryFixed, s.tertiaryFixed to s.onTertiaryFixedVariant,
                 s.tertiaryFixedDim to s.onTertiaryFixed, s.tertiaryFixedDim to s.onTertiaryFixedVariant,
-                s.error to s.onError, s.errorContainer to s.onErrorContainer)
+                s.error to s.onError, s.errorContainer to s.onErrorContainer,
+                s.primaryContainer to s.primary,
+                s.primaryContainer to s.onPrimaryContainer.copy(alpha = .85f).compositeOver(s.primaryContainer))
             for ((background, ink) in pairs) assertTrue("$preset dark=$dark: $background / $ink",
                 colourContrast(background, ink) >= 4.5f)
+            val borders = listOf(
+                s.primaryContainer to s.primary,
+                s.surface to s.primary,
+                s.tertiaryContainer to s.tertiary.copy(alpha = .7f).compositeOver(s.tertiaryContainer),
+            )
+            for ((background, border) in borders) assertTrue("$preset dark=$dark border: $background / $border",
+                colourContrast(background, border) >= 3f)
         }
     }
 
