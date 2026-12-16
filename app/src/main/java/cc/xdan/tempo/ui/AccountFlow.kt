@@ -19,7 +19,7 @@ class AccountFlow internal constructor() {
     var busy by mutableStateOf(false); internal set
     var error by mutableStateOf<String?>(null); internal set
     var account by mutableStateOf<SignedIn?>(null); internal set
-    internal var showCode by mutableStateOf<String?>(null)
+    internal var showCode by mutableStateOf<Pair<SignedIn, String>?>(null)
     internal var askCode by mutableStateOf<Pair<SignedIn, String>?>(null)
     internal var run: (suspend () -> Unit) -> Unit = {}
     internal var create: () -> Unit = {}
@@ -49,12 +49,16 @@ fun rememberAccountFlow(name: String, signedIn: (SignedIn) -> Unit = {}): Accoun
         }
         AccountSpaces.switchToAccount(context, result.account.accountId, seedFromOfflineIfEmpty = isNewAccount)
         AccountStore.save(context, result.account); flow.account = result.account
-        result.recoveryCode?.let { flow.showCode = it }
         // Publish the identity key now the vault is unlocked (never from the
         // blocked/locked state above); fire-and-forget, old-server tolerant.
         Accounts.publishIdentity(result.account)
         runCatching { CloudSync.sync(context) }
-        latestSignedIn(result.account)
+        val code = result.recoveryCode
+        if (code != null) {
+            flow.showCode = result.account to code
+        } else {
+            latestSignedIn(result.account)
+        }
     }
     flow.run = { action ->
         flow.busy = true; flow.error = null
@@ -67,15 +71,20 @@ fun rememberAccountFlow(name: String, signedIn: (SignedIn) -> Unit = {}): Accoun
     flow.create = { activity?.let { a -> flow.run { finish(Accounts.create(a, latestName), isNewAccount = true) } } }
     flow.signIn = { activity?.let { a -> flow.run { finish(Accounts.signIn(a), isNewAccount = false) } } }
 
-    flow.showCode?.let { code ->
+    fun dismissShowCode() {
+        val pending = flow.showCode ?: return
+        flow.showCode = null
+        latestSignedIn(pending.first)
+    }
+    flow.showCode?.let { (_, code) ->
         val clipboard = LocalClipboardManager.current
-        EditorSheet("Save your recovery code", { flow.showCode = null }) {
+        EditorSheet("Save your recovery code", ::dismissShowCode) {
             Text("This code protects your saved timetables. You'll need it to sign in on a new phone where your passkey can't unlock them by itself.")
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(code, Modifier.fillMaxWidth().padding(18.dp), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(onClick = { clipboard.setText(AnnotatedString(code)) }, modifier = Modifier.fillMaxWidth()) { Text("Copy") }
-            Button(onClick = { flow.showCode = null }, modifier = Modifier.fillMaxWidth()) { Text("I've saved it") }
+            Button(onClick = ::dismissShowCode, modifier = Modifier.fillMaxWidth()) { Text("I've saved it") }
         }
     }
     flow.askCode?.let { (account, wrapped) ->
