@@ -28,6 +28,83 @@ import { ModalSheet } from "./ModalSheet";
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+export interface SessionWarnings {
+  overlap: string | null;
+  outOfHours: boolean;
+}
+
+export function createDraftSubject(
+  name: string,
+  existingSubjectCount: number,
+  id: string = crypto.randomUUID(),
+): Subject | null {
+  const clean = name.trim();
+  if (!clean) return null;
+  return {
+    id,
+    name: clean,
+    colour: SUBJECT_COLOURS[existingSubjectCount % SUBJECT_COLOURS.length].argb,
+    icon: suggestedSubjectIcon(clean),
+    location: "",
+  };
+}
+
+export function normalizeSessionForScope(
+  session: Session,
+  dated: string | null,
+  day: number,
+  cycleWeek: number | null,
+): Session {
+  return {
+    ...session,
+    day: dated ? isoDayOfWeek(dated) : day,
+    cycleWeek: dated ? null : cycleWeek,
+  };
+}
+
+export function cycleWeeksOverlap(a: number | null, b: number | null): boolean {
+  return a === null || b === null || a === b;
+}
+
+export function resolveSessionWarnings(params: {
+  timetable: Timetable;
+  start: number | null;
+  end: number | null;
+  datedOnly: boolean;
+  targetDateIso: string;
+  day: number;
+  cycleWeek: number | null;
+  editingSessionId?: string | null;
+}): SessionWarnings {
+  const { timetable, start, end, datedOnly, targetDateIso, day, cycleWeek, editingSessionId = null } = params;
+  if (start === null || end === null || end <= start) return { overlap: null, outOfHours: false };
+  const effectiveDay = datedOnly ? isoDayOfWeek(targetDateIso) : day;
+  const dayHours = timetable.days.find((d) => d.day === effectiveDay)?.time;
+  const outOfHours = dayHours ? start < dayHours.start || end > dayHours.end : true;
+  const resolvedBlocks = datedOnly
+    ? ScheduleResolver.resolveDate(timetable, targetDateIso)
+    : ScheduleResolver.resolveDay(
+        {
+          ...timetable,
+          sessions: timetable.sessions.filter((s) => cycleWeeksOverlap(s.cycleWeek, cycleWeek)),
+          breaks: timetable.breaks.filter((b) => cycleWeeksOverlap(b.cycleWeek, cycleWeek)),
+        },
+        day,
+      );
+  const existingBlocks = resolvedBlocks.filter(
+    (b) => b.kind !== "free" && !(b.kind === "lesson" && editingSessionId && b.session.id === editingSessionId),
+  );
+  const hit = existingBlocks.find((b) => b.time.start < end && start < b.time.end);
+  const overlap = hit
+    ? hit.kind === "lesson"
+      ? `Overlaps ${hit.subject.name} (${minuteLabel(hit.time.start)}–${minuteLabel(hit.time.end)})`
+      : hit.kind === "break"
+        ? `Overlaps ${hit.scheduled.name} (${minuteLabel(hit.time.start)}–${minuteLabel(hit.time.end)})`
+        : null
+    : null;
+  return { overlap, outOfHours };
+}
+
 interface SessionEditorProps {
   open: boolean;
   timetable: Timetable;
@@ -93,40 +170,26 @@ export function SessionEditor({
   const word = sessionWord(timetable);
 
   // Live conflict & out-of-hours warnings matching SessionEditor.kt
-  const warnings = useMemo(() => {
-    const start = parseMinute(startStr);
-    const end = parseMinute(endStr);
-    if (start === null || end === null || end <= start) return { overlap: null, outOfHours: false };
-    const effectiveDay = datedOnly ? isoDayOfWeek(targetDateIso) : day;
-    const dayHours = timetable.days.find((d) => d.day === effectiveDay)?.time;
-    const outOfHours = dayHours ? start < dayHours.start || end > dayHours.end : true;
-    const existingBlocks = ScheduleResolver.resolveDate(timetable, targetDateIso).filter(
-      (b) => b.kind !== "free" && !(b.kind === "lesson" && session && b.session.id === session.id),
-    );
-    const hit = existingBlocks.find((b) => b.time.start < end && start < b.time.end);
-    const overlap = hit
-      ? hit.kind === "lesson"
-        ? `Overlaps ${hit.subject.name} (${minuteLabel(hit.time.start)}–${minuteLabel(hit.time.end)})`
-        : hit.kind === "break"
-          ? `Overlaps ${hit.scheduled.name} (${minuteLabel(hit.time.start)}–${minuteLabel(hit.time.end)})`
-          : null
-      : null;
-    return { overlap, outOfHours };
-  }, [startStr, endStr, datedOnly, day, timetable, targetDateIso, session]);
+  const warnings = useMemo(
+    () =>
+      resolveSessionWarnings({
+        timetable,
+        start: parseMinute(startStr),
+        end: parseMinute(endStr),
+        datedOnly,
+        targetDateIso,
+        day,
+        cycleWeek,
+        editingSessionId: session?.id ?? null,
+      }),
+    [startStr, endStr, datedOnly, day, cycleWeek, timetable, targetDateIso, session],
+  );
 
   const handleQuickAddSubject = () => {
-    const clean = newSubjName.trim();
-    if (!clean) return;
-    const id = crypto.randomUUID();
-    const subj: Subject = {
-      id,
-      name: clean,
-      colour: SUBJECT_COLOURS[timetable.subjects.length % SUBJECT_COLOURS.length].argb,
-      icon: suggestedSubjectIcon(clean),
-      location: "",
-    };
-    onUpdate(`Added ${clean}`, (t) => ({ ...t, subjects: [...t.subjects, subj] }));
-    setSubjectId(id);
+    const subj = createDraftSubject(newSubjName, timetable.subjects.length);
+    if (!subj) return;
+    onUpdate(`Added ${subj.name}`, (t) => ({ ...t, subjects: [...t.subjects, subj] }));
+    setSubjectId(subj.id);
     setNewSubjName("");
     setAddingSubject(false);
   };
@@ -138,28 +201,41 @@ export function SessionEditor({
       setError("End time must be after start time.");
       return;
     }
-    if (!subjectId) {
+    const draftSubject = addingSubject ? createDraftSubject(newSubjName, timetable.subjects.length) : null;
+    const effectiveSubjectId = draftSubject?.id ?? subjectId;
+    if (!effectiveSubjectId) {
       setError("Choose or create a subject first.");
       return;
     }
     const dated = datedOnly ? targetDateIso : null;
-    const nextSession: Session = {
-      id: session?.id ?? crypto.randomUUID(),
-      subjectId,
-      day: dated ? isoDayOfWeek(dated) : day,
-      time: { start, end },
-      location: location.trim(),
-      notes: notes.trim(),
-      cycleWeek: dated ? null : cycleWeek,
-    };
-    const subjName = timetable.subjects.find((s) => s.id === subjectId)?.name ?? word;
+    const nextSession: Session = normalizeSessionForScope(
+      {
+        id: session?.id ?? crypto.randomUUID(),
+        subjectId: effectiveSubjectId,
+        day,
+        time: { start, end },
+        location: location.trim(),
+        notes: notes.trim(),
+        cycleWeek,
+      },
+      dated,
+      day,
+      cycleWeek,
+    );
+    const subjName = draftSubject?.name ?? timetable.subjects.find((s) => s.id === effectiveSubjectId)?.name ?? word;
     onUpdate(`${session ? "Updated" : "Added"} ${subjName}`, (t) => {
-      const updated = editSessions(t, dated, (list) => [
+      const withSubject = draftSubject ? { ...t, subjects: [...t.subjects, draftSubject] } : t;
+      const updated = editSessions(withSubject, dated, (list) => [
         ...list.filter((s) => s.id !== nextSession.id),
         nextSession,
       ]);
       return dated ? updated : ensureDayEnabled(updated, nextSession.day, nextSession.time);
     });
+    if (draftSubject) {
+      setSubjectId(draftSubject.id);
+      setNewSubjName("");
+      setAddingSubject(false);
+    }
     onClose();
   };
 
@@ -172,19 +248,24 @@ export function SessionEditor({
       setError("Split time must sit at least 5 minutes inside start and end.");
       return;
     }
-    const parts = splitSession({ ...session, time: { start, end } }, splitAt, crypto.randomUUID());
     const dated = datedOnly ? targetDateIso : null;
-    onUpdate(`Split ${word}`, (t) =>
-      editSessions(t, dated, (list) => [...list.filter((s) => s.id !== session.id), ...parts]),
-    );
+    const normalized = normalizeSessionForScope({ ...session, time: { start, end } }, dated, day, cycleWeek);
+    const parts = splitSession(normalized, splitAt, crypto.randomUUID());
+    onUpdate(`Split ${word}`, (t) => {
+      const updated = editSessions(t, dated, (list) => [...list.filter((s) => s.id !== session.id), ...parts]);
+      return dated ? updated : ensureDayEnabled(updated, normalized.day, normalized.time);
+    });
     onClose();
   };
 
   const handleDuplicate = () => {
     if (!session) return;
-    const copy: Session = { ...session, id: crypto.randomUUID() };
     const dated = datedOnly ? targetDateIso : null;
-    onUpdate(`Duplicated ${word}`, (t) => editSessions(t, dated, (list) => [...list, copy]));
+    const copy = normalizeSessionForScope({ ...session, id: crypto.randomUUID() }, dated, day, cycleWeek);
+    onUpdate(`Duplicated ${word}`, (t) => {
+      const updated = editSessions(t, dated, (list) => [...list, copy]);
+      return dated ? updated : ensureDayEnabled(updated, copy.day, copy.time);
+    });
     onClose();
   };
 
