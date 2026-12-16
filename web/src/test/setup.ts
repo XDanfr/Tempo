@@ -2,10 +2,6 @@ import "@testing-library/jest-dom/vitest";
 import "fake-indexeddb/auto";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
-import { resetChatStateForTests } from "../services/chat";
-import { resetAccountStoreForTests } from "../state/accountStore";
-import { resetTempoStoreForTests } from "../state/store";
-import { resetTempoDbForTests } from "../storage/db";
 
 // Shim window.matchMedia (required by AppShell, HomeScreen, TimetableScreen, etc.)
 function defaultMatchMedia(query: string): MediaQueryList {
@@ -83,14 +79,26 @@ vi.mock("maplibre-gl", () => {
   };
 });
 
+async function safeReset(loader: () => Promise<Record<string, unknown>>, fnName: string): Promise<void> {
+  try {
+    const mod = await loader();
+    if (fnName in mod && typeof mod[fnName] === "function") {
+      await (mod[fnName] as () => unknown)();
+    }
+  } catch {
+    // Module may be partially mocked by a test file (e.g. vi.mock("../../storage/db"))
+  }
+}
+
 afterEach(async () => {
   vi.useRealTimers();
   cleanup();
   localStorage.clear();
   sessionStorage.clear();
   window.history.replaceState(null, "", "/");
-  resetTempoStoreForTests();
-  resetAccountStoreForTests();
-  resetChatStateForTests();
-  await resetTempoDbForTests();
+
+  await safeReset(() => import("../state/store"), "resetTempoStoreForTests");
+  await safeReset(() => import("../state/accountStore"), "resetAccountStoreForTests");
+  await safeReset(() => import("../services/chat"), "resetChatStateForTests");
+  await safeReset(() => import("../storage/db"), "resetTempoDbForTests");
 });

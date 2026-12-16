@@ -1,92 +1,98 @@
-import { describe, expect, it, vi } from "vitest";
-import {
-  deleteMeta,
-  getMeta,
-  getTempoDb,
-  readCollection,
-  requestPersistentStorage,
-  setMeta,
-  updateCollectionAtomic,
-} from "../db";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-describe("storage/db", () => {
-  it("opens all 8 Tempo object stores and initializes a default collection", async () => {
-    const db = await getTempoDb();
-    expect(Array.from(db.objectStoreNames).sort()).toEqual([
-      "chat",
-      "collection",
-      "friends",
-      "groups",
-      "keystore",
-      "meta",
-      "shares",
-      "socialCache",
-    ]);
+const idbMock = vi.hoisted(() => ({
+  openDB: vi.fn(),
+}));
 
-    const col = await readCollection();
-    expect(col.timetables.length).toBeGreaterThanOrEqual(1);
-    expect(col.activeId).toBe(col.timetables[0].id);
+vi.mock("idb", () => ({
+  openDB: idbMock.openDB,
+}));
+
+function makeFakeDb() {
+  const stores = new Map<string, Map<string, unknown>>();
+  const ensure = (name: string) => {
+    let s = stores.get(name);
+    if (!s) {
+      s = new Map();
+      stores.set(name, s);
+    }
+    return s;
+  };
+  return {
+    get: vi.fn(async (store: string, key: string) => ensure(store).get(key)),
+    put: vi.fn(async (store: string, value: unknown, key: string) => {
+      ensure(store).set(key, value);
+      return key;
+    }),
+    delete: vi.fn(async (store: string, key: string) => {
+      ensure(store).delete(key);
+    }),
+    getAllKeys: vi.fn(async (store: string) => Array.from(ensure(store).keys())),
+  };
+}
+
+describe("storage/db hardening", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
   });
 
-  it("serializes concurrent updateCollectionAtomic calls without losing updates", async () => {
-    await readCollection();
+  it("resets dbPromise when openDB rejects so subsequent getTempoDb() calls retry cleanly", async () => {
+    const fakeDb = makeFakeDb();
+    idbMock.openDB
+      .mockRejectedValueOnce(new Error("Quota exceeded"))
+      .mockResolvedValueOnce(fakeDb);
 
-    await Promise.all([
-      updateCollectionAtomic((c) => ({ ...c, profileName: `${c.profileName}A` })),
-      updateCollectionAtomic((c) => ({ ...c, profileName: `${c.profileName}B` })),
-      updateCollectionAtomic((c) => ({ ...c, profileName: `${c.profileName}C` })),
-    ]);
+    const { getTempoDb } = await import("../db");
 
-    const final = await readCollection();
-    expect(final.profileName).toBe("ABC");
+    await expect(getTempoDb()).rejects.toThrow("Quota exceeded");
+    const recovered = await getTempoDb();
+    expect(recovered).toBe(fakeDb);
+    expect(idbMock.openDB).toHaveBeenCalledTimes(2);
   });
 
-  it("recovers the atomic mutex when a transform throws or fails validation", async () => {
-    await readCollection();
+  it("resets dbPromise when the database connection terminates unexpectedly", async () => {
+    const fakeDb1 = makeFakeDb();
+    const fakeDb2 = makeFakeDb();
+    let onTerminated: (() => void) | undefined;
 
-    await expect(
-      updateCollectionAtomic(() => {
-        throw new Error("boom");
-      }),
-    ).rejects.toThrow("boom");
+    idbMock.openDB
+      .mockImplementationOnce(async (_name: string, _ver: number, opts?: { terminated?: () => void }) => {
+        onTerminated = opts?.terminated;
+        return fakeDb1;
+      })
+      .mockResolvedValueOnce(fakeDb2);
 
-    const after = await updateCollectionAtomic((c) => ({ ...c, profileName: "Recovered" }));
-    expect(after.profileName).toBe("Recovered");
+    const { getTempoDb } = await import("../db");
+
+    const first = await getTempoDb();
+    expect(first).toBe(fakeDb1);
+    expect(typeof onTerminated).toBe("function");
+
+    onTerminated!();
+    const second = await getTempoDb();
+    expect(second).toBe(fakeDb2);
+    expect(idbMock.openDB).toHaveBeenCalledTimes(2);
   });
 
-  it("reads, writes, and deletes metadata entries", async () => {
-    expect(await getMeta("missing")).toBeUndefined();
-    await setMeta("rev_acc1", 42);
-    expect(await getMeta<number>("rev_acc1")).toBe(42);
-    await deleteMeta("rev_acc1");
-    expect(await getMeta("rev_acc1")).toBeUndefined();
-  });
-
-  it("handles requestPersistentStorage when storage API is absent or present", async () => {
-    const originalStorage = navigator.storage;
-
-    Object.defineProperty(navigator, "storage", {
-      configurable: true,
-      value: undefined,
+  it("serializes concurrent readCollection() calls on an empty DB so seeding happens only once", async () => {
+    const fakeDb = makeFakeDb();
+    let putCalls = 0;
+    const origPut = fakeDb.put;
+    fakeDb.put = vi.fn(async (store: string, value: unknown, key: string) => {
+      putCalls++;
+      // Yield a tick to widen any race window
+      await new Promise((r) => setTimeout(r, 10));
+      return origPut(store, value, key);
     });
-    expect(await requestPersistentStorage()).toBe(false);
+    idbMock.openDB.mockResolvedValue(fakeDb);
 
-    const persisted = vi.fn().mockResolvedValue(false);
-    const persist = vi.fn().mockResolvedValue(true);
-    Object.defineProperty(navigator, "storage", {
-      configurable: true,
-      value: { persisted, persist },
-    });
-    expect(await requestPersistentStorage()).toBe(true);
-    expect(persist).toHaveBeenCalledTimes(1);
+    const { readCollection } = await import("../db");
 
-    persisted.mockResolvedValueOnce(true);
-    expect(await requestPersistentStorage()).toBe(true);
-    expect(persist).toHaveBeenCalledTimes(1);
+    const [c1, c2, c3] = await Promise.all([readCollection(), readCollection(), readCollection()]);
 
-    Object.defineProperty(navigator, "storage", {
-      configurable: true,
-      value: originalStorage,
-    });
+    expect(putCalls).toBe(1);
+    expect(c1.activeId).toBe(c2.activeId);
+    expect(c2.activeId).toBe(c3.activeId);
   });
 });

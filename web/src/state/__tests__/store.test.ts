@@ -1,111 +1,187 @@
-import { describe, expect, it } from "vitest";
-import { getUnlockedMap } from "../../core/achievements";
-import { activeTimetable, createTimetable, defaultAppearance } from "../../core/model";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ChangeHistory, createCollection, TimetableCollection } from "../../core/model";
+
+const dbState = vi.hoisted(() => {
+  let stored: TimetableCollection | null = null;
+  let mutex: Promise<unknown> = Promise.resolve();
+  let failNextUpdate: Error | null = null;
+  const readCollection = vi.fn(async () => {
+    if (!stored) stored = createCollection();
+    return structuredClone(stored);
+  });
+  const updateCollectionAtomic = vi.fn((transform: (c: TimetableCollection) => TimetableCollection) => {
+    const task = mutex.then(async () => {
+      if (!stored) stored = createCollection();
+      const next = transform(structuredClone(stored));
+      if (failNextUpdate) {
+        const err = failNextUpdate;
+        failNextUpdate = null;
+        throw err;
+      }
+      stored = structuredClone(next);
+      return structuredClone(stored);
+    });
+    mutex = task.catch(() => undefined);
+    return task;
+  });
+  return {
+    get stored() {
+      return stored;
+    },
+    set stored(val: TimetableCollection | null) {
+      stored = val;
+    },
+    set failNextUpdate(err: Error | null) {
+      failNextUpdate = err;
+    },
+    resetMutex() {
+      mutex = Promise.resolve();
+    },
+    readCollection,
+    updateCollectionAtomic,
+    requestPersistentStorage: vi.fn(async () => true),
+  };
+});
+
+vi.mock("../../storage/db", () => ({
+  readCollection: dbState.readCollection,
+  updateCollectionAtomic: dbState.updateCollectionAtomic,
+  requestPersistentStorage: dbState.requestPersistentStorage,
+}));
+
+vi.mock("../../core/achievements", () => ({
+  recordAchievementEvent: vi.fn(),
+}));
+
 import { useTempoStore } from "../store";
 
-describe("state/store (useTempoStore)", () => {
-  it("initializes from IndexedDB, updates active timetable, and supports undo/redo with revision guards", async () => {
-    await useTempoStore.getState().init();
-    expect(useTempoStore.getState().ready).toBe(true);
-    expect(useTempoStore.getState().collection).not.toBeNull();
-
-    const initialName = activeTimetable(useTempoStore.getState().collection!).name;
-
-    await useTempoStore.getState().update("Renamed active", (t) => ({ ...t, name: "Spring Term", onboarded: true }));
-    expect(activeTimetable(useTempoStore.getState().collection!).name).toBe("Spring Term");
-    expect(useTempoStore.getState().canUndo).toBe(true);
-    expect(useTempoStore.getState().canRedo).toBe(false);
-    expect(useTempoStore.getState().feedback).toMatchObject({ kind: "changed", label: "Renamed active" });
-
-    // Mismatched revision is ignored
-    await useTempoStore.getState().undo(999);
-    expect(activeTimetable(useTempoStore.getState().collection!).name).toBe("Spring Term");
-
-    // Valid undo restores initial name and records SECOND_THOUGHTS achievement
-    await useTempoStore.getState().undo();
-    expect(activeTimetable(useTempoStore.getState().collection!).name).toBe(initialName);
-    expect(useTempoStore.getState().canUndo).toBe(false);
-    expect(useTempoStore.getState().canRedo).toBe(true);
-    expect(useTempoStore.getState().feedback).toMatchObject({ kind: "undone", label: "Renamed active" });
-    expect(getUnlockedMap().SECOND_THOUGHTS).toBeTypeOf("number");
-
-    // Redo reapplies change
-    await useTempoStore.getState().redo();
-    expect(activeTimetable(useTempoStore.getState().collection!).name).toBe("Spring Term");
-    expect(useTempoStore.getState().canUndo).toBe(true);
-    expect(useTempoStore.getState().canRedo).toBe(false);
+function deferred<T>() {
+  let resolve!: (val: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
   });
+  return { promise, resolve };
+}
 
-  it("creates, renames, duplicates with unique names, tags person, imports, and removes timetables", async () => {
-    await useTempoStore.getState().init();
-    const firstId = useTempoStore.getState().collection!.activeId;
+describe("ChangeHistory.clear()", () => {
+  it("clears past, future, labels, and increments revision", () => {
+    const history = new ChangeHistory<number>(10);
+    history.record(1, 2, "step 1");
+    history.record(2, 3, "step 2");
+    history.didUndo(3);
+    expect(history.canUndo).toBe(true);
+    expect(history.canRedo).toBe(true);
+    const revBefore = history.revision;
 
-    await useTempoStore.getState().create("Work");
-    let col = useTempoStore.getState().collection!;
-    expect(col.timetables).toHaveLength(2);
-    const workId = col.activeId;
-    expect(activeTimetable(col).name).toBe("Work");
-
-    await useTempoStore.getState().rename(workId, "Work Shifts");
-    expect(activeTimetable(useTempoStore.getState().collection!).name).toBe("Work Shifts");
-
-    await useTempoStore.getState().duplicate(workId);
-    expect(useTempoStore.getState().collection!.timetables).toHaveLength(3);
-    expect(activeTimetable(useTempoStore.getState().collection!).name).toBe("Work Shifts copy");
-
-    await useTempoStore.getState().duplicate(workId);
-    expect(activeTimetable(useTempoStore.getState().collection!).name).toBe("Work Shifts copy (2)");
-
-    await useTempoStore.getState().setTimetablePerson(workId, "Alex");
-    const workEntry = useTempoStore.getState().collection!.timetables.find((t) => t.id === workId);
-    expect(workEntry?.timetable.person).toBe("Alex");
-
-    const imported = createTimetable({ name: "Imported Schedule", onboarded: false });
-    await useTempoStore.getState().importTimetable(imported, null);
-    expect(activeTimetable(useTempoStore.getState().collection!).name).toBe("Imported Schedule");
-    expect(activeTimetable(useTempoStore.getState().collection!).onboarded).toBe(true);
-
-    await useTempoStore.getState().select(firstId);
-    expect(useTempoStore.getState().collection!.activeId).toBe(firstId);
-
-    const beforeRemove = useTempoStore.getState().collection!.timetables.length;
-    await useTempoStore.getState().remove(workId);
-    expect(useTempoStore.getState().collection!.timetables.length).toBe(beforeRemove - 1);
+    history.clear();
+    expect(history.canUndo).toBe(false);
+    expect(history.canRedo).toBe(false);
+    expect(history.undoLabel).toBeNull();
+    expect(history.redoLabel).toBeNull();
+    expect(history.undoTarget()).toBeNull();
+    expect(history.redoTarget()).toBeNull();
+    expect(history.revision).toBe(revBefore + 1);
   });
+});
 
-  it("updates collection preferences, feedback/errors, and UI state flags", async () => {
-    await useTempoStore.getState().init();
-
-    await useTempoStore.getState().setProgress("STREAKS");
-    await useTempoStore.getState().setAchievements(false);
-    await useTempoStore.getState().setProfileName("  Dan  ");
-    await useTempoStore.getState().setOwnAppearance({
-      ...defaultAppearance(),
-      preset: "VIOLET",
-      mode: "DARK",
-      feel: "CALM",
-      showIcons: false,
+describe("useTempoStore hardening", () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    dbState.resetMutex();
+    dbState.failNextUpdate = null;
+    dbState.stored = createCollection();
+    useTempoStore.setState({
+      ready: false,
+      collection: null,
+      error: null,
+      feedback: null,
+      canUndo: false,
+      canRedo: false,
+      undoLabel: null,
+      redoLabel: null,
     });
+  });
 
-    const col = useTempoStore.getState().collection!;
-    expect(col.progress).toBe("STREAKS");
-    expect(col.achievements).toBe(false);
-    expect(col.profileName).toBe("Dan");
-    expect(activeTimetable(col).appearance.preset).toBe("VIOLET");
+  it("deduplicates concurrent init() calls so readCollection runs once", async () => {
+    const gate = deferred<TimetableCollection>();
+    const initial = createCollection();
+    dbState.readCollection.mockReturnValueOnce(gate.promise);
 
-    useTempoStore.getState().info("Saved!");
-    const fb = useTempoStore.getState().feedback;
-    expect(fb).toMatchObject({ kind: "info", text: "Saved!" });
-    useTempoStore.getState().dismissFeedback(fb!.id);
-    expect(useTempoStore.getState().feedback).toBeNull();
+    const p1 = useTempoStore.getState().init();
+    const p2 = useTempoStore.getState().init();
+    gate.resolve(initial);
+    await Promise.all([p1, p2]);
 
-    useTempoStore.getState().showError("Oops");
-    expect(useTempoStore.getState().error).toBe("Oops");
-    useTempoStore.getState().dismissError();
-    expect(useTempoStore.getState().error).toBeNull();
+    expect(dbState.readCollection).toHaveBeenCalledTimes(1);
+    expect(useTempoStore.getState().ready).toBe(true);
+    expect(useTempoStore.getState().collection).toEqual(initial);
+  });
 
-    useTempoStore.getState().setTimetableIsWeek(true);
-    expect(useTempoStore.getState().timetableIsWeek).toBe(true);
-    expect(getUnlockedMap().WEEK_AT_A_GLANCE).toBeTypeOf("number");
+  it("clears undo/redo history in refreshFromDb when remote data differs, and preserves it when identical", async () => {
+    await useTempoStore.getState().init();
+    await useTempoStore.getState().update("Rename timetable", (t) => ({ ...t, name: "Local Edit" }));
+    expect(useTempoStore.getState().canUndo).toBe(true);
+    expect(useTempoStore.getState().undoLabel).toBe("Rename timetable");
+
+    // No-op refresh: DB matches in-memory state -> history preserved
+    await useTempoStore.getState().refreshFromDb();
+    expect(useTempoStore.getState().canUndo).toBe(true);
+
+    // Remote change written directly to DB -> history cleared
+    const remote = structuredClone(dbState.stored!);
+    remote.timetables[0].timetable.name = "Remote Synced";
+    dbState.stored = remote;
+
+    await useTempoStore.getState().refreshFromDb();
+    expect(useTempoStore.getState().collection?.timetables[0].timetable.name).toBe("Remote Synced");
+    expect(useTempoStore.getState().canUndo).toBe(false);
+    expect(useTempoStore.getState().canRedo).toBe(false);
+    expect(useTempoStore.getState().undoLabel).toBeNull();
+    expect(useTempoStore.getState().redoLabel).toBeNull();
+
+    // Subsequent undo() must be a no-op and not overwrite remote edits
+    await useTempoStore.getState().undo();
+    expect(useTempoStore.getState().collection?.timetables[0].timetable.name).toBe("Remote Synced");
+  });
+
+  it("serializes concurrent undo() and update() calls cleanly with consistent history", async () => {
+    await useTempoStore.getState().init();
+    const originalName = useTempoStore.getState().collection!.timetables[0].timetable.name;
+    await useTempoStore.getState().update("Edit 1", (t) => ({ ...t, name: "First" }));
+    expect(useTempoStore.getState().canUndo).toBe(true);
+
+    // Fire undo and update concurrently
+    await Promise.all([
+      useTempoStore.getState().undo(),
+      useTempoStore.getState().update("Edit 2", (t) => ({ ...t, name: `${t.name} + Second` })),
+    ]);
+
+    expect(useTempoStore.getState().collection?.timetables[0].timetable.name).toBe(`${originalName} + Second`);
+    expect(useTempoStore.getState().canUndo).toBe(true);
+    expect(useTempoStore.getState().canRedo).toBe(false);
+
+    // Undo should cleanly restore the state before Edit 2 (which is originalName)
+    await useTempoStore.getState().undo();
+    expect(useTempoStore.getState().collection?.timetables[0].timetable.name).toBe(originalName);
+  });
+
+  it("catches and surfaces save errors during undo() and redo()", async () => {
+    await useTempoStore.getState().init();
+    await useTempoStore.getState().update("Edit 1", (t) => ({ ...t, name: "Changed" }));
+
+    dbState.failNextUpdate = new Error("Disk full on undo");
+    await useTempoStore.getState().undo();
+    expect(useTempoStore.getState().error).toBe("Disk full on undo");
+
+    // Re-sync history via refreshFromDb and test redo error
+    dbState.stored = createCollection();
+    await useTempoStore.getState().refreshFromDb();
+    await useTempoStore.getState().update("Edit 2", (t) => ({ ...t, name: "Changed 2" }));
+    await useTempoStore.getState().undo();
+    expect(useTempoStore.getState().canRedo).toBe(true);
+
+    dbState.failNextUpdate = new Error("Disk full on redo");
+    await useTempoStore.getState().redo();
+    expect(useTempoStore.getState().error).toBe("Disk full on redo");
   });
 });

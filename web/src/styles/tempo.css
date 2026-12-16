@@ -409,8 +409,13 @@ html, body, #root {
   padding-bottom: 16px;
 }
 
-/* Tablet & Desktop (>= 840px): switch to M3E Navigation Rail */
-@media (min-width: 840px) {
+/* Tablet & Desktop (>= 840px wide and tall enough): switch to M3E
+   Navigation Rail. The min-height gate keeps phones in landscape
+   (~844x390) on the bottom nav: without it, rotating a phone crosses
+   the width breakpoint, unmounting/remounting the bottom nav and
+   restarting its pill animation while safe-area/dvh values settle —
+   the visible navbar jitter after rotating back to portrait. */
+@media (min-width: 840px) and (min-height: 500px) {
   .tempo-rail {
     display: block;
   }

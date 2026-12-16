@@ -67,7 +67,7 @@ describe("screens/FriendsScreen", () => {
     });
     vi.spyOn(socialSvc, "fetchGroups").mockResolvedValue([]);
     vi.spyOn(socialSvc, "getMyHandle").mockResolvedValue({ handle: "dan", displayName: "Dan" });
-    vi.spyOn(socialSvc, "syncFriendAndGroupTimetables").mockResolvedValue(undefined);
+    vi.spyOn(socialSvc, "syncFriendAndGroupTimetables").mockResolvedValue({ failures: [] });
     const acceptSpy = vi.spyOn(socialSvc, "acceptFriendRequest").mockResolvedValue(undefined);
     const createGroupSpy = vi.spyOn(socialSvc, "createGroup").mockResolvedValue({
       id: "grp-new",
