@@ -326,7 +326,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
   if (!accountId || !vaultKey) {
     const isLocked = Boolean(accountId && !vaultKey);
     return (
-      <div style={{ maxWidth: 680 }}>
+      <div className="tempo-narrow-centered">
         <section className="tempo-account-gate tempo-stagger" style={{ ["--i" as string]: 0 }}>
           <SpinningShapeBadge size={56}>
             <GroupIcon size={24} filled />
@@ -463,9 +463,46 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
   };
 
   const activeThread = threadsList.find((t) => t.id === activeThreadId) ?? null;
+  const hasOpenThread = Boolean(activeThreadId && activeThread);
 
-  // Open Thread View matching MeetupThreadScreen.kt + Screenshot 1
-  if (activeThreadId && activeThread) {
+  const renderThreadPane = () => {
+    if (!activeThreadId || !activeThread) {
+      return (
+        <div
+          className="tempo-bento-card"
+          style={{
+            minHeight: 360,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            gap: 12,
+            padding: "32px 24px",
+          }}
+        >
+          <SpinningShapeBadge size={56} fill="var(--md-sys-color-primary-container)" color="var(--md-sys-color-on-primary-container)">
+            <ChatBubbleIcon size={24} />
+          </SpinningShapeBadge>
+          <div>
+            <strong style={{ fontSize: 18 }}>Select a conversation</strong>
+            <p className="tempo-muted" style={{ margin: "6px 0 0", fontSize: 14, maxWidth: 360 }}>
+              Choose a group or direct thread from the inbox to read messages, drop encrypted pins, and RSVP to meet-ups.
+            </p>
+          </div>
+          {threadsList.length > 0 && (
+            <button
+              type="button"
+              className="tempo-pill-btn tonal"
+              onClick={() => setActiveThreadId(threadsList[0].id)}
+            >
+              Open {threadsList[0].title}
+            </button>
+          )}
+        </div>
+      );
+    }
+
     const isDm = activeThread.kind === "dm";
     const visibleMessages = messages.filter((m) => m.payload.type === "text" || m.payload.type === "pin");
     const safeDeckIdx = activePins.length > 0 ? pinDeckIdx % activePins.length : 0;
@@ -476,7 +513,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
         <header className="tempo-chat-header">
           <button
             type="button"
-            className="tempo-icon-pill tempo-pressable"
+            className="tempo-icon-pill tempo-pressable tempo-mobile-only-back"
             style={{ width: 40, height: 40 }}
             aria-label="Back to Meet-ups"
             onClick={() => {
@@ -809,32 +846,17 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
             <span>Drop meet-up pin</span>
           </button>
         </ModalSheet>
-
-        {mapPickerOpen && dropPinThreadId && (
-          <ErrorBoundary
-            title="Map picker couldn't load"
-            onClose={() => setMapPickerOpen(false)}
-          >
-            <Suspense fallback={null}>
-              <MapPickerModal
-                open={mapPickerOpen}
-                isDark={isDark}
-                onClose={() => setMapPickerOpen(false)}
-                onSubmitPin={(pin) => void sendPinToThread(dropPinThreadId, pin)}
-              />
-            </Suspense>
-          </ErrorBoundary>
-        )}
       </div>
     );
-  }
+  };
 
-  // Meet-ups Hub View
+  // Meet-ups Two-Pane Layout (inbox + active thread on desktop, drill-down on mobile)
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 820 }}>
-      {error && (
-        <div className="tempo-bento-card" style={{ borderColor: "var(--md-sys-color-error)" }}>{error}</div>
-      )}
+    <div className={`tempo-two-pane tempo-meetups-layout ${hasOpenThread ? "has-detail" : "is-root"}`}>
+      <div className="tempo-two-pane-list">
+        {error && (
+          <div className="tempo-bento-card" style={{ borderColor: "var(--md-sys-color-error)" }}>{error}</div>
+        )}
 
       {/* Broadcast your spot (hidden when no friends/groups exist) */}
       {threadsList.length > 0 && (
@@ -1013,7 +1035,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
               <button
                 key={g.id}
                 type="button"
-                className="tempo-settings-row"
+                className={`tempo-settings-row ${activeThreadId === g.id ? "is-active-desktop" : ""}`}
                 onClick={() => setActiveThreadId(g.id)}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -1034,6 +1056,11 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
           </div>
         )}
       </section>
+      </div>
+
+      <div className="tempo-two-pane-detail">
+        {renderThreadPane()}
+      </div>
 
       {/* Pick Thread to Drop Pin */}
       <ModalSheet
