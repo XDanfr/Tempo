@@ -200,11 +200,22 @@ export function HandleScreen({ handle, navigate }: { handle: string; navigate: (
 
   useEffect(() => {
     if (!accountId || !vaultKey) return;
+    let cancelled = false;
     setLoading(true);
+    setError(null);
     void lookupHandle(handle)
-      .then((res) => setProfile(res))
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not look up handle."))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        if (!cancelled) setProfile(res);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Could not look up handle.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [handle, accountId, vaultKey]);
 
   return (
@@ -254,10 +265,15 @@ export function HandleScreen({ handle, navigate }: { handle: string; navigate: (
                 type="button"
                 className="tempo-pill-btn"
                 onClick={async () => {
-                  await sendFriendRequestByHandle(profile.handle, accountId, vaultKey);
-                  void syncNow(true);
-                  info(`Sent friend request to @${profile.handle}`);
-                  setSent(true);
+                  try {
+                    setError(null);
+                    await sendFriendRequestByHandle(profile.handle, accountId, vaultKey);
+                    void syncNow(true);
+                    info(`Sent friend request to @${profile.handle}`);
+                    setSent(true);
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : "Could not send friend request.");
+                  }
                 }}
               >
                 Add friend
