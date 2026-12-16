@@ -49,6 +49,9 @@ async function publishIdentityThrottled(accountId: string, vaultKey: string): Pr
   }
 }
 
+let restorePromise: Promise<void> | null = null;
+let activeSyncPromise: Promise<void> | null = null;
+
 interface AccountStoreState {
   accountReady: boolean;
   accountId: string | null;
@@ -87,22 +90,36 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
 
   async restore() {
     if (get().accountReady) return;
-    const saved = await loadAccountSessionLocally();
-    const pending = (await getMeta<string>(PENDING_RECOVERY_KEY)) ?? null;
-    const lastSyncedAt = saved ? await getLastSyncedAt(saved.accountId) : 0;
-    set({
-      accountReady: true,
-      accountId: saved?.accountId ?? null,
-      vaultKey: saved?.vaultKey ?? null,
-      pendingRecoveryVault: saved && !saved.vaultKey ? pending : null,
-      // A saved session with no vault key and no pending recovery code is
-      // the blocked state from a previous sign-in; keep showing guidance.
-      needsRecoverySetup: !!(saved && !saved.vaultKey && !pending),
-      lastSyncedAt,
-    });
-    if (saved?.accountId && saved.vaultKey) {
-      void publishIdentityThrottled(saved.accountId, saved.vaultKey);
-    }
+    if (restorePromise) return restorePromise;
+    const run = (async () => {
+      try {
+        const saved = await loadAccountSessionLocally();
+        const pending = (await getMeta<string>(PENDING_RECOVERY_KEY)) ?? null;
+        const lastSyncedAt = saved ? await getLastSyncedAt(saved.accountId) : 0;
+        set({
+          accountReady: true,
+          accountId: saved?.accountId ?? null,
+          vaultKey: saved?.vaultKey ?? null,
+          pendingRecoveryVault: saved && !saved.vaultKey ? pending : null,
+          // A saved session with no vault key and no pending recovery code is
+          // the blocked state from a previous sign-in; keep showing guidance.
+          needsRecoverySetup: !!(saved && !saved.vaultKey && !pending),
+          lastSyncedAt,
+        });
+        if (saved?.accountId && saved.vaultKey) {
+          void publishIdentityThrottled(saved.accountId, saved.vaultKey);
+        }
+      } catch (e) {
+        set({
+          accountReady: true,
+          accountError: e instanceof Error ? e.message : "Could not restore account session.",
+        });
+      } finally {
+        restorePromise = null;
+      }
+    })();
+    restorePromise = run;
+    return run;
   },
 
   async registerPasskey(displayName) {
@@ -220,64 +237,94 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
   },
 
   async syncNow(silent = false) {
+    if (activeSyncPromise) return activeSyncPromise;
     const { accountId, vaultKey, syncing } = get();
     // Covers register / sign-in / recovery-unlock (all funnel into syncNow)
     // plus periodic retry. Skipped entirely when the vault is locked.
     if (accountId && vaultKey) void publishIdentityThrottled(accountId, vaultKey);
     if (syncing) return;
-    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
 
-    const followed = await ShareStore.followed();
-    const owned = await ShareStore.allOwned();
-    const hasShares = Object.keys(followed).length > 0 || Object.keys(owned).length > 0;
-    if ((!accountId || !vaultKey) && !hasShares) return;
+    const run = (async () => {
+      let didStartSync = false;
+      try {
+        const followed = await ShareStore.followed();
+        const owned = await ShareStore.allOwned();
+        const hasShares = Object.keys(followed).length > 0 || Object.keys(owned).length > 0;
+        if ((!accountId || !vaultKey) && !hasShares) return;
 
-    set({ syncing: true, ...(silent ? {} : { accountError: null }) });
-    try {
-      let currentCol = await readCollection();
-      if (accountId && vaultKey) {
-        const res = await syncCloudVault(accountId, vaultKey);
-        currentCol = res.collection;
-        set({ lastSyncedAt: res.lastSyncedAt });
-        await pushOwnedShares(currentCol);
-      } else if (Object.keys(owned).length > 0) {
-        await pushOwnedShares(currentCol);
-      }
+        didStartSync = true;
+        set({ syncing: true, ...(silent ? {} : { accountError: null }) });
+        let currentCol = await readCollection();
+        let pushFailures: { message: string }[] = [];
+        if (accountId && vaultKey) {
+          const res = await syncCloudVault(accountId, vaultKey);
+          currentCol = res.collection;
+          set({ lastSyncedAt: res.lastSyncedAt });
+          const pushed = await pushOwnedShares(currentCol);
+          pushFailures = pushed.failures;
+        } else if (Object.keys(owned).length > 0) {
+          const pushed = await pushOwnedShares(currentCol);
+          pushFailures = pushed.failures;
+        }
 
-      const pulled = await pullFollowedShares(currentCol);
-      if (pulled.removedNames.length > 0) {
-        useTempoStore
-          .getState()
-          .info(`${pulled.removedNames.join(", ")} stopped sharing, so their timetable was removed`);
+        const pulled = await pullFollowedShares(currentCol);
+        if (pulled.removedNames.length > 0) {
+          useTempoStore
+            .getState()
+            .info(`${pulled.removedNames.join(", ")} stopped sharing, so their timetable was removed`);
+        }
+        await useTempoStore.getState().refreshFromDb();
+
+        const shareFailures = [...pushFailures, ...pulled.failures];
+        if (shareFailures.length > 0 && !silent) {
+          const msg =
+            shareFailures.length === 1
+              ? shareFailures[0].message
+              : `Some shared timetables couldn't sync (${shareFailures.length} failed): ${shareFailures[0].message}`;
+          set({ accountError: msg });
+        }
+      } catch (e) {
+        if (e instanceof ApiError && e.unauthorized) {
+          await clearAccountSessionLocally();
+          await deleteMeta(PENDING_RECOVERY_KEY);
+          set({ accountId: null, vaultKey: null, pendingRecoveryVault: null, needsRecoverySetup: false });
+          if (!silent) set({ accountError: "Your session expired. Sign in with your passkey again." });
+        } else if (!silent) {
+          set({ accountError: e instanceof Error ? e.message : "Sync failed. Try again." });
+        }
+      } finally {
+        if (didStartSync) {
+          set({ syncing: false });
+        }
+        activeSyncPromise = null;
       }
-      await useTempoStore.getState().refreshFromDb();
-    } catch (e) {
-      if (e instanceof ApiError && e.unauthorized) {
-        await clearAccountSessionLocally();
-        await deleteMeta(PENDING_RECOVERY_KEY);
-        set({ accountId: null, vaultKey: null, pendingRecoveryVault: null, needsRecoverySetup: false });
-        if (!silent) set({ accountError: "Your session expired. Sign in with your passkey again." });
-      } else if (!silent) {
-        set({ accountError: e instanceof Error ? e.message : "Sync failed. Try again." });
-      }
-    } finally {
-      set({ syncing: false });
-    }
+    })();
+
+    activeSyncPromise = run;
+    return run;
   },
 
   async signOut() {
     set({ syncing: true, accountError: null });
-    await signOutAccount();
-    await deleteMeta(PENDING_RECOVERY_KEY);
-    set({
-      accountId: null,
-      vaultKey: null,
-      pendingRecoveryVault: null,
-      needsRecoverySetup: false,
-      newRecoveryCodeToShow: null,
-      lastSyncedAt: 0,
-      syncing: false,
-    });
+    try {
+      await signOutAccount();
+      await deleteMeta(PENDING_RECOVERY_KEY);
+      set({
+        accountId: null,
+        vaultKey: null,
+        pendingRecoveryVault: null,
+        needsRecoverySetup: false,
+        newRecoveryCodeToShow: null,
+        lastSyncedAt: 0,
+      });
+    } catch (e) {
+      set({
+        accountError: e instanceof Error ? e.message : "Could not sign out.",
+      });
+    } finally {
+      set({ syncing: false });
+    }
   },
 
   async deleteAccount() {

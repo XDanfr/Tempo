@@ -168,9 +168,14 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
           setShareNotes(owned.notes);
         }
       }
-      await syncFriendAndGroupTimetables(fSnap.friends, gList, accountId);
+      const syncRes = await syncFriendAndGroupTimetables(fSnap.friends, gList, accountId);
       if (isCancelled?.()) return;
       await refreshFromDb();
+      if (isCancelled?.()) return;
+      if (syncRes.failures.length > 0) {
+        const names = syncRes.failures.map((f) => f.personName).join(", ");
+        setError(`Couldn't load shared timetable for ${names}.`);
+      }
     } catch (e) {
       if (!isCancelled?.()) {
         setError(e instanceof Error ? e.message : "Couldn't load friends and groups.");

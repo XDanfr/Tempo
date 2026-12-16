@@ -3,6 +3,7 @@ import { mergeCollections, open, seal, sha256Bytes } from "../core/crypto";
 import { TimetableCollection } from "../core/model";
 import { getMeta, getTempoDb, readCollection, setMeta, updateCollectionAtomic } from "../storage/db";
 import { fetchVault, maybeRotateSession, putVault } from "./accounts";
+import { ApiError } from "./api";
 import { ShareStore } from "./shareSync";
 
 export const VAULT_FORMAT = "cc.xdan.tempo.vault";
@@ -188,11 +189,10 @@ export function syncCloudVault(accountId: string, vaultKey: string): Promise<{
       await pull();
     }
 
-    return {
-      changed,
-      collection: latestCollection,
-      lastSyncedAt: (await getMeta<number>(syncedKey)) ?? 0,
-    };
+    throw new ApiError(
+      "Could not save changes because your timetable was updated on another device. Try again.",
+      412,
+    );
   });
 
   syncMutex = run.catch(() => undefined);
