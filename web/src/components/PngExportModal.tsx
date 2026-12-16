@@ -128,16 +128,22 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
       y += dayGap;
     }
 
+    let cancelled = false;
     let urlToRevoke: string | null = null;
     canvas.toBlob((blob) => {
       if (!blob) return;
-      setPngBlob(blob);
       const nextUrl = URL.createObjectURL(blob);
+      if (cancelled) {
+        URL.revokeObjectURL(nextUrl);
+        return;
+      }
+      setPngBlob(blob);
       urlToRevoke = nextUrl;
       setPreviewUrl(nextUrl);
     }, "image/png");
 
     return () => {
+      cancelled = true;
       if (urlToRevoke) URL.revokeObjectURL(urlToRevoke);
     };
   }, [open, plan, width, themeMode, preset, week, exportDate]);
@@ -161,8 +167,15 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
     }
     const file = new File([pngBlob], `${plan.title || "Tempo"}.png`, { type: "image/png" });
     if (navigator.canShare?.({ files: [file] })) {
-      await navigator.share({ files: [file], title: plan.title });
-      onClose();
+      try {
+        await navigator.share({ files: [file], title: plan.title });
+        onClose();
+      } catch (e) {
+        if (typeof e === "object" && e !== null && "name" in e && (e as { name?: unknown }).name === "AbortError") {
+          return;
+        }
+        downloadPng();
+      }
     } else {
       downloadPng();
     }

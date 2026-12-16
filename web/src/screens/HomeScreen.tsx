@@ -35,6 +35,7 @@ import {
   TrophyIcon,
 } from "../components/Icons";
 import { ConfettiCanvas } from "../components/ConfettiCanvas";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { SubjectIconSvg } from "../components/SubjectIconSvg";
 import { fetchFriends, fetchGroups } from "../services/social";
 import { fetchThreadMessages, resolveActivePins, resolveThreadKey, sendThreadMessage } from "../services/chat";
@@ -104,7 +105,7 @@ function formatDur(minutes: number): string {
 }
 
 export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: HomeScreenProps) {
-  const { collection, update, setSelectedDate, setTimetableIsWeek, setShowTimetables, info } = useTempoStore();
+  const { collection, update, setSelectedDate, setTimetableIsWeek, setShowTimetables, info, showError } = useTempoStore();
   const { accountId, vaultKey } = useAccountStore();
 
   const now = useMinuteNow();
@@ -132,7 +133,15 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
   );
 
   useEffect(() => {
-    void ShareStore.allOwned().then((owned) => setHasOwnedShare(Object.keys(owned).length > 0));
+    let cancelled = false;
+    void ShareStore.allOwned()
+      .then((owned) => {
+        if (!cancelled) setHasOwnedShare(Object.keys(owned).length > 0);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [collection]);
 
   // Resolve live meet-up pins and groups when signed in
@@ -257,6 +266,13 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
   const unlockedList = achResult.items.filter((a) => a.unlocked);
   const latestUnlocked = unlockedList[unlockedList.length - 1] ?? null;
   const nextLocked = achResult.items.find((a) => !a.unlocked) ?? null;
+  const showAchievementsCard = achievementsEnabled && progressMode !== "OFF" && unlockedList.length > 0;
+  const hasSecondaryColumn =
+    (!signedIn && people.length > 0) ||
+    signedIn ||
+    livePins.length > 0 ||
+    Boolean(summary && progressMode === "STREAKS") ||
+    showAchievementsCard;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
@@ -277,29 +293,11 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
         </button>
       </div>
 
-      {/* Empty Timetable Build CTA */}
-      {timetable.sessions.length === 0 && timetable.person === null && (
-        <button
-          type="button"
-          className="tempo-account-gate tempo-pressable tempo-stagger"
-          style={{ ["--i" as string]: 0, border: "none", textAlign: "left", cursor: "pointer", width: "100%", flexDirection: "row", alignItems: "center" }}
-          onClick={() => onAddSession()}
-        >
-          <SpinningShapeBadge size={52}>
-            <CalendarIcon size={22} />
-          </SpinningShapeBadge>
-          <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 700, fontSize: 18 }}>Build your timetable</div>
-            <div style={{ fontSize: 13, opacity: 0.85 }}>
-              Add your first {sessionWord(timetable)} to bring your week to life.
-            </div>
-          </div>
-          <span style={{ fontSize: 18, fontWeight: 700 }}>→</span>
-        </button>
-      )}
-
-      {/* Hero + Optional 3:2 Bento Pulse */}
-      <div className={`tempo-bento-hero-row ${showPulse ? "has-pulse" : ""} tempo-stagger`} style={{ ["--i" as string]: 0 }}>
+      <div className={hasSecondaryColumn ? "tempo-bento-grid is-asymmetric" : "tempo-narrow-centered"}>
+        {/* Primary Left Column: Hero, Build CTA, Today's rhythm */}
+        <div className="tempo-bento-col">
+          {/* Hero + Optional 3:2 Bento Pulse */}
+          <div className={`tempo-bento-hero-row ${showPulse ? "has-pulse" : ""} tempo-stagger`} style={{ ["--i" as string]: 0 }}>
         <section
           className="tempo-bento-card"
           style={{
@@ -475,8 +473,132 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
         )}
       </div>
 
-      {/* Signed-out Shared Frees Card when imported/saved friends exist */}
-      {!signedIn && people.length > 0 && (
+          {/* Empty Timetable Build CTA */}
+          {timetable.sessions.length === 0 && timetable.person === null && (
+            <button
+              type="button"
+              className="tempo-account-gate tempo-pressable tempo-stagger"
+              style={{ ["--i" as string]: 1, border: "none", textAlign: "left", cursor: "pointer", width: "100%", flexDirection: "row", alignItems: "center" }}
+              onClick={() => onAddSession()}
+            >
+              <SpinningShapeBadge size={52}>
+                <CalendarIcon size={22} />
+              </SpinningShapeBadge>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontWeight: 700, fontSize: 18 }}>Build your timetable</div>
+                <div style={{ fontSize: 13, opacity: 0.85 }}>
+                  Add your first {sessionWord(timetable)} to bring your week to life.
+                </div>
+              </div>
+              <span style={{ fontSize: 18, fontWeight: 700 }}>→</span>
+            </button>
+          )}
+
+          {/* Today's rhythm (hidden when day is done; upcoming lessons & free periods only) */}
+          {!isDoneForToday && (
+            <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 2 }}>
+              <div className="tempo-section-head" style={{ marginTop: 0 }}>
+                <h2>Today&apos;s rhythm</h2>
+                <button
+                  type="button"
+                  className="tempo-text-action"
+                  onClick={() => { setSelectedDate(todayIso); setTimetableIsWeek(false); navigate("/timetable"); }}
+                >
+                  Full timetable →
+                </button>
+              </div>
+
+              {upcomingBlocks.length === 0 ? (
+                <div className="tempo-dashed-card" style={{ justifyContent: "space-between" }}>
+                  <span className="tempo-muted" style={{ fontSize: 14 }}>Nothing scheduled today</span>
+                  <button
+                    type="button"
+                    className="tempo-text-action"
+                    onClick={() => { setSelectedDate(todayIso); setTimetableIsWeek(false); navigate("/timetable"); }}
+                  >
+                    Plan day
+                  </button>
+                </div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {upcomingBlocks.slice(0, 5).map((b, i) => {
+                    if (b.kind === "lesson") {
+                      const bg = argbToHex(b.subject.colour);
+                      const fg = subjectForeground(b.subject.colour);
+                      return (
+                        <button
+                          key={`rhythm-${b.session.id}-${i}`}
+                          type="button"
+                          onClick={() => onEditBlock(b)}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 10,
+                            padding: "10px 14px",
+                            borderRadius: 14,
+                            border: "none",
+                            background: bg,
+                            color: fg,
+                            fontFamily: "var(--tempo-font)",
+                            textAlign: "left",
+                            cursor: "pointer",
+                          }}
+                        >
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 14 }}>
+                            {ownAppearance.showIcons && <SubjectIconSvg icon={b.subject.icon} size={16} />}
+                            <span>{b.subject.name}</span>
+                            {ownAppearance.showLocations && b.location && (
+                              <span style={{ opacity: 0.78, fontSize: 12 }}>· {b.location}</span>
+                            )}
+                          </span>
+                          <span style={{ fontSize: 12, fontWeight: 600, opacity: 0.85 }}>
+                            {minuteLabel(b.time.start)}–{minuteLabel(b.time.end)}
+                          </span>
+                        </button>
+                      );
+                    }
+                    const overlapNames = Array.from(
+                      new Set(
+                        todaySharedFrees
+                          .filter((sf) => sf.time.start < b.time.end && b.time.start < sf.time.end)
+                          .flatMap((sf) => sf.people),
+                      ),
+                    );
+                    return (
+                      <button
+                        key={`rhythm-free-${b.time.start}-${i}`}
+                        type="button"
+                        className="tempo-dashed-card"
+                        style={{ width: "100%", borderRadius: 14, padding: "10px 14px", justifyContent: "space-between", cursor: "pointer", color: "var(--md-sys-color-on-surface)" }}
+                        onClick={() => (signedIn && defaultThreadId ? setMapPickerOpen(true) : onEditBlock(b))}
+                      >
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                          <SendNavIcon size={15} />
+                          <span>
+                            {formatDur(b.time.end - b.time.start)} free
+                            {overlapNames.length > 0 ? ` · ${overlapNames.length} too` : ""}
+                          </span>
+                        </span>
+                        {overlapNames.length > 0 ? (
+                          <FriendAvatarStack names={overlapNames} />
+                        ) : signedIn ? (
+                          <span className="tempo-muted" style={{ fontSize: 12 }}>Tap to pin spot</span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          )}
+        </div>
+
+        {/* Secondary Right Column: Social, Progress, Achievements */}
+        {hasSecondaryColumn && (
+          <div className="tempo-bento-col tempo-bento-aside">
+            {/* Signed-out Shared Frees Card when imported/saved friends exist */}
+            {!signedIn && people.length > 0 && (
         <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 1 }}>
           <div className="tempo-section-head" style={{ marginTop: 0 }}>
             <h2>Shared frees</h2>
@@ -653,109 +775,10 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
               })}
             </div>
           )}
-        </section>
-      )}
-
-      {/* Today's rhythm (hidden when day is done; upcoming lessons & free periods only) */}
-      {!isDoneForToday && (
-        <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 3 }}>
-          <div className="tempo-section-head" style={{ marginTop: 0 }}>
-            <h2>Today&apos;s rhythm</h2>
-            <button
-              type="button"
-              className="tempo-text-action"
-              onClick={() => { setSelectedDate(todayIso); setTimetableIsWeek(false); navigate("/timetable"); }}
-            >
-              Full timetable →
-            </button>
-          </div>
-
-          {upcomingBlocks.length === 0 ? (
-            <div className="tempo-dashed-card" style={{ justifyContent: "space-between" }}>
-              <span className="tempo-muted" style={{ fontSize: 14 }}>Nothing scheduled today</span>
-              <button
-                type="button"
-                className="tempo-text-action"
-                onClick={() => { setSelectedDate(todayIso); setTimetableIsWeek(false); navigate("/timetable"); }}
-              >
-                Plan day
-              </button>
-            </div>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {upcomingBlocks.slice(0, 5).map((b, i) => {
-                if (b.kind === "lesson") {
-                  const bg = argbToHex(b.subject.colour);
-                  const fg = subjectForeground(b.subject.colour);
-                  return (
-                    <button
-                      key={`rhythm-${b.session.id}-${i}`}
-                      type="button"
-                      onClick={() => onEditBlock(b)}
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        gap: 10,
-                        padding: "10px 14px",
-                        borderRadius: 14,
-                        border: "none",
-                        background: bg,
-                        color: fg,
-                        fontFamily: "var(--tempo-font)",
-                        textAlign: "left",
-                        cursor: "pointer",
-                      }}
-                    >
-                      <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 14 }}>
-                        {ownAppearance.showIcons && <SubjectIconSvg icon={b.subject.icon} size={16} />}
-                        <span>{b.subject.name}</span>
-                        {ownAppearance.showLocations && b.location && (
-                          <span style={{ opacity: 0.78, fontSize: 12 }}>· {b.location}</span>
-                        )}
-                      </span>
-                      <span style={{ fontSize: 12, fontWeight: 600, opacity: 0.85 }}>
-                        {minuteLabel(b.time.start)}–{minuteLabel(b.time.end)}
-                      </span>
-                    </button>
-                  );
-                }
-                const overlapNames = Array.from(
-                  new Set(
-                    todaySharedFrees
-                      .filter((sf) => sf.time.start < b.time.end && b.time.start < sf.time.end)
-                      .flatMap((sf) => sf.people),
-                  ),
-                );
-                return (
-                  <button
-                    key={`rhythm-free-${b.time.start}-${i}`}
-                    type="button"
-                    className="tempo-dashed-card"
-                    style={{ width: "100%", borderRadius: 14, padding: "10px 14px", justifyContent: "space-between", cursor: "pointer", color: "var(--md-sys-color-on-surface)" }}
-                    onClick={() => (signedIn && defaultThreadId ? setMapPickerOpen(true) : onEditBlock(b))}
-                  >
-                    <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-                      <SendNavIcon size={15} />
-                      <span>
-                        {formatDur(b.time.end - b.time.start)} free
-                        {overlapNames.length > 0 ? ` · ${overlapNames.length} too` : ""}
-                      </span>
-                    </span>
-                    {overlapNames.length > 0 ? (
-                      <FriendAvatarStack names={overlapNames} />
-                    ) : signedIn ? (
-                      <span className="tempo-muted" style={{ fontSize: 12 }}>Tap to pin spot</span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
+            </section>
           )}
-        </section>
-      )}
 
-      {/* Streaks & Progress Card */}
+          {/* Streaks & Progress Card */}
       {summary && progressMode === "STREAKS" && (
         <section
           className="tempo-bento-card tempo-stagger"
@@ -784,7 +807,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
       )}
 
       {/* Achievements Preview Card (Android shows when achievementsOn && progressMode != OFF && unlocked.isNotEmpty) */}
-      {achievementsEnabled && progressMode !== "OFF" && unlockedList.length > 0 && (
+      {showAchievementsCard && (
         <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 5 }}>
           <div className="tempo-section-head" style={{ marginTop: 0 }}>
             <h2>Achievements · {unlockedList.length} of {achResult.items.length}</h2>
@@ -793,7 +816,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
             </button>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+          <div className="tempo-achievement-preview-grid">
             <button
               type="button"
               onClick={() => navigate("/you")}
@@ -866,24 +889,39 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
           </div>
         </section>
       )}
+          </div>
+        )}
+      </div>
 
       {mapPickerOpen && defaultThreadId && accountId && vaultKey && (
-        <Suspense fallback={null}>
-          <MapPickerModal
-            open={mapPickerOpen}
-            isDark={isDark}
-            onClose={() => setMapPickerOpen(false)}
-            onSubmitPin={(pin) => {
-              void (async () => {
-                const key = await resolveThreadKey(accountId, vaultKey, defaultThreadId);
-                if (!key) return;
-                await sendThreadMessage(defaultThreadId, key, { v: 1, type: "pin", text: pin.name, pin });
-                info(`Dropped pin at ${pin.name}`);
-                setMapPickerOpen(false);
-              })();
-            }}
-          />
-        </Suspense>
+        <ErrorBoundary
+          title="Map picker couldn't load"
+          onClose={() => setMapPickerOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <MapPickerModal
+              open={mapPickerOpen}
+              isDark={isDark}
+              onClose={() => setMapPickerOpen(false)}
+              onSubmitPin={(pin) => {
+                void (async () => {
+                  try {
+                    const key = await resolveThreadKey(accountId, vaultKey, defaultThreadId);
+                    if (!key) {
+                      showError("Missing encryption key for this thread.");
+                      return;
+                    }
+                    await sendThreadMessage(defaultThreadId, key, { v: 1, type: "pin", text: pin.name, pin });
+                    info(`Dropped pin at ${pin.name}`);
+                    setMapPickerOpen(false);
+                  } catch (e) {
+                    showError(e instanceof Error ? e.message : "Couldn't drop pin.");
+                  }
+                })();
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </div>
   );

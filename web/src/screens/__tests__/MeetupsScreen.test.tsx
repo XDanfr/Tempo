@@ -89,7 +89,7 @@ describe("screens/MeetupsScreen", () => {
     render(<MeetupsScreen initialThreadId="grp-1" navigate={vi.fn()} />);
 
     await waitFor(() => {
-      expect(screen.getByText("Study Crew")).toBeInTheDocument();
+      expect(screen.getAllByText("Study Crew").length).toBeGreaterThan(0);
       expect(screen.getAllByText("Library Cafe").length).toBeGreaterThan(0);
     });
 
@@ -117,7 +117,8 @@ describe("screens/MeetupsScreen", () => {
     });
 
     // Open lazy MapPickerModal (verifies mocked maplibre-gl works cleanly)
-    await user.click(screen.getByRole("button", { name: "Drop pin" }));
+    const dropPinButtons = screen.getAllByRole("button", { name: "Drop pin" });
+    await user.click(dropPinButtons[dropPinButtons.length - 1]);
     await waitFor(() => {
       expect(screen.getByText("Drop a pin")).toBeInTheDocument();
     });

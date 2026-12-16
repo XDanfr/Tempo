@@ -50,7 +50,15 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
   const todayIso = todayIsoLocal();
 
   useEffect(() => {
-    void ShareStore.allOwned().then((owned) => setHasOwnedShare(Object.keys(owned).length > 0));
+    let cancelled = false;
+    void ShareStore.allOwned()
+      .then((owned) => {
+        if (!cancelled) setHasOwnedShare(Object.keys(owned).length > 0);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [collection]);
 
   useEffect(() => {
@@ -58,7 +66,17 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
       setMyHandle(null);
       return;
     }
-    void getMyHandle().then((h) => setMyHandle(h.handle)).catch(() => setMyHandle(null));
+    let cancelled = false;
+    void getMyHandle()
+      .then((h) => {
+        if (!cancelled) setMyHandle(h.handle);
+      })
+      .catch(() => {
+        if (!cancelled) setMyHandle(null);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [accountId]);
 
   const people = useMemo(
@@ -69,15 +87,16 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
     [collection],
   );
 
-  if (!collection) return null;
-  const active = activeTimetable(collection);
-  const progressMode = collectionProgressMode(collection);
-  const appearance = collectionOwnAppearance(collection);
+  const active = useMemo(() => (collection ? activeTimetable(collection) : null), [collection]);
 
   const achResult = useMemo(
-    () => evaluateAchievements(collection, active, todayIso, people, hasOwnedShare),
+    () => (collection && active ? evaluateAchievements(collection, active, todayIso, people, hasOwnedShare) : null),
     [collection, active, todayIso, people, hasOwnedShare],
   );
+
+  if (!collection || !active || !achResult) return null;
+  const progressMode = collectionProgressMode(collection);
+  const appearance = collectionOwnAppearance(collection);
   const summary = Progress.summary(active, todayIso, achResult.bonusXp);
   const unlockedList = achResult.items.filter((a) => a.unlocked);
   const latestUnlocked = unlockedList[unlockedList.length - 1] ?? null;
@@ -108,7 +127,7 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 680 }}>
+    <div className="tempo-page-stack">
       {/* Frameless Profile Header matching ProfileScreen.kt */}
       <div className="tempo-stagger" style={{ ["--i" as string]: 0, display: "flex", alignItems: "center", gap: 14, padding: "4px 0" }}>
         <SpinningShapeBadge size={60} fill={avatarPastelColour(trimmedName || "T")} color="#10140e">
@@ -206,16 +225,19 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
         </div>
       </div>
 
-      {/* Achievements Preview Card (Android places this on ProfileScreen) */}
-      {collection.achievements && (
-        <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 3 }}>
-          <div className="tempo-section-head" style={{ marginTop: 0 }}>
-            <h2>Achievements · {unlockedList.length} of {achResult.items.length}</h2>
-            <button type="button" className="tempo-text-action" onClick={() => setAllAchievementsOpen(true)}>
-              View all {achResult.items.length} →
-            </button>
-          </div>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
+      {/* Balanced two-column desktop bento below stats */}
+      <div className="tempo-bento-grid">
+        <div className="tempo-bento-col">
+          {/* Achievements Preview Card (Android places this on ProfileScreen) */}
+          {collection.achievements && (
+            <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 3 }}>
+              <div className="tempo-section-head" style={{ marginTop: 0 }}>
+                <h2>Achievements · {unlockedList.length} of {achResult.items.length}</h2>
+                <button type="button" className="tempo-text-action" onClick={() => setAllAchievementsOpen(true)}>
+                  View all {achResult.items.length} →
+                </button>
+              </div>
+              <div className="tempo-achievement-preview-grid">
             <button
               type="button"
               onClick={() => latestUnlocked && setSelectedAch(latestUnlocked)}
@@ -365,8 +387,11 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
         )}
       </section>
 
-      {/* 4 Direct Settings Shortcuts matching ProfileScreen.kt */}
-      <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 5, padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
+        </div>
+
+        <div className="tempo-bento-col">
+          {/* 4 Direct Settings Shortcuts matching ProfileScreen.kt */}
+          <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 5, padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
         <strong style={{ fontSize: 16, padding: "2px 4px" }}>Settings</strong>
         <button type="button" className="tempo-settings-row" onClick={() => openSettingsSection("appearance")}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -410,7 +435,9 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
           </div>
           <span>→</span>
         </button>
-      </section>
+          </section>
+        </div>
+      </div>
 
       {/* Edit Name Drawer */}
       <ModalSheet

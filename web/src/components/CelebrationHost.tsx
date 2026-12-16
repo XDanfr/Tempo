@@ -206,10 +206,12 @@ export function CelebrationHost({ celebrate, checkInXp, level, scope }: Celebrat
       cancelled = true;
       timers.forEach((t) => window.clearTimeout(t));
       setVisible(false);
-      window.setTimeout(() => {
-        setDrag(0);
-        setQueue((q) => q.slice(1));
-      }, 450);
+      timers.push(
+        window.setTimeout(() => {
+          setDrag(0);
+          setQueue((q) => q.slice(1));
+        }, 450),
+      );
     };
     dismissRef.current = hide;
     timers.push(
@@ -221,6 +223,7 @@ export function CelebrationHost({ celebrate, checkInXp, level, scope }: Celebrat
     const hold = current.kind === "level" ? 5600 : current.kind === "xp" ? 2600 : 4600;
     timers.push(window.setTimeout(hide, 400 + hold));
     return () => {
+      cancelled = true;
       timers.forEach((t) => window.clearTimeout(t));
     };
   }, [current]);

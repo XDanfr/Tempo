@@ -132,7 +132,7 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
           </p>
         </div>
       ) : (
-        <div className="tempo-settings-list">
+        <div className="tempo-card-grid">
           {timetable.subjects.map((s) => {
             const count = sessionCounts.get(s.id) ?? 0;
             const outlineStroke = subjectOutline(s.colour, surfaceArgb);

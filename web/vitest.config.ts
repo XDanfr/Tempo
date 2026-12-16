@@ -8,7 +8,6 @@ export default mergeConfig(
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],
       clearMocks: true,
-      restoreMocks: true,
       coverage: {
         provider: "v8",
         reporter: ["text", "html"],
