@@ -4,15 +4,19 @@ import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Chronometer
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import cc.xdan.tempo.R
 import cc.xdan.tempo.data.TimetableRepository
 import cc.xdan.tempo.design.presetColorScheme
 import cc.xdan.tempo.model.BreakKind
+import cc.xdan.tempo.model.CheckIn
 import cc.xdan.tempo.model.DayHours
 import cc.xdan.tempo.model.ScheduledBreak
 import cc.xdan.tempo.model.Session
@@ -38,6 +42,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlin.math.abs
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 35])
@@ -178,5 +183,163 @@ class GlanceWidgetRendererTest {
         applyWidgetCheckIn(context, "local", "a", "2026-10-12", checkedIn = false)
         val afterUncheck = repo.collection.first().active.checkIns
         assertTrue(afterUncheck.isEmpty())
+    }
+
+    @Test
+    fun squareWidgetDoesNotOverflowAt190dpWithStreakAnd232dpWithTwoLineTitleFooterAndStreak() = runBlocking {
+        val longTitleTable = table.copy(
+            subjects = listOf(
+                Subject("physics", "Advanced Quantum Mechanics", icon = SubjectIcon.PHYSICS, colour = 0xFFE5E9A8, location = "Room 301"),
+            ),
+            sessions = listOf(
+                Session("a", "physics", 1, TimeSpan(600, 660)),
+            ),
+            checkIns = listOf(CheckIn("2026-10-12", "a")),
+        )
+        val snap = buildWidgetSnapshot(
+            timetable = longTitleTable,
+            config = WidgetConfig(showLocation = true),
+            now = now,
+            appWidgetId = 1,
+            timetableId = "local",
+            streaksEnabled = true,
+        )
+        assertNotNull(snap.streak)
+
+        for ((w, h) in listOf(200 to 190, 200 to 232)) {
+            val views = inflateAndMeasure(snap, w, h, fontScale = 1f)
+            val root = views.first()
+            val textViews = views.filterIsInstance<TextView>()
+            val texts = textViews.map { it.text.toString() }
+            assertTrue("$w×$h missing title: $texts", texts.contains("Advanced Quantum Mechanics"))
+            assertTrue("$w×$h missing streak badge: $texts", texts.contains("1"))
+            if (h == 232) {
+                assertTrue("$w×$h missing footer: $texts", texts.any { it.contains("Room 301") })
+            }
+
+            // Every visible TextView and child view must fit inside the widget's vertical bounds without overflow.
+            for (tv in textViews) {
+                if (tv.visibility != View.VISIBLE || tv.text.isNullOrEmpty()) continue
+                val bounds = Rect(0, 0, tv.width, tv.height)
+                (root as ViewGroup).offsetDescendantRectToMyCoords(tv, bounds)
+                assertTrue(
+                    "$w×$h TextView '${tv.text}' top=${bounds.top} bottom=${bounds.bottom} overflowed height=$h",
+                    bounds.top >= 0 && bounds.bottom <= h,
+                )
+                assertTrue("$w×$h TextView '${tv.text}' has non-positive size ${tv.width}×${tv.height}", tv.width > 0 && tv.height > 0)
+            }
+        }
+    }
+
+    @Test
+    fun streakPillAndCheckInPillMeasureWithoutClippingAtLargeFontScales() = runBlocking {
+        val checkedTable = table.copy(checkIns = listOf(CheckIn("2026-10-12", "a")))
+        val uncheckedSnap = buildWidgetSnapshot(
+            timetable = table,
+            config = WidgetConfig(),
+            now = now,
+            appWidgetId = 1,
+            timetableId = "local",
+            streaksEnabled = true,
+        ).copy(streak = WidgetStreakBadge(days = 14, multiplier = 1.5f, checkedToday = false, paused = false))
+        val checkedSnap = buildWidgetSnapshot(
+            timetable = checkedTable,
+            config = WidgetConfig(),
+            now = now,
+            appWidgetId = 1,
+            timetableId = "local",
+            streaksEnabled = true,
+        ).copy(streak = WidgetStreakBadge(days = 14, multiplier = 1.5f, checkedToday = true, paused = false))
+
+        for (scale in listOf(1.5f, 2.0f)) {
+            // Wide footprint large enough to render both CheckInPill and StreakPill at this fontScale
+            val wideW = (320 * scale).toInt()
+            val wideH = (190 * scale).toInt()
+            for ((snap, expectedCheckIn) in listOf(uncheckedSnap to "Check in", checkedSnap to "Checked in")) {
+                val views = inflateAndMeasure(snap, wideW, wideH, fontScale = scale)
+                val checkInTv = views.filterIsInstance<TextView>().firstOrNull { it.text.toString() == expectedCheckIn }
+                assertNotNull("scale=$scale missing '$expectedCheckIn'", checkInTv)
+                val neededW = checkInTv!!.paint.measureText(expectedCheckIn)
+                val neededH = checkInTv.paint.fontMetrics.run { descent - ascent }
+                assertTrue(
+                    "scale=$scale '$expectedCheckIn' truncated horizontally: width=${checkInTv.width} < needed=$neededW",
+                    checkInTv.width + 1f >= neededW,
+                )
+                assertTrue(
+                    "scale=$scale '$expectedCheckIn' clipped vertically: height=${checkInTv.height} < needed=$neededH",
+                    checkInTv.height + 1f >= neededH,
+                )
+
+                val streakTv = views.filterIsInstance<TextView>().firstOrNull { it.text.toString().startsWith("14") }
+                assertNotNull("scale=$scale missing streak label", streakTv)
+                val streakNeededW = streakTv!!.paint.measureText(streakTv.text.toString())
+                val streakNeededH = streakTv.paint.fontMetrics.run { descent - ascent }
+                assertTrue(
+                    "scale=$scale streak '${streakTv.text}' truncated horizontally: width=${streakTv.width} < needed=$streakNeededW",
+                    streakTv.width + 1f >= streakNeededW,
+                )
+                assertTrue(
+                    "scale=$scale streak '${streakTv.text}' clipped vertically: height=${streakTv.height} < needed=$streakNeededH",
+                    streakTv.height + 1f >= streakNeededH,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun wavyLinearProgressPreservesAspectRatioAndCircularEndStopAtHighDensity() {
+        val activeColor = Color(0xFF1B5E20)
+        val trackColor = Color(0xFFDCE5DD)
+        val density = 3.0f
+
+        // 300dp x 10dp at 3.0x density = 900px x 30px
+        val bar = WidgetGraphics.wavyLinearProgress(
+            widthPx = (300 * density).toInt(),
+            heightPx = (10 * density).toInt(),
+            progress = 0.4f,
+            activeColor = activeColor,
+            trackColor = trackColor,
+            strokeWidthPx = 2.8f * density,
+            wavelengthPx = 14f * density,
+            amplitudePx = 1.8f * density,
+        )
+        assertEquals(900, bar.width)
+        assertEquals(30, bar.height)
+
+        // Inspect the end-stop dot near the right edge to verify it is circular (not stretched horizontally).
+        val activeArgb = activeColor.toArgb()
+        var minX = Int.MAX_VALUE
+        var maxX = Int.MIN_VALUE
+        var minY = Int.MAX_VALUE
+        var maxY = Int.MIN_VALUE
+        for (x in (bar.width - 20) until bar.width) {
+            for (y in 0 until bar.height) {
+                val pixel = bar.getPixel(x, y)
+                if (pixel == activeArgb) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                    if (y < minY) minY = y
+                    if (y > maxY) maxY = y
+                }
+            }
+        }
+        assertTrue("Expected end-stop circle pixels near right edge", maxX >= minX && maxY >= minY)
+        val dotW = maxX - minX + 1
+        val dotH = maxY - minY + 1
+        assertTrue("Expected circular end-stop dot, got ${dotW}×${dotH}", abs(dotW - dotH) <= 2)
+
+        // Width exceeding 960px cap must scale width and height uniformly to preserve aspect ratio.
+        val scaledBar = WidgetGraphics.wavyLinearProgress(
+            widthPx = 1920,
+            heightPx = 60,
+            progress = 0.4f,
+            activeColor = activeColor,
+            trackColor = trackColor,
+            strokeWidthPx = 11.2f,
+            wavelengthPx = 56f,
+            amplitudePx = 7.2f,
+        )
+        assertEquals(960, scaledBar.width)
+        assertEquals(30, scaledBar.height)
     }
 }

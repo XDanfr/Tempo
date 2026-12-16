@@ -228,25 +228,37 @@ internal object WidgetGraphics {
         wavelengthPx: Float,
         amplitudePx: Float,
     ): Bitmap {
-        val clampedW = widthPx.coerceIn(32, 320)
-        val clampedH = heightPx.coerceIn(10, 40)
+        val safeW = widthPx.coerceAtLeast(32)
+        val safeH = heightPx.coerceAtLeast(10)
+        val maxW = 960
+        val maxH = 64
+        val scale = minOf(
+            if (safeW > maxW) maxW.toFloat() / safeW else 1f,
+            if (safeH > maxH) maxH.toFloat() / safeH else 1f,
+        )
+        val clampedW = (safeW * scale).roundToInt().coerceIn(32, maxW)
+        val clampedH = (safeH * scale).roundToInt().coerceIn(10, maxH)
+        val scaledStroke = strokeWidthPx * scale
+        val scaledWaveLen = wavelengthPx * scale
+        val scaledAmp = amplitudePx * scale
         val pct = (progress.coerceIn(0f, 1f) * 100f).roundToInt()
         val activeArgb = activeColor.toArgb()
         val trackArgb = trackColor.toArgb()
-        val key = "lwave:$clampedW:$clampedH:$pct:$activeArgb:$trackArgb:${strokeWidthPx.roundToInt()}"
+        val key = "lwave:$clampedW:$clampedH:$pct:$activeArgb:$trackArgb:" +
+            "${(scaledStroke * 10f).roundToInt()}:${(scaledWaveLen * 10f).roundToInt()}:${(scaledAmp * 10f).roundToInt()}"
         waveCache.get(key)?.let { return it }
 
         val bitmap = Bitmap.createBitmap(clampedW, clampedH, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val stroke = strokeWidthPx.coerceIn(2f, clampedH * 0.4f)
+        val stroke = scaledStroke.coerceIn(2f, clampedH * 0.4f)
         val maxAmp = ((clampedH - stroke) / 2f - 1f).coerceAtLeast(1f)
-        val amp = amplitudePx.coerceIn(1f, maxAmp)
-        val waveLen = wavelengthPx.coerceAtLeast(stroke * 2.5f)
+        val amp = scaledAmp.coerceIn(1f, maxAmp)
+        val waveLen = scaledWaveLen.coerceAtLeast(stroke * 2.5f)
         val padX = stroke / 2f + 1f
         val usableW = (clampedW - padX * 2f).coerceAtLeast(4f)
         val centerY = clampedH / 2f
         val activeEnd = padX + usableW * (pct / 100f)
-        val gap = stroke + 3f
+        val gap = stroke + 3f * scale
 
         if (activeEnd + gap < padX + usableW) {
             canvas.drawLine(

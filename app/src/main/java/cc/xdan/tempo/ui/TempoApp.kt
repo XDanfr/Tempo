@@ -97,6 +97,7 @@ fun TempoApp(
     onOpenedDestination: () -> Unit = {},
     openScheduleDate: String? = null,
     onOpenedScheduleDate: () -> Unit = {},
+    pendingTimetableId: String? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
     // Celebrations and streaks are app-wide, and never apply to someone else's timetable.
@@ -190,8 +191,10 @@ fun TempoApp(
                         .mapNotNull { saved -> saved.timetable.person?.let { it to saved.timetable } }
                 }
                 var selectedDate by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
-                LaunchedEffect(openScheduleDate) {
+                LaunchedEffect(openScheduleDate, pendingTimetableId, state.collection?.activeId) {
                     val requested = openScheduleDate ?: return@LaunchedEffect
+                    val pendingId = pendingTimetableId
+                    if (pendingId != null && state.collection?.activeId != pendingId) return@LaunchedEffect
                     if (runCatching { LocalDate.parse(requested) }.isSuccess) {
                         selectedDate = requested
                     }
