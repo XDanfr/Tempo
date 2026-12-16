@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import cc.xdan.tempo.model.*
 
 val LocalExpressiveFeel = compositionLocalOf { ExpressiveFeel.EXPRESSIVE }
+val LocalIsDarkTheme = compositionLocalOf { false }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -37,7 +38,10 @@ fun TempoTheme(appearance: Appearance, content: @Composable () -> Unit) {
             medium = RoundedCornerShape(16.dp), large = RoundedCornerShape(20.dp), extraLarge = RoundedCornerShape(24.dp),
         )
     }
-    CompositionLocalProvider(LocalExpressiveFeel provides appearance.feel) {
+    CompositionLocalProvider(
+        LocalExpressiveFeel provides appearance.feel,
+        LocalIsDarkTheme provides dark,
+    ) {
         MaterialExpressiveTheme(
             colorScheme = animateColorScheme(scheme),
             motionScheme = if (appearance.feel == ExpressiveFeel.EXPRESSIVE) MotionScheme.expressive() else MotionScheme.standard(),

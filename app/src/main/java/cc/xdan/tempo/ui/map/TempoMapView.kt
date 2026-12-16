@@ -7,7 +7,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -15,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import cc.xdan.tempo.design.LocalIsDarkTheme
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
@@ -93,6 +94,9 @@ private fun applyPins(style: Style, places: List<MapPlace>, pinColor: Int) {
     }
 }
 
+internal fun findPlaceById(places: List<MapPlace>, id: String?): MapPlace? =
+    id?.let { targetId -> places.firstOrNull { it.id == targetId } }
+
 @Composable
 fun TempoMapView(
     places: List<MapPlace>,
@@ -104,10 +108,17 @@ fun TempoMapView(
     recenterEpoch: Int = 0,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    val isDark = isSystemInDarkTheme()
+    val isDark = LocalIsDarkTheme.current
     val pinArgb = MaterialTheme.colorScheme.primary.toArgb()
+    val currentPlaces by rememberUpdatedState(places)
+    val currentOnPlaceSelected by rememberUpdatedState(onPlaceSelected)
+    val currentOnMapTap by rememberUpdatedState(onMapTap)
+    val currentPinArgb by rememberUpdatedState(pinArgb)
+    val currentSelectedPlace by rememberUpdatedState(selectedPlace)
+    val currentInitialCenter by rememberUpdatedState(initialCenter)
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var mapView by remember { mutableStateOf<MapView?>(null) }
+    var hasAnimatedInitialCamera by remember { mutableStateOf(false) }
 
     // Forward the lifecycle to the MapView, the way MapLibre requires.
     DisposableEffect(lifecycleOwner) {
@@ -137,26 +148,6 @@ fun TempoMapView(
                 view.onCreate(null)
                 view.getMapAsync { readyMap ->
                     map = readyMap
-                    readyMap.setStyle(
-                        Style.Builder().fromUri(TempoMapStyle.styleUrl(isDark)),
-                    ) { style ->
-                        applyPins(style, places, pinArgb)
-                        val startTarget = selectedPlace ?: initialCenter
-                        readyMap.animateCamera(
-                            CameraUpdateFactory.newCameraPosition(
-                                CameraPosition.Builder()
-                                    .target(
-                                        LatLng(
-                                            startTarget.latitude,
-                                            startTarget.longitude,
-                                        ),
-                                    )
-                                    .zoom(14.5)
-                                    .build(),
-                            ),
-                            800,
-                        )
-                    }
                     readyMap.addOnMapClickListener { latLng ->
                         // Did the tap land on a pin? Query the places layer
                         // at the tapped screen point first.
@@ -166,13 +157,14 @@ fun TempoMapView(
                             point,
                             PLACES_LAYER_ID,
                         )
-                        val hit = tapped.firstOrNull()
-                            ?.getStringProperty("id")
-                            ?.let { id -> places.firstOrNull { it.id == id } }
+                        val hit = findPlaceById(
+                            places = currentPlaces,
+                            id = tapped.firstOrNull()?.getStringProperty("id"),
+                        )
                         if (hit != null) {
-                            onPlaceSelected(hit)
+                            currentOnPlaceSelected(hit)
                         } else {
-                            onMapTap(latLng.latitude, latLng.longitude)
+                            currentOnMapTap(latLng.latitude, latLng.longitude)
                         }
                         true
                     }
@@ -181,12 +173,32 @@ fun TempoMapView(
         },
     )
 
-    // Reload the style when the theme flips, and re-apply the pins.
-    LaunchedEffect(isDark, map, pinArgb) {
+    // Load the style on initial mount and reload when the theme flips, then re-apply the pins.
+    LaunchedEffect(isDark, map) {
         val readyMap = map ?: return@LaunchedEffect
         readyMap.setStyle(
             Style.Builder().fromUri(TempoMapStyle.styleUrl(isDark)),
-        ) { style -> applyPins(style, places, pinArgb) }
+        ) { style ->
+            applyPins(style, currentPlaces, currentPinArgb)
+            if (!hasAnimatedInitialCamera) {
+                hasAnimatedInitialCamera = true
+                val startTarget = currentSelectedPlace ?: currentInitialCenter
+                readyMap.animateCamera(
+                    CameraUpdateFactory.newCameraPosition(
+                        CameraPosition.Builder()
+                            .target(
+                                LatLng(
+                                    startTarget.latitude,
+                                    startTarget.longitude,
+                                ),
+                            )
+                            .zoom(14.5)
+                            .build(),
+                    ),
+                    800,
+                )
+            }
+        }
     }
 
     // Keep the pins in sync when the list changes.
