@@ -280,4 +280,94 @@ describe("cloudSync, shareSync, and social hardening", () => {
       },
     ]);
   });
+
+  it("syncFriendAndGroupTimetables suppresses 410/404 gone-share errors and ignores already-deleted unfriended timetables", async () => {
+    const shareKey = newKey();
+    let storedCollection = createCollection({
+      activeId: "tt-mine",
+      timetables: [
+        { id: "tt-mine", timetable: createTimetable({ name: "Mine", onboarded: true }), updatedAt: 10 },
+        { id: "tt-other", timetable: createTimetable({ name: "Other", onboarded: true }), updatedAt: 10 },
+      ],
+    });
+
+    // Simulate a stale unfriended pointer whose timetable was already removed from collection
+    const friendsStore = new Map<string, string>([["tt:ex-friend", "tt-already-deleted"]]);
+    const unfollowSpy = vi.fn(async () => undefined);
+
+    vi.doMock("../../storage/db", () => ({
+      getTempoDb: vi.fn(async () => ({
+        getAllKeys: vi.fn(async () => Array.from(friendsStore.keys())),
+        get: vi.fn(async (_store: string, k: string) => friendsStore.get(k)),
+        put: vi.fn(async (_store: string, v: string, k: string) => {
+          friendsStore.set(k, v);
+        }),
+        delete: vi.fn(async (_store: string, k: string) => {
+          friendsStore.delete(k);
+        }),
+      })),
+      updateCollectionAtomic: vi.fn(async (fn: (c: TimetableCollection) => TimetableCollection) => {
+        storedCollection = fn(storedCollection);
+        return storedCollection;
+      }),
+    }));
+
+    const { ApiError: FreshApiError } = await import("../api");
+
+    vi.doMock("../shareSync", () => ({
+      ShareStore: {
+        followed: vi.fn(async () => ({})),
+        follow: vi.fn(async () => undefined),
+        unfollow: unfollowSpy,
+      },
+      fetchShareCiphertext: vi.fn(async (id: string) => {
+        if (id === "gone-410") throw new FreshApiError("The owner stopped sharing this timetable.", 410);
+        if (id === "gone-404") throw new FreshApiError("This link has expired or never existed.", 404);
+        throw new FreshApiError("Server error", 500);
+      }),
+    }));
+
+    const { syncFriendAndGroupTimetables } = await import("../social");
+    const res = await syncFriendAndGroupTimetables(
+      [
+        {
+          accountId: "f-410",
+          handle: "alex",
+          displayName: "Alex",
+          identityPub: null,
+          profile: { name: "Alex", level: 1, achievements: 0, link: { id: "gone-410", key: shareKey } },
+        },
+        {
+          accountId: "f-404",
+          handle: "jordan",
+          displayName: "Jordan",
+          identityPub: null,
+          profile: { name: "Jordan", level: 1, achievements: 0, link: { id: "gone-404", key: shareKey } },
+        },
+        {
+          accountId: "f-500",
+          handle: "casey",
+          displayName: "Casey",
+          identityPub: null,
+          profile: { name: "Casey", level: 1, achievements: 0, link: { id: "err-500", key: shareKey } },
+        },
+      ],
+      [],
+      "me",
+    );
+
+    // Stale unfriended entry cleaned up without throwing "Timetable no longer exists"
+    expect(unfollowSpy).toHaveBeenCalledWith("tt-already-deleted");
+    expect(friendsStore.has("tt:ex-friend")).toBe(false);
+    expect(storedCollection.timetables).toHaveLength(2);
+
+    // 410 and 404 gone-share errors are suppressed; only non-gone 500 error is reported
+    expect(res.failures).toEqual([
+      {
+        personName: "Casey",
+        shareId: "err-500",
+        message: "Server error",
+      },
+    ]);
+  });
 });

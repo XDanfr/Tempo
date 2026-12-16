@@ -21,7 +21,7 @@ import {
 } from "../core/model";
 import { getTempoDb, updateCollectionAtomic } from "../storage/db";
 import { openEncryptedProfile, TempoProfile } from "./accounts";
-import { apiRequest, throwApiError } from "./api";
+import { ApiError, apiRequest, throwApiError } from "./api";
 import { fetchShareCiphertext, ShareStore } from "./shareSync";
 
 const utf8Encoder = new TextEncoder();
@@ -635,7 +635,11 @@ export async function syncFriendAndGroupTimetables(
     if (!activeFriendIds.has(accId)) {
       const ttId = await db.get("friends", k);
       if (typeof ttId === "string") {
-        await updateCollectionAtomic((c) => (c.timetables.length > 1 ? removeTimetableFromCollection(c, ttId) : c));
+        await updateCollectionAtomic((c) =>
+          c.timetables.length > 1 && c.timetables.some((t) => t.id === ttId)
+            ? removeTimetableFromCollection(c, ttId)
+            : c,
+        );
         await ShareStore.unfollow(ttId);
       }
       await db.delete("friends", k);
@@ -678,6 +682,9 @@ export async function syncFriendAndGroupTimetables(
       await ShareStore.follow(targetId, link, 0);
       await db.put(storageStore, targetId, prefKey);
     } catch (e) {
+      if (e instanceof ApiError && e.gone) {
+        return;
+      }
       failures.push({
         personName: personName.trim() || "Friend",
         shareId: link.id,

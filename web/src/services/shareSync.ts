@@ -328,7 +328,9 @@ export async function pullFollowedShares(collection: TimetableCollection): Promi
       if (e instanceof ApiError && e.gone) {
         removedNames.push(local.timetable.person ?? local.timetable.name);
         updated = await updateCollectionAtomic((c) =>
-          c.timetables.length > 1 ? removeTimetableFromCollection(c, timetableId) : c,
+          c.timetables.length > 1 && c.timetables.some((t) => t.id === timetableId)
+            ? removeTimetableFromCollection(c, timetableId)
+            : c,
         );
         await ShareStore.unfollow(timetableId);
       } else {
