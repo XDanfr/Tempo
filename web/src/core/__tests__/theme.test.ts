@@ -34,4 +34,19 @@ describe("TempoTheme & SubjectColours", () => {
       }
     }
   });
+
+  it("ensures >= 4.5:1 WCAG AA contrast for onPrimaryContainer on primaryContainer across all 7 presets", () => {
+    const presets = ["FOREST", "MATERIAL_YOU", "OCEAN", "AMBER", "RED", "VIOLET", "ROSE"] as const;
+    for (const preset of presets) {
+      for (const dark of [false, true]) {
+        const scheme = presetColorScheme(preset, dark);
+        const fgArgb = Number.parseInt("ff" + scheme.onPrimaryContainer.slice(1), 16);
+        const bgArgb = Number.parseInt("ff" + scheme.primaryContainer.slice(1), 16);
+        expect(
+          colourContrast(fgArgb, bgArgb),
+          `${preset} (${dark ? "dark" : "light"}) onPrimaryContainer on primaryContainer`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 });

@@ -193,13 +193,15 @@ export function App() {
       onAddSession={() => openAddSession()}
       updateAvailable={updateAvailable}
       onApplyUpdate={() => void applySw?.()}
+      overlay={
+        <CelebrationHost
+          celebrate={progressMode !== "OFF" && (collection?.achievements ?? true) && active.person === null}
+          checkInXp={progressSummary ? progressSummary.xp - achievementBonusXp() : null}
+          level={progressSummary?.level ?? null}
+          scope={collection?.activeId ?? ""}
+        />
+      }
     >
-      <CelebrationHost
-        celebrate={progressMode !== "OFF" && (collection?.achievements ?? true) && active.person === null}
-        checkInXp={progressSummary ? progressSummary.xp - achievementBonusXp() : null}
-        level={progressSummary?.level ?? null}
-        scope={collection?.activeId ?? ""}
-      />
       {error && (
         <div className="tempo-bento-card" style={{ marginBottom: "12px", borderColor: "var(--md-sys-color-error)" }}>
           <strong>Something needs attention</strong>

@@ -49,6 +49,7 @@ interface AppShellProps {
   onAddSession?: () => void;
   updateAvailable: boolean;
   onApplyUpdate: () => void;
+  overlay?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -104,6 +105,7 @@ export function AppShell({
   onAddSession,
   updateAvailable,
   onApplyUpdate,
+  overlay,
   children,
 }: AppShellProps) {
   const {
@@ -192,6 +194,7 @@ export function AppShell({
 
   const effectiveHideChrome = hideChrome || (routeKind === "meetups" && immersiveThread && !isDesktop);
   const inTopBar = !effectiveHideChrome && (routeKind === "now" || routeKind === "timetable" || routeKind === "meetups" || routeKind === "friends");
+  const showFab = !effectiveHideChrome && routeKind === "timetable" && !timetableIsWeek && active !== null && active.person === null;
   const showIosHint = shouldShowIosInstallHint() && !iosHintDismissed;
   const trimmedName = collection?.profileName?.trim() || "";
   const firstName = trimmedName.split(/\s+/)[0] || "";
@@ -218,7 +221,7 @@ export function AppShell({
       motion={appearance.feel === "EXPRESSIVE" ? "expressive" : "standard"}
       strongFocus
     >
-      <div className="tempo-shell">
+      <div className={`tempo-shell${showFab ? " has-fab" : ""}`}>
         {!effectiveHideChrome && (
         <M3eNavRail className="tempo-rail" id="tempo-rail" mode="compact" aria-label="Primary navigation">
           <M3eIconButton toggle aria-label="Expand navigation" slot="header">
@@ -395,7 +398,7 @@ export function AppShell({
           </main>
         </div>
 
-        {!effectiveHideChrome && routeKind === "timetable" && !timetableIsWeek && active && active.person === null && (
+        {showFab && active && (
           <div className="tempo-fab-slot">
             <button
               type="button"
@@ -491,6 +494,8 @@ export function AppShell({
             </div>
           </div>
         )}
+
+        {overlay}
       </div>
     </M3eTheme>
   );
