@@ -59,40 +59,45 @@ export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
 
   const accept = async (asPerson: boolean) => {
     if (!shared || !linkKey) return;
-    const newId = crypto.randomUUID();
-    const sharerName = shared.sharer.trim() || "Friend";
-    const link: ShareLink = { id: shareId, key: linkKey };
+    setError(null);
+    try {
+      const newId = crypto.randomUUID();
+      const sharerName = shared.sharer.trim() || "Friend";
+      const link: ShareLink = { id: shareId, key: linkKey };
 
-    await updateCollectionAtomic((col) => {
-      const existingNames = new Set(col.timetables.map((t) => t.timetable.name));
-      const baseName = asPerson ? `${sharerName} · ${shared.timetable.name}` : shared.timetable.name;
-      let unique = baseName;
-      let i = 2;
-      while (existingNames.has(unique)) {
-        unique = `${baseName} (${i++})`;
+      await updateCollectionAtomic((col) => {
+        const existingNames = new Set(col.timetables.map((t) => t.timetable.name));
+        const baseName = asPerson ? `${sharerName} · ${shared.timetable.name}` : shared.timetable.name;
+        let unique = baseName;
+        let i = 2;
+        while (existingNames.has(unique)) {
+          unique = `${baseName} (${i++})`;
+        }
+        const copy = {
+          ...shared.timetable,
+          onboarded: true,
+          onboardingStep: 3,
+          person: asPerson ? sharerName : null,
+          name: unique,
+        };
+        const added = addTimetableToCollection(col, newId, copy);
+        return asPerson ? selectTimetableInCollection(added, col.activeId) : added;
+      });
+
+      if (asPerson) {
+        await ShareStore.follow(newId, link, 0);
       }
-      const copy = {
-        ...shared.timetable,
-        onboarded: true,
-        onboardingStep: 3,
-        person: asPerson ? sharerName : null,
-        name: unique,
-      };
-      const added = addTimetableToCollection(col, newId, copy);
-      return asPerson ? selectTimetableInCollection(added, col.activeId) : added;
-    });
-
-    if (asPerson) {
-      await ShareStore.follow(newId, link, 0);
+      await refreshFromDb();
+      if (accountId && vaultKey) void syncNow(true);
+      info(asPerson ? `Added ${sharerName}` : `Imported ${shared.timetable.name}`);
+      navigate(asPerson ? "/" : "/timetable");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't save this shared timetable.");
     }
-    await refreshFromDb();
-    if (accountId && vaultKey) void syncNow(true);
-    info(asPerson ? `Added ${sharerName}` : `Imported ${shared.timetable.name}`);
-    navigate(asPerson ? "/" : "/timetable");
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 680, margin: "0 auto" }}>
+    <div className="tempo-narrow-centered">
       <section className="tempo-bento-card">
         {loading ? (
           <>

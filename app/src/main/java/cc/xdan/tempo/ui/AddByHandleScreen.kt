@@ -143,7 +143,7 @@ fun AddByHandleDialog(
         sending = true
         lookupError = null
         scope.launch {
-            runCatching { Accounts.requestByHandle(account, target.handle) }
+            runCatching { Accounts.requestByHandle(account, target.handle, target) }
                 .onSuccess {
                     val updated = target.copy(outgoingRequest = true)
                     match = updated
@@ -163,7 +163,7 @@ fun AddByHandleDialog(
             g.members.mapNotNull { m ->
                 if (m.accountId == account.accountId || m.accountId in friendIds) return@mapNotNull null
                 if (!seen.add(m.accountId)) return@mapNotNull null
-                val memberName = m.entry?.name?.takeIf { it.isNotBlank() } ?: "Member"
+                val memberName = m.displayLabel()
                 memberName to g.name
             }
         }

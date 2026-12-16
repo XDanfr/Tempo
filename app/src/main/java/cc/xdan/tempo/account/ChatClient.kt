@@ -6,7 +6,6 @@ import cc.xdan.tempo.data.ShareCrypto
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONObject
-import java.security.MessageDigest
 import java.util.Base64
 
 /**
@@ -34,8 +33,8 @@ object ChatClient {
     fun dmKey(account: SignedIn, friendProfileKey: String?): String? {
         val mine = Accounts.profileKey(account) ?: return null
         val theirs = friendProfileKey?.takeIf { it.isNotBlank() } ?: return null
-        val material = listOf(mine, theirs).sorted().joinToString(":", prefix = "tempo-dm-v1:")
-        return b64.encodeToString(MessageDigest.getInstance("SHA-256").digest(material.toByteArray()))
+        // tempo-dm-v1 derivation lives in :core:data, pinned by shared vectors.
+        return ShareCrypto.dmKey(mine, theirs)
     }
 
     fun threadKey(context: Context, account: SignedIn, threadId: String): String? {

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { activeTimetable, collectionOwnAppearance, currentMinuteLocal, defaultAppearance, todayIsoLocal } from "../core/model";
 import { overview } from "../core/schedule";
 import { AccountFlowModal } from "../components/AccountFlowModal";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import {
   AddIcon,
   AddLocationIcon,
@@ -25,13 +26,23 @@ import {
   externalMapUrl,
   fetchThreadMessages,
   MapPlace,
+  mergeChatMessages,
   MeetupPin,
   resolveActivePins,
   resolveThreadKey,
   SavedSpotsStore,
   sendThreadMessage,
 } from "../services/chat";
-import { createGroup, fetchFriends, fetchGroups, FriendPerson, GroupSnapshot } from "../services/social";
+import {
+  createGroup,
+  fetchFriends,
+  fetchGroups,
+  FriendPerson,
+  GroupSnapshot,
+  memberDisplayName,
+  refreshOwnGroupEntries,
+} from "../services/social";
+import { runKeyExchange } from "../services/keyExchange";
 import { ShareStore } from "../services/shareSync";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
@@ -104,7 +115,15 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
   }, [activeOwn, todayIso, minute]);
 
   useEffect(() => {
-    void SavedSpotsStore.list().then(setSavedSpots);
+    let cancelled = false;
+    void SavedSpotsStore.list()
+      .then((spots) => {
+        if (!cancelled) setSavedSpots(spots);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Sync immersive header/nav hiding when a thread is open
@@ -133,13 +152,31 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
     return () => window.removeEventListener("tempo:open-drop-pin", onDropPin);
   }, [accountId, vaultKey, activeThreadId, threadsList]);
 
-  const loadThreads = async () => {
+  const loadThreads = async (isCancelled?: () => boolean) => {
     if (!accountId || !vaultKey) return;
     try {
-      const [fSnap, gList]: [{ friends: FriendPerson[] }, GroupSnapshot[]] = await Promise.all([
-        fetchFriends(vaultKey),
+      let [fSnap, gList]: [{ friends: FriendPerson[] }, GroupSnapshot[]] = await Promise.all([
+        fetchFriends(vaultKey, accountId),
         fetchGroups(),
       ]);
+      if (isCancelled?.()) return;
+      // Exchange/repair encryption keys, then re-fetch if anything was
+      // applied so profiles, group entries and thread keys below resolve
+      // with the fresh keys instead of only on next mount.
+      const exchange = await runKeyExchange(accountId, vaultKey, fSnap.friends, gList);
+      if (isCancelled?.()) return;
+      if (exchange.appliedProfileKeys > 0 || exchange.appliedGroupKeys > 0) {
+        [fSnap, gList] = await Promise.all([fetchFriends(vaultKey, accountId), fetchGroups()]);
+        if (isCancelled?.()) return;
+      }
+      if (exchange.pinningWarnings.length > 0) {
+        setError(
+          "A contact's encryption key changed unexpectedly, so Tempo paused sharing keys with them. " +
+            "If they reset their account, remove and re-add them to start fresh.",
+        );
+      }
+      await refreshOwnGroupEntries(gList, accountId, collection?.profileName);
+      if (isCancelled?.()) return;
       setGroups(gList);
       const names: Record<string, string> = { [accountId]: collection?.profileName || "You" };
       for (const f of fSnap.friends) {
@@ -147,7 +184,9 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       }
       for (const g of gList) {
         for (const m of g.members) {
-          if (m.entry?.name) names[m.accountId] = m.entry.name;
+          if (m.accountId === accountId) continue;
+          const label = memberDisplayName(m);
+          if (label !== "Member" || !names[m.accountId]) names[m.accountId] = label;
         }
       }
       setMemberNames(names);
@@ -191,21 +230,30 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
           }
         }),
       );
-      setThreadsList(enriched);
+      if (!isCancelled?.()) setThreadsList(enriched);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't load threads.");
+      if (!isCancelled?.()) setError(e instanceof Error ? e.message : "Couldn't load threads.");
     }
   };
 
   useEffect(() => {
-    void loadThreads();
+    let cancelled = false;
+    void loadThreads(() => cancelled);
+    return () => {
+      cancelled = true;
+    };
   }, [accountId, vaultKey]);
 
   useEffect(() => {
     if (initialThreadId) setActiveThreadId(initialThreadId);
   }, [initialThreadId]);
 
-  // Visible-tab ETag polling every 8s while a thread is open
+  // Visible-tab ETag polling every 4s while a thread is open, plus an
+  // immediate poll on window focus / tab foreground: switching back to
+  // this window does not fire visibilitychange when the tab stayed
+  // "visible" (side-by-side or overlapping windows), so without the focus
+  // trigger a just-sent message from the other side could sit unseen for
+  // most of the poll interval and read as "needs a refresh".
   useEffect(() => {
     if (!accountId || !vaultKey || !activeThreadId) return;
     let cancelled = false;
@@ -221,7 +269,12 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
         const next = await fetchThreadMessages(activeThreadId, key, currentMsgs);
         if (!cancelled) {
           currentMsgs = next;
-          setMessages(next);
+          // Merge into current state rather than replacing it: an
+          // optimistic send that landed while this poll was in flight is
+          // not in `next` yet and must not vanish from view.
+          setMessages((prev) =>
+            mergeChatMessages(prev.filter((m) => m.threadId === activeThreadId), next),
+          );
         }
       } catch {
         // transient poll error
@@ -229,15 +282,38 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
     };
 
     void poll();
-    const interval = window.setInterval(() => void poll(), 8000);
+    const interval = window.setInterval(() => void poll(), 4000);
     const onVis = () => { if (document.visibilityState === "visible") void poll(); };
     document.addEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", onVis);
 
     return () => {
       cancelled = true;
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", onVis);
     };
+  }, [accountId, vaultKey, activeThreadId]);
+
+  // Thread list previews otherwise only load on mount: refresh them when
+  // the window regains focus while no thread is open, so returning to
+  // Tempo shows new-message previews without a manual refresh.
+  useEffect(() => {
+    if (!accountId || !vaultKey || activeThreadId) return;
+    let cancelled = false;
+    const onFocus = () => {
+      if (document.visibilityState === "visible") void loadThreads(() => cancelled);
+    };
+    document.addEventListener("visibilitychange", onFocus);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onFocus);
+      window.removeEventListener("focus", onFocus);
+    };
+    // loadThreads reads accountId/vaultKey/collection from closure; the
+    // account deps below rebind it when those change.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId, vaultKey, activeThreadId]);
 
   const activePins = useMemo(() => resolveActivePins(messages), [messages]);
@@ -250,7 +326,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
   if (!accountId || !vaultKey) {
     const isLocked = Boolean(accountId && !vaultKey);
     return (
-      <div style={{ maxWidth: 680 }}>
+      <div className="tempo-narrow-centered">
         <section className="tempo-account-gate tempo-stagger" style={{ ["--i" as string]: 0 }}>
           <SpinningShapeBadge size={56}>
             <GroupIcon size={24} filled />
@@ -293,7 +369,10 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
     setError(null);
     try {
       const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
-      if (!key) throw new Error("Missing encryption key for this thread.");
+      if (!key)
+          throw new Error(
+            "Waiting for encryption keys — this fixes itself once you've both opened the latest Tempo.",
+          );
       const sent = await sendThreadMessage(activeThreadId, key, { v: 1, type: "text", text: clean });
       setMessages((prev) => [...prev, sent]);
       setComposer("");
@@ -305,47 +384,62 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
   };
 
   const sendPinToThread = async (threadId: string, pin: MeetupPin) => {
-    const key = await resolveThreadKey(accountId, vaultKey, threadId);
-    if (!key) return;
-    const sent = await sendThreadMessage(threadId, key, {
-      v: 1,
-      type: "pin",
-      text: pin.kind === "spot" ? `I'm at ${pin.name}` : `Meet at ${pin.name}?`,
-      pin,
-    });
-    if (activeThreadId === threadId) {
-      setMessages((prev) => [...prev, sent]);
-    } else {
-      info(`Dropped pin at ${pin.name}`);
-      void loadThreads();
+    setError(null);
+    try {
+      const key = await resolveThreadKey(accountId, vaultKey, threadId);
+      if (!key) throw new Error("Missing encryption key for this thread.");
+      const sent = await sendThreadMessage(threadId, key, {
+        v: 1,
+        type: "pin",
+        text: pin.kind === "spot" ? `I'm at ${pin.name}` : `Meet at ${pin.name}?`,
+        pin,
+      });
+      if (activeThreadId === threadId) {
+        setMessages((prev) => [...prev, sent]);
+      } else {
+        info(`Dropped pin at ${pin.name}`);
+        void loadThreads();
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not send pin.");
     }
   };
 
   const sendRsvp = async (pinId: string, rsvp: "going" | "maybe" | "cant_go") => {
     if (!activeThreadId) return;
-    const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
-    if (!key) return;
-    const sent = await sendThreadMessage(activeThreadId, key, {
-      v: 1,
-      type: "rsvp",
-      text: "",
-      replyToPinId: pinId,
-      rsvp,
-    });
-    setMessages((prev) => [...prev, sent]);
+    setError(null);
+    try {
+      const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
+      if (!key) throw new Error("Missing encryption key for this thread.");
+      const sent = await sendThreadMessage(activeThreadId, key, {
+        v: 1,
+        type: "rsvp",
+        text: "",
+        replyToPinId: pinId,
+        rsvp,
+      });
+      setMessages((prev) => [...prev, sent]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not send RSVP.");
+    }
   };
 
   const clearPin = async (pinId: string) => {
     if (!activeThreadId) return;
-    const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
-    if (!key) return;
-    const sent = await sendThreadMessage(activeThreadId, key, {
-      v: 1,
-      type: "pin_clear",
-      text: "",
-      replyToPinId: pinId,
-    });
-    setMessages((prev) => [...prev, sent]);
+    setError(null);
+    try {
+      const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
+      if (!key) throw new Error("Missing encryption key for this thread.");
+      const sent = await sendThreadMessage(activeThreadId, key, {
+        v: 1,
+        type: "pin_clear",
+        text: "",
+        replyToPinId: pinId,
+      });
+      setMessages((prev) => [...prev, sent]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not clear pin.");
+    }
   };
 
   const handleCreateGroup = async () => {
@@ -369,9 +463,46 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
   };
 
   const activeThread = threadsList.find((t) => t.id === activeThreadId) ?? null;
+  const hasOpenThread = Boolean(activeThreadId && activeThread);
 
-  // Open Thread View matching MeetupThreadScreen.kt + Screenshot 1
-  if (activeThreadId && activeThread) {
+  const renderThreadPane = () => {
+    if (!activeThreadId || !activeThread) {
+      return (
+        <div
+          className="tempo-bento-card"
+          style={{
+            minHeight: 360,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            textAlign: "center",
+            gap: 12,
+            padding: "32px 24px",
+          }}
+        >
+          <SpinningShapeBadge size={56} fill="var(--md-sys-color-primary-container)" color="var(--md-sys-color-on-primary-container)">
+            <ChatBubbleIcon size={24} />
+          </SpinningShapeBadge>
+          <div>
+            <strong style={{ fontSize: 18 }}>Select a conversation</strong>
+            <p className="tempo-muted" style={{ margin: "6px 0 0", fontSize: 14, maxWidth: 360 }}>
+              Choose a group or direct thread from the inbox to read messages, drop encrypted pins, and RSVP to meet-ups.
+            </p>
+          </div>
+          {threadsList.length > 0 && (
+            <button
+              type="button"
+              className="tempo-pill-btn tonal"
+              onClick={() => setActiveThreadId(threadsList[0].id)}
+            >
+              Open {threadsList[0].title}
+            </button>
+          )}
+        </div>
+      );
+    }
+
     const isDm = activeThread.kind === "dm";
     const visibleMessages = messages.filter((m) => m.payload.type === "text" || m.payload.type === "pin");
     const safeDeckIdx = activePins.length > 0 ? pinDeckIdx % activePins.length : 0;
@@ -382,10 +513,13 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
         <header className="tempo-chat-header">
           <button
             type="button"
-            className="tempo-icon-pill tempo-pressable"
+            className="tempo-icon-pill tempo-pressable tempo-mobile-only-back"
             style={{ width: 40, height: 40 }}
             aria-label="Back to Meet-ups"
-            onClick={() => setActiveThreadId(null)}
+            onClick={() => {
+              setActiveThreadId(null);
+              void loadThreads();
+            }}
           >
             <ArrowBackIcon size={20} />
           </button>
@@ -712,27 +846,17 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
             <span>Drop meet-up pin</span>
           </button>
         </ModalSheet>
-
-        {mapPickerOpen && dropPinThreadId && (
-          <Suspense fallback={null}>
-            <MapPickerModal
-              open={mapPickerOpen}
-              isDark={isDark}
-              onClose={() => setMapPickerOpen(false)}
-              onSubmitPin={(pin) => void sendPinToThread(dropPinThreadId, pin)}
-            />
-          </Suspense>
-        )}
       </div>
     );
-  }
+  };
 
-  // Meet-ups Hub View
+  // Meet-ups Two-Pane Layout (inbox + active thread on desktop, drill-down on mobile)
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 820 }}>
-      {error && (
-        <div className="tempo-bento-card" style={{ borderColor: "var(--md-sys-color-error)" }}>{error}</div>
-      )}
+    <div className={`tempo-two-pane tempo-meetups-layout ${hasOpenThread ? "has-detail" : "is-root"}`}>
+      <div className="tempo-two-pane-list">
+        {error && (
+          <div className="tempo-bento-card" style={{ borderColor: "var(--md-sys-color-error)" }}>{error}</div>
+        )}
 
       {/* Broadcast your spot (hidden when no friends/groups exist) */}
       {threadsList.length > 0 && (
@@ -911,7 +1035,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
               <button
                 key={g.id}
                 type="button"
-                className="tempo-settings-row"
+                className={`tempo-settings-row ${activeThreadId === g.id ? "is-active-desktop" : ""}`}
                 onClick={() => setActiveThreadId(g.id)}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
@@ -932,6 +1056,11 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
           </div>
         )}
       </section>
+      </div>
+
+      <div className="tempo-two-pane-detail">
+        {renderThreadPane()}
+      </div>
 
       {/* Pick Thread to Drop Pin */}
       <ModalSheet
@@ -990,14 +1119,19 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       </ModalSheet>
 
       {mapPickerOpen && dropPinThreadId && (
-        <Suspense fallback={null}>
-          <MapPickerModal
-            open={mapPickerOpen}
-            isDark={isDark}
-            onClose={() => setMapPickerOpen(false)}
-            onSubmitPin={(pin) => void sendPinToThread(dropPinThreadId, pin)}
-          />
-        </Suspense>
+        <ErrorBoundary
+          title="Map picker couldn't load"
+          onClose={() => setMapPickerOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <MapPickerModal
+              open={mapPickerOpen}
+              isDark={isDark}
+              onClose={() => setMapPickerOpen(false)}
+              onSubmitPin={(pin) => void sendPinToThread(dropPinThreadId, pin)}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </div>
   );

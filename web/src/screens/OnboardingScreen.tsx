@@ -9,6 +9,7 @@ import {
   parseMinute,
   ProgressMode,
   PURPOSE_META,
+  shouldContinueOnboardingAfterAccount,
   Subject,
   suggestedSubjectIcon,
   ThemeMode,
@@ -720,6 +721,12 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
         open={accountModalOpen}
         onClose={() => {
           setAccountModalOpen(false);
+          // Read fresh account state: this closure may predate the
+          // sign-in/register that just completed inside the modal.
+          const { accountId, vaultKey } = useAccountStore.getState();
+          if (shouldContinueOnboardingAfterAccount(currentStepId, accountId, vaultKey)) {
+            setStep(steps.indexOf("purpose"));
+          }
           void syncNow(true);
         }}
       />

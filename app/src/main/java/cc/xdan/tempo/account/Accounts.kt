@@ -10,7 +10,9 @@ import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PublicKeyCredential
 import androidx.credentials.exceptions.CreateCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import android.util.Log
 import androidx.credentials.exceptions.NoCredentialException
+import cc.xdan.tempo.data.IdentityCrypto
 import cc.xdan.tempo.data.ShareCrypto
 import cc.xdan.tempo.data.ShareLink
 import cc.xdan.tempo.share.ShareClient
@@ -111,6 +113,10 @@ object Accounts {
     private val unb64 = Base64.getUrlDecoder()
     /** Fixed PRF input: the passkey turns it into a secret only it can reproduce. */
     private val prfSalt = b64.encodeToString(MessageDigest.getInstance("SHA-256").digest("tempo-vault-v1".toByteArray()))
+    /** Generic warning only — never key material. Guarded for JVM unit tests. */
+    private fun warnLog(message: String) {
+        runCatching { Log.w("Tempo", message) }
+    }
     private fun prfExtension() = JSONObject().put("prf", JSONObject().put("eval", JSONObject().put("first", prfSalt)))
 
     internal suspend fun call(method: String, path: String, json: JSONObject? = null, bytes: ByteArray? = null, session: String? = null,
@@ -283,7 +289,36 @@ object Accounts {
     } catch (e: Exception) { throw AccountException("That recovery code doesn't match. Check it and try again.") }
 
     /** Key for the profile, shared with friends. Derived from the vault key, which itself is never shared. */
-    fun profileKey(account: SignedIn): String? = account.vaultKey?.let { b64.encodeToString(MessageDigest.getInstance("SHA-256").digest((it + "tempo-profile").toByteArray())) }
+    fun profileKey(account: SignedIn): String? = account.vaultKey?.let { ShareCrypto.profileKey(it) }
+
+    /**
+     * Publishes this account's X25519 identity public key (derived from the
+     * vault key; the seed never leaves the device) so friends and group
+     * members can seal key wraps to it. Fire-and-forget: never throws and
+     * must never block sign-in. Returns false without publishing when the
+     * vault is locked/blocked (there is nothing correct to publish), on an
+     * old server without identity support (404, retry on a later sync), and
+     * on 409 — a different key is already published (first-write-wins
+     * server-side), which is logged and never overwritten.
+     */
+    suspend fun publishIdentity(account: SignedIn): Boolean {
+        val vaultKey = account.vaultKey ?: return false
+        return try {
+            val publicKey = IdentityCrypto.identityPublicKey(vaultKey)
+            val (code, _) = callJson("PUT", "/me/identity", JSONObject().put("publicKey", publicKey), account.session)
+            when (code) {
+                204, 200 -> true
+                404 -> false // Old server: identity exchange unavailable yet.
+                409 -> {
+                    warnLog("A different identity key is already published for this account; keeping the existing one.")
+                    false
+                }
+                else -> false
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
 
     suspend fun saveProfile(account: SignedIn, profile: Profile) {
         val key = profileKey(account) ?: return
@@ -320,6 +355,8 @@ object Accounts {
         val profile: Profile?,
         val handle: String? = null,
         val displayName: String? = null,
+        /** Published X25519 identity public key; null on old clients/servers. */
+        val identityPub: String? = null,
     )
     data class Request(
         val id: String,
@@ -328,6 +365,7 @@ object Accounts {
         val profile: Profile?,
         val handle: String? = null,
         val displayName: String? = null,
+        val identityPub: String? = null,
     )
     data class Friends(val friends: List<Person>, val incoming: List<Request>, val outgoing: Set<String>)
     data class HandleProfile(
@@ -337,10 +375,18 @@ object Accounts {
         val isFriend: Boolean = false,
         val isSelf: Boolean = false,
         val outgoingRequest: Boolean = false,
+        val identityPub: String? = null,
     )
 
     private fun openProfile(blob: String?, key: String?): Profile? =
         if (blob == null || key == null || blob == "null") null else runCatching { Profile.fromJson(ShareCrypto.open(unb64.decode(blob), key)) }.getOrNull()
+
+    private fun JSONObject.optCleanString(field: String): String? =
+        optString(field).takeIf { it.isNotBlank() && it != "null" }
+
+    /** Identity public key from a server object; absent/invalid on old servers or clients. */
+    private fun JSONObject.optIdentityPub(): String? =
+        optCleanString("identityPub")?.takeIf { IdentityCrypto.isValidKeyB64(it) }
 
     /** A new invite link; the fragment carries this account's profile key, so only people you send it to can read your profile. */
     suspend fun invite(account: SignedIn): String {
@@ -368,19 +414,41 @@ object Accounts {
         val friends = json.getJSONArray("friends").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
             .map { obj ->
                 val id = obj.getString("accountId")
-                val handle = obj.optString("handle").takeIf { s -> s.isNotBlank() && s != "null" }
-                val displayName = obj.optString("displayName").takeIf { s -> s.isNotBlank() && s != "null" }
+                val handle = obj.optCleanString("handle")
+                val displayName = obj.optCleanString("displayName")
                 val prof = openProfile(obj.optString("profile"), keys[id])
                     ?: displayName?.let { Profile(it, 1, 0, null) }
-                Person(id, prof, handle, displayName)
+                Person(id, prof, handle, displayName, obj.optIdentityPub())
             }
         val incoming = json.getJSONArray("incoming").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.map { r ->
-            val theirKey = mine?.let { k -> runCatching { String(ShareCrypto.open(unb64.decode(r.getString("payload")), k)) }.getOrNull() }
-            val handle = r.optString("handle").takeIf { s -> s.isNotBlank() && s != "null" }
-            val displayName = r.optString("displayName").takeIf { s -> s.isNotBlank() && s != "null" }
+            val payload = r.optString("payload").takeIf { it.isNotEmpty() && it != "null" }
+            val theirKey = when {
+                payload == null -> null
+                IdentityCrypto.isSealedWire(payload) -> {
+                    // Handle request: profile key sealed to my identity key. A
+                    // failed open is not fatal — after accept, both sides'
+                    // reconcilers deposit profile-key wraps in both directions
+                    // (the request payload is only a fast path).
+                    account.vaultKey?.let { vaultKey ->
+                        runCatching {
+                            IdentityCrypto.openSealed(
+                                IdentityCrypto.identitySeed(vaultKey), payload,
+                                IdentityCrypto.KIND_PROFILE_KEY, r.getString("accountId"), account.accountId, "",
+                            )
+                        }.getOrNull()
+                    }
+                }
+                else -> mine?.let { k ->
+                    // Legacy invite request: profile key sealed under my profile key.
+                    runCatching { String(ShareCrypto.open(unb64.decode(payload), k)) }.getOrNull()
+                        ?.takeIf { IdentityCrypto.isValidKeyB64(it) }
+                }
+            }
+            val handle = r.optCleanString("handle")
+            val displayName = r.optCleanString("displayName")
             val prof = openProfile(r.optString("profile"), theirKey)
                 ?: displayName?.let { Profile(it, 1, 0, null) }
-            Request(r.getString("id"), r.getString("accountId"), theirKey, prof, handle, displayName)
+            Request(r.getString("id"), r.getString("accountId"), theirKey, prof, handle, displayName, r.optIdentityPub())
         }
         val outgoing = json.getJSONArray("outgoing").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("accountId") }.toSet() }
         return Friends(friends, incoming, outgoing)
@@ -433,12 +501,34 @@ object Accounts {
             isFriend = j.optBoolean("isFriend"),
             isSelf = j.optBoolean("isSelf"),
             outgoingRequest = j.optBoolean("outgoingRequest"),
+            identityPub = j.optIdentityPub(),
         )
     }
 
-    suspend fun requestByHandle(account: SignedIn, handle: String): String {
+    /**
+     * Sealed profile-key payload for a handle request, or null when the
+     * recipient has not published an identity key (old client/server) or this
+     * vault is locked. The request then goes out with no payload exactly as
+     * before; the key-exchange reconciler heals it after they update.
+     */
+    internal fun sealedProfilePayload(account: SignedIn, recipient: HandleProfile?): String? {
+        val pub = recipient?.identityPub?.takeIf { IdentityCrypto.isValidKeyB64(it) } ?: return null
+        val mine = profileKey(account) ?: return null
+        return runCatching {
+            IdentityCrypto.sealKey(
+                pub, IdentityCrypto.KIND_PROFILE_KEY, account.accountId, recipient.accountId, "", mine,
+            )
+        }.getOrNull()
+    }
+
+    suspend fun requestByHandle(account: SignedIn, handle: String, recipient: HandleProfile? = null): String {
         val clean = normalizeHandle(handle)
-        val (code, body) = callJson("POST", "/friends/request", JSONObject().put("handle", clean), account.session)
+        // Seal my profile key to the recipient's identity key when known.
+        // Lookup/seal failure must not block the request itself.
+        val target = recipient ?: runCatching { lookupHandle(account, clean) }.getOrNull()
+        val payload = sealedProfilePayload(account, target)
+        val request = JSONObject().put("handle", clean).apply { payload?.let { put("payload", it) } }
+        val (code, body) = callJson("POST", "/friends/request", request, account.session)
         if (code != 200 && code != 201) fail(code, body)
         return JSONObject(body).getString("accountId")
     }
@@ -454,7 +544,26 @@ object Accounts {
             }
         }
     }
-    data class GroupMember(val accountId: String, val entry: GroupEntry?)
+    data class GroupMember(
+        val accountId: String,
+        val entry: GroupEntry?,
+        val identityPub: String? = null,
+        val handle: String? = null,
+        val displayName: String? = null,
+    ) {
+        /**
+         * Member label fallback: entry name -> displayName -> @handle ->
+         * "Member". A baked-in entry name of literally "Member" (empty
+         * profile name at join) counts as missing when a better label exists.
+         */
+        fun displayLabel(): String {
+            val entryName = entry?.name?.trim()?.takeIf { it.isNotEmpty() }
+            if (entryName != null && entryName != "Member") return entryName
+            displayName?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+            handle?.trim()?.takeIf { it.isNotEmpty() }?.let { return "@$it" }
+            return entryName ?: "Member"
+        }
+    }
     data class Group(val id: String, val name: String, val ownerId: String, val isOwner: Boolean, val rev: Long, val members: List<GroupMember>)
 
     private fun openString(blob: String?, key: String?): String? =
@@ -477,7 +586,13 @@ object Accounts {
             val mArr = g.getJSONArray("members")
             val members = (0 until mArr.length()).map { j ->
                 val m = mArr.getJSONObject(j)
-                GroupMember(m.getString("accountId"), openEntry(m.optString("entryBlob"), key))
+                GroupMember(
+                    m.getString("accountId"),
+                    openEntry(m.optString("entryBlob"), key),
+                    m.optIdentityPub(),
+                    m.optCleanString("handle"),
+                    m.optCleanString("displayName"),
+                )
             }
             Group(id, name, g.getString("ownerId"), g.optBoolean("isOwner"), g.optLong("rev", 1L), members)
         }
@@ -505,6 +620,34 @@ object Accounts {
         if (code != 200) fail(code, body)
     }
 
+    /**
+     * Refreshes my own encrypted entry in each group when my name has changed
+     * since create/join (entry names were previously baked in forever,
+     * including the placeholder "Member"). Only groups whose key I hold can
+     * be updated; the existing entry link is preserved. Best-effort per
+     * group; returns the groups with my entry updated locally so callers
+     * render fresh values without a refetch.
+     */
+    suspend fun refreshOwnGroupEntries(
+        account: SignedIn,
+        groups: List<Group>,
+        keys: Map<String, String>,
+        profileName: String?,
+    ): List<Group> {
+        val name = profileName?.trim()?.takeIf { it.isNotEmpty() && it != "Member" } ?: return groups
+        return groups.map { group ->
+            val groupKey = keys[group.id] ?: return@map group
+            val own = group.members.firstOrNull { it.accountId == account.accountId } ?: return@map group
+            if (own.entry?.name == name) return@map group
+            val entry = GroupEntry(name, own.entry?.link)
+            runCatching { updateGroupEntry(account, group.id, groupKey, entry) }
+                .map {
+                    group.copy(members = group.members.map { if (it.accountId == account.accountId) it.copy(entry = entry) else it })
+                }
+                .getOrDefault(group)
+        }
+    }
+
     suspend fun leaveGroup(account: SignedIn, groupId: String) {
         val (code, body) = callJson("POST", "/groups/$groupId/leave", JSONObject(), account.session)
         if (code != 204) fail(code, body)
@@ -518,6 +661,88 @@ object Accounts {
     suspend fun deleteGroup(account: SignedIn, groupId: String) {
         val (code, body) = callJson("DELETE", "/groups/$groupId", session = account.session)
         if (code != 204) fail(code, body)
+    }
+
+    // ---- Key wraps (sealed-box mailbox; see KeyExchange) ----
+
+    /** A sealed key wrap addressed to me, as stored by the server. Blob is opaque `x1.…`. */
+    data class KeyWrap(val id: String, val fromAccount: String, val kind: String, val contextId: String, val blob: String)
+
+    /** A sealed key wrap to deposit for another account. */
+    data class OutgoingWrap(val toAccount: String, val kind: String, val contextId: String, val blob: String)
+
+    /**
+     * Result of a wrap deposit batch: per-wrap acceptance in request order,
+     * [unavailable] for an old server (404), or accepted == null for a
+     * transient failure (no sent-markers recorded, so a later run retries).
+     */
+    data class PostWrapsResult(val accepted: List<Boolean>?, val unavailable: Boolean = false)
+
+    /** Result of collecting wraps: [unavailable] old server, [rateLimited] retry later. */
+    data class GetWrapsResult(val wraps: List<KeyWrap>, val unavailable: Boolean = false, val rateLimited: Boolean = false)
+
+    suspend fun postKeyWraps(account: SignedIn, wraps: List<OutgoingWrap>): PostWrapsResult {
+        if (wraps.isEmpty()) return PostWrapsResult(emptyList())
+        val payload = JSONObject().put("wraps", JSONArray().apply {
+            wraps.forEach { w ->
+                put(JSONObject()
+                    .put("toAccount", w.toAccount)
+                    .put("kind", w.kind)
+                    .apply { if (w.contextId.isNotEmpty()) put("contextId", w.contextId) }
+                    .put("blob", w.blob))
+            }
+        })
+        val (code, body) = try {
+            callJson("POST", "/key-wraps", payload, account.session)
+        } catch (e: Exception) {
+            return PostWrapsResult(null)
+        }
+        if (code == 404) return PostWrapsResult(null, unavailable = true)
+        if (code != 200 && code != 201 && code != 204) return PostWrapsResult(null)
+        if (code == 204) return PostWrapsResult(wraps.map { true })
+        val results = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull()
+            ?: return PostWrapsResult(wraps.map { true })
+        return PostWrapsResult(wraps.indices.map { i ->
+            val r = results.optJSONObject(i) ?: return@map false
+            when {
+                r.has("accepted") -> r.optBoolean("accepted")
+                r.has("ok") -> r.optBoolean("ok")
+                else -> !r.has("error") || r.isNull("error")
+            }
+        })
+    }
+
+    suspend fun getKeyWraps(account: SignedIn): GetWrapsResult {
+        val (code, body) = try {
+            callJson("GET", "/key-wraps", session = account.session)
+        } catch (e: Exception) {
+            return GetWrapsResult(emptyList())
+        }
+        if (code == 404) return GetWrapsResult(emptyList(), unavailable = true)
+        if (code == 429) return GetWrapsResult(emptyList(), rateLimited = true)
+        if (code != 200) return GetWrapsResult(emptyList())
+        val arr = runCatching { JSONObject(body).optJSONArray("wraps") }.getOrNull()
+            ?: return GetWrapsResult(emptyList())
+        val wraps = (0 until arr.length()).mapNotNull { i ->
+            val w = arr.optJSONObject(i) ?: return@mapNotNull null
+            val id = w.optCleanString("id") ?: return@mapNotNull null
+            val from = w.optCleanString("fromAccount") ?: return@mapNotNull null
+            val kind = w.optCleanString("kind") ?: return@mapNotNull null
+            val blob = w.optCleanString("blob") ?: return@mapNotNull null
+            KeyWrap(id, from, kind, w.optString("contextId").takeIf { it != "null" } ?: "", blob)
+        }
+        return GetWrapsResult(wraps)
+    }
+
+    /** Acks a collected wrap. Idempotent server-side; failure just re-collects next run. */
+    suspend fun ackKeyWrap(account: SignedIn, wrapId: String): Boolean {
+        val encoded = java.net.URLEncoder.encode(wrapId, "UTF-8")
+        val (code, _) = try {
+            callJson("DELETE", "/key-wraps/$encoded", session = account.session)
+        } catch (e: Exception) {
+            return false
+        }
+        return code == 204 || code == 200 || code == 404
     }
 
     // ---- Passkeys, recovery & sessions ----

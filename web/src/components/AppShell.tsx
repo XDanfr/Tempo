@@ -16,6 +16,7 @@ import {
 import { achievementBonusXp } from "../core/achievements";
 import { Progress } from "../core/schedule";
 import { applyTempoTheme, resolveDarkMode } from "../design/theme";
+import { publishDisplayName } from "../services/profilePublish";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
 import {
@@ -62,6 +63,21 @@ function useSystemDark(): boolean {
     return () => mq.removeEventListener("change", onChange);
   }, []);
   return dark;
+}
+
+function useIsDesktop(): boolean {
+  const [desktop, setDesktop] = useState(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(min-width: 840px) and (min-height: 500px)").matches
+      : false,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 840px) and (min-height: 500px)");
+    const onChange = (e: MediaQueryListEvent) => setDesktop(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  return desktop;
 }
 
 function shouldShowIosInstallHint(): boolean {
@@ -111,6 +127,7 @@ export function AppShell({
   const isSignedInUnlocked = Boolean(accountId && vaultKey);
 
   const systemDark = useSystemDark();
+  const isDesktop = useIsDesktop();
   const [fabExtended, setFabExtended] = useState(true);
   const themeRef = useRef<M3eThemeElement | null>(null);
   const [iosHintDismissed, setIosHintDismissed] = useState(() => {
@@ -137,6 +154,21 @@ export function AppShell({
     applyTempoTheme(appearance, systemDark, themeRef.current);
   }, [appearance, systemDark]);
 
+  // Keep the published display name current (encrypted profile + handle
+  // display_name), mirroring Android. Runs on sign-in/unlock too, so
+  // stale "Tempo user" rows self-heal. Debounced like Android's 1s delay.
+  const profileName = collection?.profileName ?? "";
+  const collectionRef = useRef(collection);
+  collectionRef.current = collection;
+  useEffect(() => {
+    if (!accountId || !vaultKey || !profileName.trim()) return;
+    const timer = window.setTimeout(() => {
+      const latest = collectionRef.current;
+      if (latest) void publishDisplayName(vaultKey, latest).catch(() => {});
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [accountId, vaultKey, profileName]);
+
   // Global keyboard shortcuts for desktop (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -158,7 +190,7 @@ export function AppShell({
     return () => window.clearTimeout(timer);
   }, [feedback, dismissFeedback]);
 
-  const effectiveHideChrome = hideChrome || (routeKind === "meetups" && immersiveThread);
+  const effectiveHideChrome = hideChrome || (routeKind === "meetups" && immersiveThread && !isDesktop);
   const inTopBar = !effectiveHideChrome && (routeKind === "now" || routeKind === "timetable" || routeKind === "meetups" || routeKind === "friends");
   const showIosHint = shouldShowIosInstallHint() && !iosHintDismissed;
   const trimmedName = collection?.profileName?.trim() || "";

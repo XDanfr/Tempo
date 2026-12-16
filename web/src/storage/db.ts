@@ -45,7 +45,7 @@ let collectionMutex: Promise<unknown> = Promise.resolve();
 
 export function getTempoDb(): Promise<IDBPDatabase<TempoDbSchema>> {
   if (!dbPromise) {
-    dbPromise = openDB<TempoDbSchema>(DB_NAME, DB_VERSION, {
+    const pending = openDB<TempoDbSchema>(DB_NAME, DB_VERSION, {
       upgrade(db) {
         const stores = [
           "collection",
@@ -63,19 +63,23 @@ export function getTempoDb(): Promise<IDBPDatabase<TempoDbSchema>> {
           }
         }
       },
+      terminated() {
+        if (dbPromise === pending) {
+          dbPromise = null;
+        }
+      },
+    }).catch((err) => {
+      if (dbPromise === pending) {
+        dbPromise = null;
+      }
+      throw err;
     });
+    dbPromise = pending;
   }
   return dbPromise;
 }
 
-export async function readCollection(): Promise<TimetableCollection> {
-  const db = await getTempoDb();
-  const existing = await db.get("collection", "primary");
-  if (!existing) {
-    const fresh = createCollection();
-    await db.put("collection", fresh, "primary");
-    return fresh;
-  }
+function decodeStoredCollection(existing: TimetableCollection): TimetableCollection {
   try {
     return decodeCollection(JSON.stringify(existing));
   } catch {
@@ -84,12 +88,38 @@ export async function readCollection(): Promise<TimetableCollection> {
   }
 }
 
+async function readOrSeedCollectionLocked(
+  db: IDBPDatabase<TempoDbSchema>,
+): Promise<TimetableCollection> {
+  const existing = await db.get("collection", "primary");
+  if (!existing) {
+    const fresh = createCollection();
+    await db.put("collection", fresh, "primary");
+    return fresh;
+  }
+  return decodeStoredCollection(existing);
+}
+
+export async function readCollection(): Promise<TimetableCollection> {
+  const db = await getTempoDb();
+  const existing = await db.get("collection", "primary");
+  if (existing) {
+    return decodeStoredCollection(existing);
+  }
+  const task = collectionMutex.then(async () => {
+    const lockedDb = await getTempoDb();
+    return readOrSeedCollectionLocked(lockedDb);
+  });
+  collectionMutex = task.catch(() => undefined);
+  return task;
+}
+
 export function updateCollectionAtomic(
   transform: (current: TimetableCollection) => TimetableCollection,
 ): Promise<TimetableCollection> {
   const task = collectionMutex.then(async () => {
     const db = await getTempoDb();
-    const current = await readCollection();
+    const current = await readOrSeedCollectionLocked(db);
     const next = transform(current);
     validateCollection(next);
     await db.put("collection", next, "primary");

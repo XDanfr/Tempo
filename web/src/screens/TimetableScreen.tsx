@@ -140,7 +140,17 @@ export function TimetableScreen({
       setGroups([]);
       return;
     }
-    void fetchGroups().then(setGroups).catch(() => setGroups([]));
+    let cancelled = false;
+    void fetchGroups()
+      .then((list) => {
+        if (!cancelled) setGroups(list);
+      })
+      .catch(() => {
+        if (!cancelled) setGroups([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [accountId, vaultKey]);
 
   // Desktop left/right day stepping
@@ -344,76 +354,82 @@ export function TimetableScreen({
             )}
           </div>
 
-          {/* Week Strip (swipe left/right shifts by 7 days) */}
-          <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-            <button
-              type="button"
-              className="tempo-icon-pill"
-              style={{ width: 30, height: 30, flexShrink: 0 }}
-              aria-label="Previous week"
-              onClick={() => setSelectedDate(addDaysIso(selectedDate, -7))}
-            >
-              ‹
-            </button>
-            <SwipePager
-              pageKey={mondayIso}
-              onStep={(delta) => setSelectedDate(addDaysIso(selectedDate, delta * 7))}
-              style={{ flex: 1 }}
-              ariaLabel="Week strip"
-              renderPage={(offset) => {
-                const paneMonday = addDaysIso(mondayIso, offset * 7);
-                const paneDates = Array.from({ length: 7 }, (_, i) => addDaysIso(paneMonday, i));
-                return (
-                  <div className="tempo-week-strip">
-                    {paneDates.map((d, idx) => {
-                      const selected = d === selectedDate;
-                      const today = d === todayIso;
-                      const dayNum = Number(d.slice(8, 10));
-                      const rawDots = ScheduleResolver.resolveDate(timetable, d)
-                        .filter((b): b is Extract<ScheduleBlock, { kind: "lesson" }> => b.kind === "lesson")
-                        .map((b) => argbToHex(b.subject.colour));
-                      const dayDots = Array.from(new Set(rawDots)).slice(0, 3);
-                      return (
-                        <button
-                          key={d}
-                          type="button"
-                          className={`tempo-day-pill ${selected ? "is-selected" : ""} ${today ? "is-today" : ""}`}
-                          onClick={() => setSelectedDate(d)}
-                          aria-label={displayDate(d)}
-                          aria-pressed={selected}
-                        >
-                          <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.78 }}>{WEEKDAYS_INITIAL[idx]}</span>
-                          <span className="tempo-day-circle" style={{ width: "min(40px, 100%)", height: "auto" }}>{dayNum}</span>
-                          <span className="tempo-day-dots" aria-hidden="true">
-                            {dayDots.map((hex, di) => (
-                              <span key={di} className="tempo-day-dot" style={{ background: hex }} />
-                            ))}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                );
-              }}
-            />
-            <button
-              type="button"
-              className="tempo-icon-pill"
-              style={{ width: 30, height: 30, flexShrink: 0 }}
-              aria-label="Next week"
-              onClick={() => setSelectedDate(addDaysIso(selectedDate, 7))}
-            >
-              ›
-            </button>
-          </div>
+          <div className="tempo-timetable-day-grid">
+            <div className="tempo-timetable-day-sidebar">
+              {/* Week Strip (swipe left/right shifts by 7 days) */}
+              <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                <button
+                  type="button"
+                  className="tempo-icon-pill"
+                  style={{ width: 30, height: 30, flexShrink: 0 }}
+                  aria-label="Previous week"
+                  onClick={() => setSelectedDate(addDaysIso(selectedDate, -7))}
+                >
+                  ‹
+                </button>
+                <SwipePager
+                  pageKey={mondayIso}
+                  onStep={(delta) => setSelectedDate(addDaysIso(selectedDate, delta * 7))}
+                  style={{ flex: 1 }}
+                  ariaLabel="Week strip"
+                  renderPage={(offset) => {
+                    const paneMonday = addDaysIso(mondayIso, offset * 7);
+                    const paneDates = Array.from({ length: 7 }, (_, i) => addDaysIso(paneMonday, i));
+                    return (
+                      <div className="tempo-week-strip">
+                        {paneDates.map((d, idx) => {
+                          const selected = d === selectedDate;
+                          const today = d === todayIso;
+                          const dayNum = Number(d.slice(8, 10));
+                          const rawDots = ScheduleResolver.resolveDate(timetable, d)
+                            .filter((b): b is Extract<ScheduleBlock, { kind: "lesson" }> => b.kind === "lesson")
+                            .map((b) => argbToHex(b.subject.colour));
+                          const dayDots = Array.from(new Set(rawDots)).slice(0, 3);
+                          return (
+                            <button
+                              key={d}
+                              type="button"
+                              className={`tempo-day-pill ${selected ? "is-selected" : ""} ${today ? "is-today" : ""}`}
+                              onClick={() => setSelectedDate(d)}
+                              aria-label={displayDate(d)}
+                              aria-pressed={selected}
+                            >
+                              <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.78 }}>{WEEKDAYS_INITIAL[idx]}</span>
+                              <span className="tempo-day-circle" style={{ width: "min(40px, 100%)", height: "auto" }}>{dayNum}</span>
+                              <span className="tempo-day-dots" aria-hidden="true">
+                                {dayDots.map((hex, di) => (
+                                  <span key={di} className="tempo-day-dot" style={{ background: hex }} />
+                                ))}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  }}
+                />
+                <button
+                  type="button"
+                  className="tempo-icon-pill"
+                  style={{ width: 30, height: 30, flexShrink: 0 }}
+                  aria-label="Next week"
+                  onClick={() => setSelectedDate(addDaysIso(selectedDate, 7))}
+                >
+                  ›
+                </button>
+              </div>
+            </div>
 
-          {/* Day Timeline SwipePager (renders previous, current, next day side by side) */}
-          <SwipePager
-            pageKey={selectedDate}
-            onStep={(delta) => setSelectedDate(addDaysIso(selectedDate, delta))}
-            ariaLabel="Day timetable"
-            renderPage={(offset) => renderDayPane(addDaysIso(selectedDate, offset), offset === 0)}
-          />
+            <div className="tempo-timetable-day-main">
+              {/* Day Timeline SwipePager (renders previous, current, next day side by side) */}
+              <SwipePager
+                pageKey={selectedDate}
+                onStep={(delta) => setSelectedDate(addDaysIso(selectedDate, delta))}
+                ariaLabel="Day timetable"
+                renderPage={(offset) => renderDayPane(addDaysIso(selectedDate, offset), offset === 0)}
+              />
+            </div>
+          </div>
         </>
       ) : (
         /* Week View matching WeekScreen.kt */

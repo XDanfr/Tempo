@@ -230,10 +230,13 @@ describe("computeWeekSummary", () => {
           isOwner: true,
           rev: 1,
           members: [
-            { accountId: "acc-me", entry: null },
+            { accountId: "acc-me", entry: null, identityPub: null, handle: null, displayName: null },
             {
               accountId: "acc-alex",
               entry: { name: "Alex", link: { id: "share-alex", key: "k-alex" } },
+              identityPub: null,
+              handle: null,
+              displayName: null,
             },
           ],
         },

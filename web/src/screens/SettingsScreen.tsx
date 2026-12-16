@@ -101,13 +101,27 @@ export function SettingsScreen({
     void setOwnAppearance({ ...appearance, ...patch });
   };
 
-  if (page === "appearance") {
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 680 }}>
-        <button type="button" className="tempo-pill-btn outlined" style={{ alignSelf: "flex-start" }} onClick={() => setPage("root")}>
-          ← Settings
-        </button>
-        <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+  const activeDayAbbrs = timetable.days
+    .slice()
+    .sort((a, b) => a.day - b.day)
+    .map((d) => DAY_ABBR[d.day - 1])
+    .join(" ");
+
+  const activeSection: Exclude<SubPage, "root"> = page === "root" ? "appearance" : page;
+
+  const renderDetailPanel = () => {
+    if (activeSection === "appearance") {
+      return (
+        <>
+          <button
+            type="button"
+            className="tempo-pill-btn outlined tempo-mobile-only-back"
+            style={{ alignSelf: "flex-start" }}
+            onClick={() => setPage("root")}
+          >
+            ← Settings
+          </button>
+          <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <h2 style={{ margin: 0 }}>Appearance</h2>
 
           <div className="tempo-field">
@@ -224,17 +238,22 @@ export function SettingsScreen({
             <span className={`tempo-switch ${appearance.showLocations ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
           </button>
         </section>
-      </div>
-    );
-  }
+        </>
+      );
+    }
 
-  if (page === "progress") {
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 680 }}>
-        <button type="button" className="tempo-pill-btn outlined" style={{ alignSelf: "flex-start" }} onClick={() => setPage("root")}>
-          ← Settings
-        </button>
-        <div className="tempo-settings-list">
+    if (activeSection === "progress") {
+      return (
+        <>
+          <button
+            type="button"
+            className="tempo-pill-btn outlined tempo-mobile-only-back"
+            style={{ alignSelf: "flex-start" }}
+            onClick={() => setPage("root")}
+          >
+            ← Settings
+          </button>
+          <div className="tempo-settings-list">
           {([
             ["OFF", "Off"],
             ["CELEBRATIONS", "Celebrations"],
@@ -265,23 +284,28 @@ export function SettingsScreen({
             <span>Achievement notices</span>
             <span className={`tempo-switch ${achievementsOn && progressMode !== "OFF" ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
           </button>
-        </div>
-      </div>
-    );
-  }
+          </div>
+        </>
+      );
+    }
 
-  if (page === "dates") {
-    const highestAssignedWeek = Math.max(
-      0,
-      ...timetable.sessions.map((s) => s.cycleWeek ?? 0),
-      ...timetable.breaks.map((b) => b.cycleWeek ?? 0),
-    );
+    if (activeSection === "dates") {
+      const highestAssignedWeek = Math.max(
+        0,
+        ...timetable.sessions.map((s) => s.cycleWeek ?? 0),
+        ...timetable.breaks.map((b) => b.cycleWeek ?? 0),
+      );
 
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 680 }}>
-        <button type="button" className="tempo-pill-btn outlined" style={{ alignSelf: "flex-start" }} onClick={() => setPage("root")}>
-          ← Settings
-        </button>
+      return (
+        <>
+          <button
+            type="button"
+            className="tempo-pill-btn outlined tempo-mobile-only-back"
+            style={{ alignSelf: "flex-start" }}
+            onClick={() => setPage("root")}
+          >
+            ← Settings
+          </button>
 
         <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <h2 style={{ margin: 0 }}>Week cycle</h2>
@@ -448,17 +472,22 @@ export function SettingsScreen({
             </div>
           ))}
         </section>
-      </div>
-    );
-  }
+        </>
+      );
+    }
 
-  if (page === "hours") {
-    return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 680 }}>
-        <button type="button" className="tempo-pill-btn outlined" style={{ alignSelf: "flex-start" }} onClick={() => setPage("root")}>
-          ← Settings
-        </button>
-        <div className="tempo-settings-list">
+    if (activeSection === "hours") {
+      return (
+        <>
+          <button
+            type="button"
+            className="tempo-pill-btn outlined tempo-mobile-only-back"
+            style={{ alignSelf: "flex-start" }}
+            onClick={() => setPage("root")}
+          >
+            ← Settings
+          </button>
+          <div className="tempo-settings-list">
           {DAY_NAMES.map((dayName, idx) => {
             const day = idx + 1;
             const entry = timetable.days.find((d) => d.day === day);
@@ -519,15 +548,19 @@ export function SettingsScreen({
               </div>
             );
           })}
-        </div>
-      </div>
-    );
-  }
+          </div>
+        </>
+      );
+    }
 
-  if (page === "periods") {
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 680 }}>
-        <button type="button" className="tempo-pill-btn outlined" style={{ alignSelf: "flex-start" }} onClick={() => setPage("root")}>
+      <>
+        <button
+          type="button"
+          className="tempo-pill-btn outlined tempo-mobile-only-back"
+          style={{ alignSelf: "flex-start" }}
+          onClick={() => setPage("root")}
+        >
           ← Settings
         </button>
         <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -597,116 +630,136 @@ export function SettingsScreen({
             </div>
           ))}
         </section>
-      </div>
+      </>
     );
-  }
-
-  const activeDayAbbrs = timetable.days
-    .slice()
-    .sort((a, b) => a.day - b.day)
-    .map((d) => DAY_ABBR[d.day - 1])
-    .join(" ");
+  };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 680 }}>
-      <div className="tempo-field-label" style={{ color: "var(--md-sys-color-primary)", marginBottom: -4 }}>App</div>
-      <div className="tempo-settings-list">
-        <button type="button" className="tempo-settings-row" onClick={() => setPage("appearance")}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <PaletteIcon size={19} />
-            <div>
-              <div style={{ fontWeight: 700 }}>Appearance</div>
-              <div className="tempo-muted" style={{ fontSize: 13 }}>
-                {humanPreset(appearance.preset)} · {humanMode(appearance.mode)}
-              </div>
-            </div>
-          </div>
-          <span>→</span>
-        </button>
-        <button type="button" className="tempo-settings-row" onClick={() => setPage("progress")}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <FlameIcon size={19} />
-            <div>
-              <div style={{ fontWeight: 700 }}>Progress</div>
-              <div className="tempo-muted" style={{ fontSize: 13 }}>{humanProgress(progressMode)}</div>
-            </div>
-          </div>
-          <span>→</span>
-        </button>
-      </div>
-
-      {!readOnly && (
+    <div className={`tempo-two-pane ${page === "root" ? "is-root" : "has-detail"}`}>
+      <div className="tempo-two-pane-list">
+        <div className="tempo-field-label" style={{ color: "var(--md-sys-color-primary)", marginBottom: -4 }}>App</div>
         <div className="tempo-settings-list">
-          <div className="tempo-field-label" style={{ color: "var(--md-sys-color-primary)", marginTop: 8 }}>{timetable.name}</div>
-          <div className="tempo-bento-card" style={{ padding: 14 }}>
-            <span className="tempo-field-label">Timetable for</span>
-            <div className="tempo-chip-row" style={{ marginTop: 8 }}>
-              {(["SCHOOL", "COLLEGE", "WORK", "PERSONAL"] as TimetablePurpose[]).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  className={`tempo-choice-chip ${timetable.purpose === p ? "is-selected" : ""}`}
-                  onClick={() => void update(`Changed purpose to ${PURPOSE_META[p].label}`, (t) => ({ ...t, purpose: p }))}
-                >
-                  {PURPOSE_META[p].label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <button type="button" className="tempo-settings-row" onClick={() => setPage("dates")}>
+          <button
+            type="button"
+            className={`tempo-settings-row ${activeSection === "appearance" ? "is-active-desktop" : ""}`}
+            onClick={() => setPage("appearance")}
+          >
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <CalendarIcon size={19} />
+              <PaletteIcon size={19} />
               <div>
-                <div style={{ fontWeight: 700 }}>Dates and weeks</div>
+                <div style={{ fontWeight: 700 }}>Appearance</div>
                 <div className="tempo-muted" style={{ fontSize: 13 }}>
-                  {timetable.cycle.weeks > 1 ? `${timetable.cycle.weeks}-week cycle` : "1-week cycle"} · {timetable.holidays.length} holidays
+                  {humanPreset(appearance.preset)} · {humanMode(appearance.mode)}
                 </div>
               </div>
             </div>
             <span>→</span>
           </button>
-          <button type="button" className="tempo-settings-row" onClick={() => setPage("hours")}>
+          <button
+            type="button"
+            className={`tempo-settings-row ${activeSection === "progress" ? "is-active-desktop" : ""}`}
+            onClick={() => setPage("progress")}
+          >
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <ClockIcon size={19} />
+              <FlameIcon size={19} />
               <div>
-                <div style={{ fontWeight: 700 }}>Day hours</div>
-                <div className="tempo-muted" style={{ fontSize: 13 }}>{activeDayAbbrs || "No active days"}</div>
-              </div>
-            </div>
-            <span>→</span>
-          </button>
-          <button type="button" className="tempo-settings-row" onClick={() => setPage("periods")}>
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <BookmarksIcon size={19} />
-              <div>
-                <div style={{ fontWeight: 700 }}>Periods</div>
-                <div className="tempo-muted" style={{ fontSize: 13 }}>{timetable.periods.length} periods</div>
+                <div style={{ fontWeight: 700 }}>Progress</div>
+                <div className="tempo-muted" style={{ fontSize: 13 }}>{humanProgress(progressMode)}</div>
               </div>
             </div>
             <span>→</span>
           </button>
         </div>
-      )}
 
-      <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-        <div>
-          <h2 style={{ margin: 0, fontSize: 17 }}>Made by XDan</h2>
-          <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>
-            Tempo Web · Part of Axis · Works offline on your device
+        {!readOnly && (
+          <div className="tempo-settings-list">
+            <div className="tempo-field-label" style={{ color: "var(--md-sys-color-primary)", marginTop: 8 }}>{timetable.name}</div>
+            <div className="tempo-bento-card" style={{ padding: 14 }}>
+              <span className="tempo-field-label">Timetable for</span>
+              <div className="tempo-chip-row" style={{ marginTop: 8 }}>
+                {(["SCHOOL", "COLLEGE", "WORK", "PERSONAL"] as TimetablePurpose[]).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    className={`tempo-choice-chip ${timetable.purpose === p ? "is-selected" : ""}`}
+                    onClick={() => void update(`Changed purpose to ${PURPOSE_META[p].label}`, (t) => ({ ...t, purpose: p }))}
+                  >
+                    {PURPOSE_META[p].label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <button
+              type="button"
+              className={`tempo-settings-row ${activeSection === "dates" ? "is-active-desktop" : ""}`}
+              onClick={() => setPage("dates")}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <CalendarIcon size={19} />
+                <div>
+                  <div style={{ fontWeight: 700 }}>Dates and weeks</div>
+                  <div className="tempo-muted" style={{ fontSize: 13 }}>
+                    {timetable.cycle.weeks > 1 ? `${timetable.cycle.weeks}-week cycle` : "1-week cycle"} · {timetable.holidays.length} holidays
+                  </div>
+                </div>
+              </div>
+              <span>→</span>
+            </button>
+            <button
+              type="button"
+              className={`tempo-settings-row ${activeSection === "hours" ? "is-active-desktop" : ""}`}
+              onClick={() => setPage("hours")}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <ClockIcon size={19} />
+                <div>
+                  <div style={{ fontWeight: 700 }}>Day hours</div>
+                  <div className="tempo-muted" style={{ fontSize: 13 }}>{activeDayAbbrs || "No active days"}</div>
+                </div>
+              </div>
+              <span>→</span>
+            </button>
+            <button
+              type="button"
+              className={`tempo-settings-row ${activeSection === "periods" ? "is-active-desktop" : ""}`}
+              onClick={() => setPage("periods")}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <BookmarksIcon size={19} />
+                <div>
+                  <div style={{ fontWeight: 700 }}>Periods</div>
+                  <div className="tempo-muted" style={{ fontSize: 13 }}>{timetable.periods.length} periods</div>
+                </div>
+              </div>
+              <span>→</span>
+            </button>
           </div>
-        </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-          <a className="tempo-pill-btn outlined" href="https://github.com/sponsors/XDanfr" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
-            Sponsor XDan
-          </a>
-          <a className="tempo-text-action" href="https://github.com/XDanfr/Tempo" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
-            Tempo on GitHub ↗
-          </a>
-          <a className="tempo-text-action" href="https://xdan.cc/tempo/privacy/" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
-            Privacy Policy ↗
-          </a>
-        </div>
-      </section>
+        )}
+
+        <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: 17 }}>Made by XDan</h2>
+            <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>
+              Tempo Web · Part of Axis · Works offline on your device
+            </div>
+          </div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <a className="tempo-pill-btn outlined" href="https://github.com/sponsors/XDanfr" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
+              Sponsor XDan
+            </a>
+            <a className="tempo-text-action" href="https://github.com/XDanfr/Tempo" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
+              Tempo on GitHub ↗
+            </a>
+            <a className="tempo-text-action" href="https://xdan.cc/tempo/privacy/" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
+              Privacy Policy ↗
+            </a>
+          </div>
+        </section>
+      </div>
+
+      <div className="tempo-two-pane-detail">
+        {renderDetailPanel()}
+      </div>
     </div>
   );
 }

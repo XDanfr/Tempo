@@ -51,18 +51,21 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
 
   const webAuthnReady = isWebAuthnSupported();
 
-  const refreshManageLists = async () => {
+  const refreshManageLists = async (isCancelled?: () => boolean) => {
     if (!accountId || !vaultKey) return;
     setLoadingManage(true);
     setLocalError(null);
     try {
       const [pkState, sessList] = await Promise.all([listPasskeys(), listSessions()]);
+      if (isCancelled?.()) return;
       setPasskeys(pkState.passkeys);
       setSessions(sessList);
     } catch (e) {
-      setLocalError(e instanceof Error ? e.message : "Couldn't load passkeys and sessions.");
+      if (!isCancelled?.()) {
+        setLocalError(e instanceof Error ? e.message : "Couldn't load passkeys and sessions.");
+      }
     } finally {
-      setLoadingManage(false);
+      if (!isCancelled?.()) setLoadingManage(false);
     }
   };
 
@@ -73,10 +76,14 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
       clearAccountError();
       return;
     }
+    let cancelled = false;
     setDisplayName(collection?.profileName ?? "");
     if (accountId && vaultKey) {
-      void refreshManageLists();
+      void refreshManageLists(() => cancelled);
     }
+    return () => {
+      cancelled = true;
+    };
   }, [open, accountId, vaultKey]);
 
   const combinedError = localError || accountError;

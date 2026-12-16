@@ -251,7 +251,7 @@ fun TempoApp(
                             }
                             if (signed != null) {
                                 runCatching {
-                                    val snap = cc.xdan.tempo.account.SocialCache.refresh(achievementContext, signed)
+                                    val snap = cc.xdan.tempo.account.SocialCache.refresh(achievementContext, signed, state.collection?.profileName)
                                     cc.xdan.tempo.account.ChatClient.refreshAll(achievementContext, signed, snap)
                                     cc.xdan.tempo.account.ThreadNotifications.notifyForSnapshot(achievementContext, signed, snap)
                                 }
@@ -509,7 +509,15 @@ fun TempoApp(
                 model.acceptShare(true) { id, link -> cc.xdan.tempo.share.ShareStore.follow(shareContext, id, link); cc.xdan.tempo.share.ShareSync.ensureScheduled(shareContext) }
             }, { model.acceptShare(false) }, model::dismissSharePreview) }
             // Cloud saving: on open, and shortly after edits settle. Quiet when signed out.
-            LaunchedEffect(Unit) { runCatching { cc.xdan.tempo.account.CloudSync.sync(shareContext) } }
+            LaunchedEffect(Unit) {
+                // Start with an unlocked account: publish the identity key
+                // (fire-and-forget, never when the vault is locked) alongside
+                // the first cloud sync.
+                cc.xdan.tempo.account.AccountStore.current(shareContext)
+                    ?.takeIf { it.vaultKey != null }
+                    ?.let { cc.xdan.tempo.account.Accounts.publishIdentity(it) }
+                runCatching { cc.xdan.tempo.account.CloudSync.sync(shareContext) }
+            }
             LaunchedEffect(state.collection) {
                 if (state.collection == null) return@LaunchedEffect
                 delay(15_000); runCatching { cc.xdan.tempo.account.CloudSync.sync(shareContext) }

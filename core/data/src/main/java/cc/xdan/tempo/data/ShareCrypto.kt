@@ -2,6 +2,7 @@ package cc.xdan.tempo.data
 
 import cc.xdan.tempo.model.Timetable
 import kotlinx.serialization.json.*
+import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
 import javax.crypto.Cipher
@@ -64,18 +65,42 @@ object ShareCrypto {
         return iv + cipher.doFinal(plain)
     }
 
-    /** AES-256-GCM for small blobs such as an encrypted profile: iv || ciphertext. */
-    fun seal(plain: ByteArray, key: String): ByteArray {
+    /**
+     * AES-256-GCM for small blobs such as an encrypted profile: iv || ciphertext.
+     * Optional [aad] binds the blob to a context (sealed key wraps use it via
+     * [IdentityCrypto]); existing callers pass none and are unaffected.
+     */
+    fun seal(plain: ByteArray, key: String, aad: ByteArray? = null): ByteArray {
         val iv = ByteArray(12).also(random::nextBytes)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(decoder.decode(key), "AES"), GCMParameterSpec(128, iv))
+        aad?.let(cipher::updateAAD)
         return iv + cipher.doFinal(plain)
     }
-    fun open(data: ByteArray, key: String): ByteArray {
+    fun open(data: ByteArray, key: String, aad: ByteArray? = null): ByteArray {
         require(data.size > 28) { "Damaged data" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(decoder.decode(key), "AES"), GCMParameterSpec(128, data.copyOfRange(0, 12)))
+        aad?.let(cipher::updateAAD)
         return cipher.doFinal(data, 12, data.size - 12)
+    }
+
+    /**
+     * Key for the profile friends see, derived from the vault key (which itself
+     * is never shared): base64url(SHA-256(UTF8(vaultKeyBase64url + "tempo-profile"))).
+     * Note it hashes the base64url text of the vault key, not the raw bytes —
+     * existing behaviour, pinned by docs/crypto-vectors.json.
+     */
+    fun profileKey(vaultKey: String): String =
+        encoder.encodeToString(MessageDigest.getInstance("SHA-256").digest((vaultKey + "tempo-profile").toByteArray(Charsets.UTF_8)))
+
+    /**
+     * 1:1 DM key from both friends' profile keys (`tempo-dm-v1`, unchanged by
+     * the identity-key work): base64url(SHA-256(UTF8("tempo-dm-v1:" + sorted keys))).
+     */
+    fun dmKey(profileKeyA: String, profileKeyB: String): String {
+        val material = listOf(profileKeyA, profileKeyB).sorted().joinToString(":", prefix = "tempo-dm-v1:")
+        return encoder.encodeToString(MessageDigest.getInstance("SHA-256").digest(material.toByteArray(Charsets.UTF_8)))
     }
 
     fun decrypt(data: ByteArray, key: String): SharedTimetable {
