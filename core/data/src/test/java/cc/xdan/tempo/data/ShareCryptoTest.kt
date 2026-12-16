@@ -29,6 +29,16 @@ class ShareCryptoTest {
         val data = ShareCrypto.encrypt("Alex", table, ShareOptions(), ShareCrypto.newKey())
         assertThrows(IllegalArgumentException::class.java) { ShareCrypto.decrypt(data, ShareCrypto.newKey()) }
     }
+    @Test fun sealOpenWithAadBindsContext() {
+        val key = ShareCrypto.newKey()
+        val aad = "tempo-seal-v1|profile-key|a|b|".toByteArray(Charsets.UTF_8)
+        val sealed = ShareCrypto.seal("hello".toByteArray(), key, aad)
+        assertEquals("hello", String(ShareCrypto.open(sealed, key, aad)))
+        // Wrong or missing AAD fails authentication; no-AAD blobs still open.
+        assertThrows(Exception::class.java) { ShareCrypto.open(sealed, key, "other".toByteArray()) }
+        assertThrows(Exception::class.java) { ShareCrypto.open(sealed, key) }
+        assertEquals("hello", String(ShareCrypto.open(ShareCrypto.seal("hello".toByteArray(), key), key)))
+    }
     @Test fun parsesLinks() {
         val key = ShareCrypto.newKey()
         val link = ShareLink("AAAAAAAAAAAAAAAAAAAAAA", key)

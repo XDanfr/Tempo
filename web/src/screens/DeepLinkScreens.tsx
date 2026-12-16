@@ -32,7 +32,7 @@ function readAndPreserveFragmentKey(storageKey: string): string | null {
 
 export function FriendInviteScreen({ inviteId, navigate }: { inviteId: string; navigate: (to: string) => void }) {
   const { info } = useTempoStore();
-  const { accountId, vaultKey } = useAccountStore();
+  const { accountId, vaultKey, syncNow } = useAccountStore();
   const [key] = useState(() => readAndPreserveFragmentKey(`tempo-f-${inviteId}`));
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -45,6 +45,8 @@ export function FriendInviteScreen({ inviteId, navigate }: { inviteId: string; n
     setError(null);
     try {
       await sendFriendRequestByInvite(inviteId, key, vaultKey);
+      // The inviter's key was saved locally; sync it to other devices.
+      void syncNow(true);
       sessionStorage.removeItem(`tempo-f-${inviteId}`);
       info("Friend request sent");
       setDone(true);
@@ -104,7 +106,7 @@ export function FriendInviteScreen({ inviteId, navigate }: { inviteId: string; n
 
 export function GroupJoinScreen({ groupId, navigate }: { groupId: string; navigate: (to: string) => void }) {
   const { collection, info } = useTempoStore();
-  const { accountId, vaultKey } = useAccountStore();
+  const { accountId, vaultKey, syncNow } = useAccountStore();
   const [key] = useState(() => readAndPreserveFragmentKey(`tempo-g-${groupId}`));
   const [shareTimetable, setShareTimetable] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -124,6 +126,7 @@ export function GroupJoinScreen({ groupId, navigate }: { groupId: string; naviga
         link: firstShare ? { id: firstShare.id, key: firstShare.key } : null,
       });
       sessionStorage.removeItem(`tempo-g-${groupId}`);
+      void syncNow(true);
       info("Joined group");
       setJoinedName("this group");
     } catch (e) {
@@ -188,7 +191,7 @@ export function GroupJoinScreen({ groupId, navigate }: { groupId: string; naviga
 
 export function HandleScreen({ handle, navigate }: { handle: string; navigate: (to: string) => void }) {
   const { info } = useTempoStore();
-  const { accountId, vaultKey } = useAccountStore();
+  const { accountId, vaultKey, syncNow } = useAccountStore();
   const [profile, setProfile] = useState<HandleProfile | null>(null);
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
@@ -197,11 +200,22 @@ export function HandleScreen({ handle, navigate }: { handle: string; navigate: (
 
   useEffect(() => {
     if (!accountId || !vaultKey) return;
+    let cancelled = false;
     setLoading(true);
+    setError(null);
     void lookupHandle(handle)
-      .then((res) => setProfile(res))
-      .catch((e) => setError(e instanceof Error ? e.message : "Could not look up handle."))
-      .finally(() => setLoading(false));
+      .then((res) => {
+        if (!cancelled) setProfile(res);
+      })
+      .catch((e) => {
+        if (!cancelled) setError(e instanceof Error ? e.message : "Could not look up handle.");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [handle, accountId, vaultKey]);
 
   return (
@@ -251,9 +265,15 @@ export function HandleScreen({ handle, navigate }: { handle: string; navigate: (
                 type="button"
                 className="tempo-pill-btn"
                 onClick={async () => {
-                  await sendFriendRequestByHandle(profile.handle);
-                  info(`Sent friend request to @${profile.handle}`);
-                  setSent(true);
+                  try {
+                    setError(null);
+                    await sendFriendRequestByHandle(profile.handle, accountId, vaultKey);
+                    void syncNow(true);
+                    info(`Sent friend request to @${profile.handle}`);
+                    setSent(true);
+                  } catch (e) {
+                    setError(e instanceof Error ? e.message : "Could not send friend request.");
+                  }
                 }}
               >
                 Add friend

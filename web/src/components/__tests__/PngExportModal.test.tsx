@@ -1,0 +1,198 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTimetable } from "../../core/model";
+import { useTempoStore } from "../../state/store";
+import { PngExportModal } from "../PngExportModal";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+describe("PngExportModal", () => {
+  let container: HTMLDivElement;
+  let root: Root;
+  let toBlobCallbacks: Array<(blob: Blob | null) => void>;
+  let createObjectURLSpy: ReturnType<typeof vi.fn>;
+  let revokeObjectURLSpy: ReturnType<typeof vi.fn>;
+  let originalCreateObjectURL: typeof URL.createObjectURL;
+  let originalRevokeObjectURL: typeof URL.revokeObjectURL;
+
+  beforeEach(() => {
+    toBlobCallbacks = [];
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+
+    useTempoStore.setState({ error: null, feedback: null });
+
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: vi.fn().mockReturnValue({ matches: false }),
+    });
+
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      font: "",
+      fillRect: vi.fn(),
+      fillText: vi.fn(),
+      beginPath: vi.fn(),
+      roundRect: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      measureText: vi.fn().mockReturnValue({ width: 50 }),
+    } as unknown as CanvasRenderingContext2D);
+
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((cb) => {
+      toBlobCallbacks.push(cb);
+    });
+
+    let counter = 0;
+    originalCreateObjectURL = URL.createObjectURL;
+    originalRevokeObjectURL = URL.revokeObjectURL;
+    createObjectURLSpy = vi.fn(() => `blob:mock-${++counter}`);
+    revokeObjectURLSpy = vi.fn();
+    URL.createObjectURL = createObjectURLSpy;
+    URL.revokeObjectURL = revokeObjectURLSpy;
+  });
+
+  afterEach(() => {
+    act(() => {
+      root.unmount();
+    });
+    container.remove();
+    URL.createObjectURL = originalCreateObjectURL;
+    URL.revokeObjectURL = originalRevokeObjectURL;
+    vi.restoreAllMocks();
+  });
+
+  it("revokes late ObjectURLs created by canvas.toBlob after unmount", () => {
+    const timetable = createTimetable({ name: "My Timetable" });
+
+    act(() => {
+      root.render(
+        <PngExportModal
+          open={true}
+          timetable={timetable}
+          dateIso="2026-05-04"
+          onClose={() => undefined}
+        />,
+      );
+    });
+
+    expect(toBlobCallbacks.length).toBeGreaterThan(0);
+
+    // Unmount before toBlob resolves
+    act(() => {
+      root.unmount();
+    });
+
+    // Late callback fires after cleanup
+    act(() => {
+      toBlobCallbacks[toBlobCallbacks.length - 1](new Blob(["png"], { type: "image/png" }));
+    });
+
+    expect(createObjectURLSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURLSpy).toHaveBeenCalledWith("blob:mock-1");
+  });
+
+  it("ignores AbortError from navigator.share without fallback download or error banner", async () => {
+    const timetable = createTimetable({ name: "My Timetable" });
+    const onClose = vi.fn();
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+
+    const abortErr = Object.assign(new Error("Share cancelled"), { name: "AbortError" });
+    const shareMock = vi.fn().mockRejectedValue(abortErr);
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      writable: true,
+      value: shareMock,
+    });
+    Object.defineProperty(navigator, "canShare", {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockReturnValue(true),
+    });
+
+    act(() => {
+      root.render(
+        <PngExportModal
+          open={true}
+          timetable={timetable}
+          dateIso="2026-05-04"
+          onClose={onClose}
+        />,
+      );
+    });
+
+    act(() => {
+      toBlobCallbacks[toBlobCallbacks.length - 1](new Blob(["png"], { type: "image/png" }));
+    });
+
+    const shareBtn = Array.from(document.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Share",
+    ) as HTMLButtonElement | undefined;
+    expect(shareBtn).toBeDefined();
+
+    await act(async () => {
+      shareBtn!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(shareMock).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(anchorClickSpy).not.toHaveBeenCalled();
+    expect(useTempoStore.getState().error).toBeNull();
+  });
+
+  it("falls back to downloadPng on non-AbortError share failures", async () => {
+    const timetable = createTimetable({ name: "My Timetable" });
+    const onClose = vi.fn();
+    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+
+    const shareMock = vi.fn().mockRejectedValue(new Error("Share failed"));
+    Object.defineProperty(navigator, "share", {
+      configurable: true,
+      writable: true,
+      value: shareMock,
+    });
+    Object.defineProperty(navigator, "canShare", {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockReturnValue(true),
+    });
+
+    act(() => {
+      root.render(
+        <PngExportModal
+          open={true}
+          timetable={timetable}
+          dateIso="2026-05-04"
+          onClose={onClose}
+        />,
+      );
+    });
+
+    act(() => {
+      toBlobCallbacks[toBlobCallbacks.length - 1](new Blob(["png"], { type: "image/png" }));
+    });
+
+    const shareBtn = Array.from(document.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Share",
+    ) as HTMLButtonElement | undefined;
+    expect(shareBtn).toBeDefined();
+
+    await act(async () => {
+      shareBtn!.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(shareMock).toHaveBeenCalledTimes(1);
+    expect(anchorClickSpy).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

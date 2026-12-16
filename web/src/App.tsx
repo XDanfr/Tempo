@@ -11,6 +11,7 @@ import {
 } from "./core/model";
 import { achievementBonusXp, evaluateAchievements } from "./core/achievements";
 import { CelebrationHost } from "./components/CelebrationHost";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Progress } from "./core/schedule";
 import { AppShell, RouteKind } from "./components/AppShell";
 import {
@@ -212,7 +213,12 @@ export function App() {
       {!active.onboarded && !isDeepLink ? (
         <OnboardingScreen timetable={active} />
       ) : (
-        <Switch>
+        <ErrorBoundary
+          resetKeys={[location]}
+          title="This screen ran into a problem"
+          showReload
+        >
+          <Switch>
           <Route path="/">
             {() => (
               <HomeScreen
@@ -297,7 +303,8 @@ export function App() {
               );
             }}
           </Route>
-        </Switch>
+          </Switch>
+        </ErrorBoundary>
       )}
 
       {/* Modals & Sheets */}

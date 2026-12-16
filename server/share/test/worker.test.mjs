@@ -438,6 +438,33 @@ test("Friends and group permissions enforce ownership and membership", async () 
   assert.equal((await req(env, "GET", `/api/chat/${g.id}`, { session: u2.session })).status, 403);
 });
 
+test("DM chat accepts the web client's percent-encoded thread id", async () => {
+  const { env } = makeEnv();
+  const u1 = await registerUser(env, "198.51.100.1");
+  const u2 = await registerUser(env, "198.51.100.2");
+
+  const inv = await (await req(env, "POST", "/api/friends/invite", { session: u1.session })).json();
+  await req(env, "POST", "/api/friends/request", { body: { inviteId: inv.inviteId, payload: "abc" }, session: u2.session });
+  const fList = await (await req(env, "GET", "/api/friends", { session: u1.session })).json();
+  await req(env, "POST", `/api/friends/accept/${fList.incoming[0].id}`, { session: u1.session });
+
+  const dmThread = u1.accountId < u2.accountId ? `dm:${u1.accountId}:${u2.accountId}` : `dm:${u2.accountId}:${u1.accountId}`;
+  // Web sends encodeURIComponent(threadId); Android sends colons raw. Both
+  // must authorise and address the same stored thread.
+  const encoded = encodeURIComponent(dmThread);
+  const posted = await req(env, "POST", `/api/chat/${encoded}`, {
+    body: { bodyBlob: b64url(new Uint8Array([1, 2, 3])) },
+    session: u1.session,
+  });
+  assert.equal(posted.status, 201);
+  const fetched = await req(env, "GET", `/api/chat/${encoded}`, { session: u2.session });
+  assert.equal(fetched.status, 200);
+  assert.equal((await fetched.json()).messages.length, 1);
+  const fetchedRaw = await req(env, "GET", `/api/chat/${dmThread}`, { session: u2.session });
+  assert.equal(fetchedRaw.status, 200);
+  assert.equal((await fetchedRaw.json()).messages.length, 1);
+});
+
 test("Rate limiting returns 429 with Retry-After", async () => {
   const { env } = makeEnv();
   for (let i = 0; i < 20; i++) {
@@ -653,4 +680,337 @@ test("EXTRA_ORIGINS permits passkeys and cookie-auth mutations from web.tempo.xd
     ip: "203.0.113.40",
   });
   assert.equal(untrustedMutation.status, 403);
+});
+
+// ---- X25519 identity keys + key wraps (migration 0003) ----
+
+const identityKey = (n) => b64url(Buffer.alloc(32, n));
+const sealedBlob = (n, bytes = 80) => "x1." + b64url(Buffer.alloc(bytes, n));
+
+async function publishIdentity(env, user, key) {
+  return req(env, "PUT", "/api/me/identity", { session: user.session, body: { publicKey: key } });
+}
+
+async function setHandle(env, user, handle, displayName) {
+  const res = await req(env, "PUT", "/api/handles/me", { session: user.session, body: { handle, displayName } });
+  assert.equal(res.status, 200);
+}
+
+async function befriendByHandle(env, from, to, toHandle) {
+  const res = await req(env, "POST", "/api/friends/request", { session: from.session, body: { handle: toHandle } });
+  assert.equal(res.status, 201);
+  const list = await (await req(env, "GET", "/api/friends", { session: to.session })).json();
+  const incoming = list.incoming.find((r) => r.accountId === from.accountId);
+  assert.ok(incoming);
+  const accept = await req(env, "POST", `/api/friends/accept/${incoming.id}`, { session: to.session });
+  assert.equal(accept.status, 200);
+}
+
+async function makeGroup(env, owner, joiners = []) {
+  const g = await (await req(env, "POST", "/api/groups", {
+    session: owner.session,
+    body: { nameBlob: b64url(new Uint8Array([1])), entryBlob: b64url(new Uint8Array([2])) },
+  })).json();
+  for (const joiner of joiners) {
+    const res = await req(env, "POST", `/api/groups/${g.id}/join`, {
+      session: joiner.session,
+      body: { entryBlob: b64url(new Uint8Array([3])) },
+    });
+    assert.equal(res.status, 200);
+  }
+  return g;
+}
+
+async function postWraps(env, user, wraps) {
+  const res = await req(env, "POST", "/api/key-wraps", { session: user.session, body: { wraps } });
+  assert.equal(res.status, 200);
+  return (await res.json()).results;
+}
+
+test("Identity publish is first-write-wins: idempotent same key, 409 on a different key, bad keys rejected", async () => {
+  const { env, sqlite } = makeEnv();
+  const user = await registerUser(env);
+  const key = identityKey(7);
+
+  assert.equal((await req(env, "PUT", "/api/me/identity", { body: { publicKey: key } })).status, 401);
+
+  const badKeys = [
+    undefined, null, 123, "", key.slice(0, 42), key + "A", key.slice(0, 42) + "=",
+    key.slice(0, 42) + "!", key.slice(0, 42) + "B", // non-canonical final char
+  ];
+  for (const publicKey of badKeys) {
+    const res = await req(env, "PUT", "/api/me/identity", { session: user.session, body: { publicKey } });
+    assert.equal(res.status, 400, `expected 400 for ${JSON.stringify(publicKey)}`);
+  }
+  assert.equal(sqlite.prepare("SELECT identity_pub FROM accounts WHERE id = ?").get(user.accountId).identity_pub, null);
+
+  // Before publishing, /me reports identityPub: null (old clients ignore it).
+  const before = await (await req(env, "GET", "/api/me", { session: user.session })).json();
+  assert.equal(before.identityPub, null);
+
+  assert.equal((await publishIdentity(env, user, key)).status, 204);
+  const after = await (await req(env, "GET", "/api/me", { session: user.session })).json();
+  assert.equal(after.identityPub, key);
+  assert.ok(sqlite.prepare("SELECT identity_updated_at FROM accounts WHERE id = ?").get(user.accountId).identity_updated_at > 0);
+
+  // Same key again: 204 and the original publish timestamp is untouched.
+  sqlite.prepare("UPDATE accounts SET identity_updated_at = 12345 WHERE id = ?").run(user.accountId);
+  assert.equal((await publishIdentity(env, user, key)).status, 204);
+  assert.equal(sqlite.prepare("SELECT identity_updated_at FROM accounts WHERE id = ?").get(user.accountId).identity_updated_at, 12345);
+
+  // A different key: 409, stored key unchanged.
+  assert.equal((await publishIdentity(env, user, identityKey(8))).status, 409);
+  const final = await (await req(env, "GET", "/api/me", { session: user.session })).json();
+  assert.equal(final.identityPub, key);
+});
+
+test("identityPub is exposed on handle lookup, friends, incoming requests and group members (with handle/displayName)", async () => {
+  const { env } = makeEnv();
+  const u1 = await registerUser(env, "198.51.100.1");
+  const u2 = await registerUser(env, "198.51.100.2");
+  const u3 = await registerUser(env, "198.51.100.3");
+  await setHandle(env, u1, "alice_1", "Alice");
+  await setHandle(env, u2, "bob_1", "Bob");
+  await publishIdentity(env, u1, identityKey(1));
+  await publishIdentity(env, u2, identityKey(2));
+  // u3 publishes nothing and has no handle: fields must come back null.
+
+  const lookup = await (await req(env, "GET", "/api/handles/bob_1", { session: u1.session })).json();
+  assert.equal(lookup.accountId, u2.accountId);
+  assert.equal(lookup.identityPub, identityKey(2));
+  assert.equal(lookup.isFriend, false);
+
+  const payload = sealedBlob(9);
+  const sent = await req(env, "POST", "/api/friends/request", {
+    session: u1.session,
+    body: { handle: "bob_1", payload },
+  });
+  assert.equal(sent.status, 201);
+
+  const u2View = await (await req(env, "GET", "/api/friends", { session: u2.session })).json();
+  assert.equal(u2View.incoming.length, 1);
+  assert.equal(u2View.incoming[0].identityPub, identityKey(1));
+  assert.equal(u2View.incoming[0].payload, payload);
+  assert.equal(u2View.incoming[0].handle, "alice_1");
+
+  await req(env, "POST", `/api/friends/accept/${u2View.incoming[0].id}`, { session: u2.session });
+  const u1Friends = await (await req(env, "GET", "/api/friends", { session: u1.session })).json();
+  assert.equal(u1Friends.friends.length, 1);
+  assert.equal(u1Friends.friends[0].identityPub, identityKey(2));
+  assert.equal(u1Friends.friends[0].handle, "bob_1");
+  assert.equal(u1Friends.friends[0].displayName, "Bob");
+
+  const g = await makeGroup(env, u1, [u2, u3]);
+  const groups = await (await req(env, "GET", "/api/groups", { session: u1.session })).json();
+  const members = Object.fromEntries(groups.groups.find((x) => x.id === g.id).members.map((m) => [m.accountId, m]));
+  assert.equal(members[u1.accountId].identityPub, identityKey(1));
+  assert.equal(members[u1.accountId].handle, "alice_1");
+  assert.equal(members[u1.accountId].displayName, "Alice");
+  assert.equal(members[u2.accountId].identityPub, identityKey(2));
+  assert.equal(members[u2.accountId].handle, "bob_1");
+  assert.equal(members[u2.accountId].displayName, "Bob");
+  assert.equal(members[u3.accountId].identityPub, null);
+  assert.equal(members[u3.accountId].handle, null);
+  assert.equal(members[u3.accountId].displayName, null);
+  assert.ok(members[u3.accountId].entryBlob);
+});
+
+test("Handle friend request payload is stored, refreshed in place on re-send, and absent payload stays '' (0.8.1 shape)", async () => {
+  const { env, sqlite } = makeEnv();
+  const u1 = await registerUser(env, "198.51.100.1");
+  const u2 = await registerUser(env, "198.51.100.2");
+  const u3 = await registerUser(env, "198.51.100.3");
+  await setHandle(env, u2, "bob_1", "Bob");
+  const requestRow = (from, to) =>
+    sqlite.prepare("SELECT id, payload, created_at FROM friend_requests WHERE from_account = ? AND to_account = ?").get(from, to);
+
+  // 0.8.1 shape: no payload field at all.
+  assert.equal((await req(env, "POST", "/api/friends/request", { session: u1.session, body: { handle: "bob_1" } })).status, 201);
+  const first = requestRow(u1.accountId, u2.accountId);
+  assert.equal(first.payload, "");
+
+  // Re-send with a sealed payload (recipient has since published a key):
+  // payload refreshes, id/created_at are preserved.
+  sqlite.prepare("UPDATE friend_requests SET created_at = 111 WHERE id = ?").run(first.id);
+  const payload = sealedBlob(5);
+  assert.equal((await req(env, "POST", "/api/friends/request", {
+    session: u1.session, body: { handle: "bob_1", payload },
+  })).status, 201);
+  const refreshed = requestRow(u1.accountId, u2.accountId);
+  assert.equal(refreshed.id, first.id);
+  assert.equal(refreshed.created_at, 111);
+  assert.equal(refreshed.payload, payload);
+
+  // Invalid payloads are rejected and leave the stored payload alone.
+  for (const bad of ["legacy-blob", "", "x1.!!!", "x1." + "A".repeat(300), 123, null]) {
+    const res = await req(env, "POST", "/api/friends/request", {
+      session: u1.session, body: { handle: "bob_1", payload: bad },
+    });
+    assert.equal(res.status, 400, `expected 400 for payload ${JSON.stringify(bad)}`);
+  }
+  assert.equal(requestRow(u1.accountId, u2.accountId).payload, payload);
+
+  // Another 0.8.1-shaped request from someone else still stores ''.
+  assert.equal((await req(env, "POST", "/api/friends/request", { session: u3.session, body: { handle: "bob_1" } })).status, 201);
+  assert.equal(requestRow(u3.accountId, u2.accountId).payload, "");
+
+  // Invite branch: re-sending refreshes the payload without clobbering id/created_at either.
+  const inv = await (await req(env, "POST", "/api/friends/invite", { session: u1.session })).json();
+  assert.equal((await req(env, "POST", "/api/friends/request", {
+    session: u3.session, body: { inviteId: inv.inviteId, payload: "legacy-one" },
+  })).status, 201);
+  const inviteFirst = requestRow(u3.accountId, u1.accountId);
+  sqlite.prepare("UPDATE friend_requests SET created_at = 222 WHERE id = ?").run(inviteFirst.id);
+  assert.equal((await req(env, "POST", "/api/friends/request", {
+    session: u3.session, body: { inviteId: inv.inviteId, payload: "legacy-two" },
+  })).status, 201);
+  const inviteRefreshed = requestRow(u3.accountId, u1.accountId);
+  assert.equal(inviteRefreshed.id, inviteFirst.id);
+  assert.equal(inviteRefreshed.created_at, 222);
+  assert.equal(inviteRefreshed.payload, "legacy-two");
+});
+
+test("Key wraps: authorisation per relationship, validation, upsert uniqueness, recipient-only ack", async () => {
+  const { env, sqlite } = makeEnv();
+  const u1 = await registerUser(env, "198.51.100.1");
+  const u2 = await registerUser(env, "198.51.100.2");
+  const u3 = await registerUser(env, "198.51.100.3");
+  await setHandle(env, u2, "bob_1", "Bob");
+  await befriendByHandle(env, u1, u2, "bob_1");
+  const g = await makeGroup(env, u1, [u2]); // u3 is neither friend nor member
+
+  assert.equal((await req(env, "POST", "/api/key-wraps", { body: { wraps: [] } })).status, 401);
+  assert.equal((await req(env, "GET", "/api/key-wraps")).status, 401);
+  assert.equal((await req(env, "DELETE", "/api/key-wraps/whatever")).status, 401);
+
+  // Malformed batches are rejected wholesale.
+  for (const wraps of [undefined, "nope", [], Array.from({ length: 51 }, () => ({}))]) {
+    const res = await req(env, "POST", "/api/key-wraps", { session: u1.session, body: { wraps } });
+    assert.equal(res.status, 400);
+  }
+
+  const results = await postWraps(env, u1, [
+    { toAccount: u2.accountId, kind: "profile-key", blob: sealedBlob(1) },
+    { toAccount: u3.accountId, kind: "profile-key", blob: sealedBlob(2) },
+    { toAccount: u2.accountId, kind: "group-key", contextId: g.id, blob: sealedBlob(3) },
+    { toAccount: u3.accountId, kind: "group-key", contextId: g.id, blob: sealedBlob(4) },
+    { toAccount: u2.accountId, kind: "group-key", contextId: b64url(Buffer.alloc(16, 9)), blob: sealedBlob(5) },
+    { toAccount: u2.accountId, kind: "vault-key", blob: sealedBlob(6) },
+    { toAccount: u2.accountId, kind: "profile-key", blob: "not-sealed" },
+    { toAccount: u2.accountId, kind: "profile-key", blob: "x1." + "A".repeat(510) },
+    { toAccount: u2.accountId, kind: "profile-key", contextId: g.id, blob: sealedBlob(7) },
+    { toAccount: u2.accountId, kind: "group-key", blob: sealedBlob(8) },
+    { toAccount: u1.accountId, kind: "profile-key", blob: sealedBlob(9) },
+    { toAccount: "nope", kind: "profile-key", blob: sealedBlob(10) },
+  ]);
+  assert.deepEqual(results.map((r) => r.accepted),
+    [true, false, true, false, false, false, false, false, false, false, false, false]);
+  assert.deepEqual(results.map((r) => r.error || null),
+    [null, "not_friends", null, "not_group_members", "not_group_members", "invalid_kind",
+     "invalid_blob", "invalid_blob", "invalid_context", "invalid_context", "invalid_recipient", "invalid_recipient"]);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM key_wraps").get().n, 2);
+
+  // A deleted group authorises nothing, even if member rows somehow remain.
+  const gDel = await makeGroup(env, u1, [u2]);
+  assert.equal((await req(env, "DELETE", `/api/groups/${gDel.id}`, { session: u1.session })).status, 204);
+  sqlite.prepare("INSERT INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, X'01', 1)").run(gDel.id, u1.accountId);
+  sqlite.prepare("INSERT INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, X'01', 1)").run(gDel.id, u2.accountId);
+  const deletedResults = await postWraps(env, u1, [
+    { toAccount: u2.accountId, kind: "group-key", contextId: gDel.id, blob: sealedBlob(11) },
+  ]);
+  assert.equal(deletedResults[0].accepted, false);
+  assert.equal(deletedResults[0].error, "not_group_members");
+
+  // Re-depositing the same tuple upserts: one row, same id/created_at, fresh blob + expiry.
+  const profileWrap = sqlite.prepare(
+    "SELECT id FROM key_wraps WHERE to_account = ? AND from_account = ? AND kind = 'profile-key'"
+  ).get(u2.accountId, u1.accountId);
+  sqlite.prepare("UPDATE key_wraps SET created_at = 555, expires_at = 999 WHERE id = ?").run(profileWrap.id);
+  const freshBlob = sealedBlob(21);
+  const again = await postWraps(env, u1, [{ toAccount: u2.accountId, kind: "profile-key", blob: freshBlob }]);
+  assert.equal(again[0].accepted, true);
+  const rows = sqlite.prepare("SELECT id, blob, created_at, expires_at FROM key_wraps WHERE kind = 'profile-key'").all();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].id, profileWrap.id);
+  assert.equal(rows[0].created_at, 555);
+  assert.equal(rows[0].blob, freshBlob);
+  assert.ok(rows[0].expires_at > Date.now() + 179 * 86_400_000);
+
+  // Recipient collects; sender and strangers see nothing.
+  const collected = await (await req(env, "GET", "/api/key-wraps", { session: u2.session })).json();
+  assert.equal(collected.wraps.length, 2);
+  const profile = collected.wraps.find((w) => w.kind === "profile-key");
+  assert.equal(profile.fromAccount, u1.accountId);
+  assert.equal(profile.contextId, "");
+  assert.equal(profile.blob, freshBlob);
+  assert.equal(profile.createdAt, 555);
+  const group = collected.wraps.find((w) => w.kind === "group-key");
+  assert.equal(group.contextId, g.id);
+  assert.equal((await (await req(env, "GET", "/api/key-wraps", { session: u1.session })).json()).wraps.length, 0);
+  assert.equal((await (await req(env, "GET", "/api/key-wraps", { session: u3.session })).json()).wraps.length, 0);
+
+  // Ack is recipient-only but always 204.
+  assert.equal((await req(env, "DELETE", `/api/key-wraps/${profile.id}`, { session: u1.session })).status, 204);
+  assert.equal((await req(env, "DELETE", `/api/key-wraps/${profile.id}`, { session: u3.session })).status, 204);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM key_wraps WHERE id = ?").get(profile.id).n, 1);
+  assert.equal((await req(env, "DELETE", `/api/key-wraps/${profile.id}`, { session: u2.session })).status, 204);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM key_wraps WHERE id = ?").get(profile.id).n, 0);
+  assert.equal((await req(env, "DELETE", `/api/key-wraps/${profile.id}`, { session: u2.session })).status, 204);
+});
+
+test("Key wrap cleanup: expiry cron, unfriend, group leave/member-remove, and account deletion", async () => {
+  const { env, sqlite } = makeEnv();
+  const u1 = await registerUser(env, "198.51.100.1");
+  const u2 = await registerUser(env, "198.51.100.2");
+  const u3 = await registerUser(env, "198.51.100.3");
+  const u4 = await registerUser(env, "198.51.100.4");
+  await setHandle(env, u2, "bob_1", "Bob");
+  await befriendByHandle(env, u1, u2, "bob_1");
+  const g = await makeGroup(env, u1, [u2, u3]);
+  const wrapCount = (where, ...params) =>
+    sqlite.prepare(`SELECT COUNT(*) AS n FROM key_wraps WHERE ${where}`).get(...params).n;
+
+  await postWraps(env, u1, [
+    { toAccount: u2.accountId, kind: "profile-key", blob: sealedBlob(1) },
+    { toAccount: u2.accountId, kind: "group-key", contextId: g.id, blob: sealedBlob(2) },
+    { toAccount: u3.accountId, kind: "group-key", contextId: g.id, blob: sealedBlob(3) },
+  ]);
+  await postWraps(env, u2, [{ toAccount: u1.accountId, kind: "profile-key", blob: sealedBlob(4) }]);
+  await postWraps(env, u3, [{ toAccount: u1.accountId, kind: "group-key", contextId: g.id, blob: sealedBlob(5) }]);
+  assert.equal(wrapCount("1 = 1"), 5);
+
+  // Expired wraps are invisible to the recipient and removed by the daily cron.
+  sqlite.prepare(
+    "INSERT INTO key_wraps (id, to_account, from_account, kind, context_id, blob, created_at, expires_at) VALUES (?, ?, ?, 'profile-key', '', ?, 1, 2)"
+  ).run(b64url(Buffer.alloc(16, 42)), u2.accountId, u3.accountId, sealedBlob(6));
+  const collected = await (await req(env, "GET", "/api/key-wraps", { session: u2.session })).json();
+  assert.equal(collected.wraps.length, 2); // profile + group from u1; expired one hidden
+  await worker.scheduled({}, env);
+  assert.equal(wrapCount("expires_at < ?", Date.now()), 0);
+  assert.equal(wrapCount("1 = 1"), 5);
+
+  // Unfriend deletes profile-key wraps both ways, keeps group-key wraps for the shared group.
+  assert.equal((await req(env, "POST", `/api/friends/remove/${u2.accountId}`, { session: u1.session })).status, 204);
+  assert.equal(wrapCount("kind = 'profile-key'"), 0);
+  assert.equal(wrapCount("kind = 'group-key' AND to_account = ?", u2.accountId), 1);
+
+  // Leaving deletes that group's wraps to/from the leaver only.
+  assert.equal((await req(env, "POST", `/api/groups/${g.id}/leave`, { session: u3.session })).status, 204);
+  assert.equal(wrapCount("to_account = ? OR from_account = ?", u3.accountId, u3.accountId), 0);
+  assert.equal(wrapCount("1 = 1"), 1); // u1 -> u2 group wrap remains
+
+  // Owner removing a member deletes that member's wraps for the group.
+  await req(env, "POST", `/api/groups/${g.id}/join`, { session: u4.session, body: { entryBlob: b64url(new Uint8Array([3])) } });
+  await postWraps(env, u1, [{ toAccount: u4.accountId, kind: "group-key", contextId: g.id, blob: sealedBlob(7) }]);
+  assert.equal(wrapCount("to_account = ?", u4.accountId), 1);
+  assert.equal((await req(env, "DELETE", `/api/groups/${g.id}/members/${u4.accountId}`, { session: u1.session })).status, 204);
+  assert.equal(wrapCount("to_account = ? OR from_account = ?", u4.accountId, u4.accountId), 0);
+
+  // Account deletion removes wraps to/from the account and for groups it owns,
+  // including wraps between other members of an owned group.
+  await req(env, "POST", `/api/groups/${g.id}/join`, { session: u4.session, body: { entryBlob: b64url(new Uint8Array([3])) } });
+  await postWraps(env, u2, [{ toAccount: u4.accountId, kind: "group-key", contextId: g.id, blob: sealedBlob(8) }]);
+  assert.equal(wrapCount("1 = 1"), 2); // u1->u2 and u2->u4, both for u1's group
+  assert.equal((await req(env, "DELETE", "/api/me", { session: u1.session })).status, 204);
+  assert.equal(wrapCount("1 = 1"), 0);
 });

@@ -91,7 +91,7 @@ object GroupStore {
                 }
 
                 val shared = runCatching { ShareCrypto.decrypt(ShareClient.fetch(link.id), link.key) }.getOrNull() ?: continue
-                val name = member.entry.name.ifBlank { shared.sharer.ifBlank { "Member" } }
+                val name = member.displayLabel().takeIf { it != "Member" } ?: shared.sharer.ifBlank { "Member" }
                 val id = existingGroupTt ?: UUID.randomUUID().toString()
                 repository.updateCollection { c ->
                     val copy = shared.timetable.copy(onboarded = true, person = name, name = "$name · ${shared.timetable.name}")

@@ -9,9 +9,12 @@ import "@m3e/web/menu";
 import "@m3e/web/divider";
 import "./styles/tempo.css";
 import { App } from "./App";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary title="Tempo couldn't load" showReload>
+      <App />
+    </ErrorBoundary>
   </StrictMode>,
 );

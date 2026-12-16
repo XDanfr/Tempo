@@ -537,6 +537,24 @@ export function onboardingStepIds(scoped: boolean, includePeriods: boolean): Onb
  * timetable is still active and not onboarded); the scoped flow offers
  * "Skip setup" and switching timetables, so the user is never trapped.
  */
+/**
+ * True when closing the account modal during first-run onboarding should
+ * advance past the welcome step: the user now has a signed-in, unlocked
+ * account, so onboarding continues at the purpose step. Without this the
+ * welcome screen just reappears after successful account creation/sign-in
+ * (a fresh account's vault has no onboarded timetable to sync down, so the
+ * app gate keeps showing onboarding). Cancelling the modal signed-out, or
+ * closing it while the vault is still locked (recovery-code / blocked
+ * states), stays on welcome.
+ */
+export function shouldContinueOnboardingAfterAccount(
+  currentStepId: OnboardingStepId,
+  accountId: string | null,
+  vaultKey: string | null,
+): boolean {
+  return currentStepId === "welcome" && !!accountId && !!vaultKey;
+}
+
 export function isScopedTimetableSetup(c: TimetableCollection): boolean {
   const active = c.timetables.find((t) => t.id === c.activeId)?.timetable;
   if (!active || active.onboarded) return false;
@@ -744,5 +762,12 @@ export class ChangeHistory<T> {
     this.currentLabel = target.label;
     this.revision++;
     return target.label;
+  }
+
+  clear(): void {
+    this.past = [];
+    this.future = [];
+    this.currentLabel = null;
+    this.revision++;
   }
 }

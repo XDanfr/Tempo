@@ -35,6 +35,7 @@ import {
   TrophyIcon,
 } from "../components/Icons";
 import { ConfettiCanvas } from "../components/ConfettiCanvas";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { SubjectIconSvg } from "../components/SubjectIconSvg";
 import { fetchFriends, fetchGroups } from "../services/social";
 import { fetchThreadMessages, resolveActivePins, resolveThreadKey, sendThreadMessage } from "../services/chat";
@@ -104,7 +105,7 @@ function formatDur(minutes: number): string {
 }
 
 export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: HomeScreenProps) {
-  const { collection, update, setSelectedDate, setTimetableIsWeek, setShowTimetables, info } = useTempoStore();
+  const { collection, update, setSelectedDate, setTimetableIsWeek, setShowTimetables, info, showError } = useTempoStore();
   const { accountId, vaultKey } = useAccountStore();
 
   const now = useMinuteNow();
@@ -132,7 +133,15 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
   );
 
   useEffect(() => {
-    void ShareStore.allOwned().then((owned) => setHasOwnedShare(Object.keys(owned).length > 0));
+    let cancelled = false;
+    void ShareStore.allOwned()
+      .then((owned) => {
+        if (!cancelled) setHasOwnedShare(Object.keys(owned).length > 0);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
   }, [collection]);
 
   // Resolve live meet-up pins and groups when signed in
@@ -885,22 +894,34 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
       </div>
 
       {mapPickerOpen && defaultThreadId && accountId && vaultKey && (
-        <Suspense fallback={null}>
-          <MapPickerModal
-            open={mapPickerOpen}
-            isDark={isDark}
-            onClose={() => setMapPickerOpen(false)}
-            onSubmitPin={(pin) => {
-              void (async () => {
-                const key = await resolveThreadKey(accountId, vaultKey, defaultThreadId);
-                if (!key) return;
-                await sendThreadMessage(defaultThreadId, key, { v: 1, type: "pin", text: pin.name, pin });
-                info(`Dropped pin at ${pin.name}`);
-                setMapPickerOpen(false);
-              })();
-            }}
-          />
-        </Suspense>
+        <ErrorBoundary
+          title="Map picker couldn't load"
+          onClose={() => setMapPickerOpen(false)}
+        >
+          <Suspense fallback={null}>
+            <MapPickerModal
+              open={mapPickerOpen}
+              isDark={isDark}
+              onClose={() => setMapPickerOpen(false)}
+              onSubmitPin={(pin) => {
+                void (async () => {
+                  try {
+                    const key = await resolveThreadKey(accountId, vaultKey, defaultThreadId);
+                    if (!key) {
+                      showError("Missing encryption key for this thread.");
+                      return;
+                    }
+                    await sendThreadMessage(defaultThreadId, key, { v: 1, type: "pin", text: pin.name, pin });
+                    info(`Dropped pin at ${pin.name}`);
+                    setMapPickerOpen(false);
+                  } catch (e) {
+                    showError(e instanceof Error ? e.message : "Couldn't drop pin.");
+                  }
+                })();
+              }}
+            />
+          </Suspense>
+        </ErrorBoundary>
       )}
     </div>
   );

@@ -18,6 +18,8 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
 
   const [coords, setCoords] = useState<{ lat: number; lon: number }>(DEFAULT_CENTRE);
   const [name, setName] = useState("");
+  const nameRef = useRef(name);
+  nameRef.current = name;
   const [detail, setDetail] = useState("");
   const [note, setNote] = useState("");
   const [pinKind, setPinKind] = useState<"meetup" | "spot">("meetup");
@@ -31,13 +33,22 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
 
   useEffect(() => {
     if (!open) return;
-    void SavedSpotsStore.list().then(setSavedSpots);
+    let cancelled = false;
+    void SavedSpotsStore.list()
+      .then((spots) => {
+        if (!cancelled) setSavedSpots(spots);
+      })
+      .catch(() => undefined);
     setMapError(null);
+    return () => {
+      cancelled = true;
+    };
   }, [open]);
 
   useEffect(() => {
     if (!open || !mapContainerRef.current) return;
     let disposed = false;
+    let fallbackApplied = false;
 
     void (async () => {
       try {
@@ -61,7 +72,8 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
 
         map.on("error", () => {
           // Fallback if fiord isn't reachable
-          if (isDark) {
+          if (isDark && !fallbackApplied) {
+            fallbackApplied = true;
             try {
               map.setStyle("https://tiles.openfreemap.org/styles/dark");
             } catch {
@@ -74,7 +86,7 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
           const { lat, lng } = e.lngLat;
           setCoords({ lat, lon: lng });
           marker.setLngLat([lng, lat]);
-          if (!name.trim()) setName("Meet-up spot");
+          if (!nameRef.current.trim()) setName("Meet-up spot");
         });
 
         mapInstanceRef.current = map;
@@ -150,7 +162,21 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
       longitude: coords.lon,
       detail: detail.trim() || `${coords.lat.toFixed(4)}, ${coords.lon.toFixed(4)}`,
     };
-    setSavedSpots(await SavedSpotsStore.save(place));
+    setMapError(null);
+    try {
+      setSavedSpots(await SavedSpotsStore.save(place));
+    } catch (e) {
+      setMapError(e instanceof Error ? e.message : "Couldn't save spot.");
+    }
+  };
+
+  const removeSavedSpot = async (spotId: string) => {
+    setMapError(null);
+    try {
+      setSavedSpots(await SavedSpotsStore.remove(spotId));
+    } catch (e) {
+      setMapError(e instanceof Error ? e.message : "Couldn't remove saved spot.");
+    }
   };
 
   const submit = () => {
@@ -253,7 +279,7 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
                 type="button"
                 aria-label={`Remove ${sp.name}`}
                 style={{ border: "none", background: "transparent", color: "var(--md-sys-color-on-surface-variant)", cursor: "pointer", padding: "0 4px" }}
-                onClick={() => void SavedSpotsStore.remove(sp.id).then(setSavedSpots)}
+                onClick={() => void removeSavedSpot(sp.id)}
               >
                 ✕
               </button>

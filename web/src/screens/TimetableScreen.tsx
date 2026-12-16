@@ -138,7 +138,17 @@ export function TimetableScreen({
       setGroups([]);
       return;
     }
-    void fetchGroups().then(setGroups).catch(() => setGroups([]));
+    let cancelled = false;
+    void fetchGroups()
+      .then((list) => {
+        if (!cancelled) setGroups(list);
+      })
+      .catch(() => {
+        if (!cancelled) setGroups([]);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [accountId, vaultKey]);
 
   // Desktop left/right day stepping
