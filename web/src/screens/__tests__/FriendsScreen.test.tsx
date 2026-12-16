@@ -40,7 +40,13 @@ describe("screens/FriendsScreen", () => {
 
   it("loads friends, incoming requests, and groups when signed in, and supports accept, star, ping, and create group", async () => {
     seedCollection();
-    useAccountStore.setState({ accountId: "acc-me", vaultKey: "vk-me", accountReady: true });
+    const syncNowSpy = vi.fn().mockResolvedValue(undefined);
+    useAccountStore.setState({
+      accountId: "acc-me",
+      vaultKey: "vk-me",
+      accountReady: true,
+      syncNow: syncNowSpy,
+    });
 
     const fetchFriendsSpy = vi.spyOn(socialSvc, "fetchFriends").mockResolvedValue({
       friends: [
@@ -109,6 +115,7 @@ describe("screens/FriendsScreen", () => {
     await user.click(screen.getByRole("button", { name: /Create & copy invite/i }));
     await waitFor(() => {
       expect(createGroupSpy).toHaveBeenCalledWith("Lab Partners", expect.any(Object));
+      expect(syncNowSpy).toHaveBeenCalledTimes(2);
     });
   });
 });

@@ -145,9 +145,11 @@ export async function deleteMeta(key: string): Promise<void> {
 }
 
 export async function resetTempoDbForTests(): Promise<void> {
+  const pending = collectionMutex;
+  collectionMutex = Promise.resolve();
+  await pending.catch(() => undefined);
   const existing = dbPromise;
   dbPromise = null;
-  collectionMutex = Promise.resolve();
   if (existing) {
     try {
       const db = await existing;

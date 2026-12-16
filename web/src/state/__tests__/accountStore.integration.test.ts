@@ -4,7 +4,7 @@ import { ApiError } from "../../services/api";
 import * as accountsSvc from "../../services/accounts";
 import * as cloudSyncSvc from "../../services/cloudSync";
 import * as shareSyncSvc from "../../services/shareSync";
-import { setMeta } from "../../storage/db";
+import { deleteMeta, setMeta } from "../../storage/db";
 import { storeAccountSessionLocally } from "../../storage/keystore";
 import { useAccountStore } from "../accountStore";
 import { useTempoStore } from "../store";
@@ -44,6 +44,18 @@ describe("state/accountStore (useAccountStore)", () => {
       vaultKey: null,
       pendingRecoveryVault: "wrapped-rec-blob",
       needsRecoverySetup: false,
+    });
+
+    // 4. Blocked recovery setup (no vault key and no pending recovery vault)
+    useAccountStore.setState({ accountReady: false });
+    await deleteMeta("pending-recovery-vault");
+    await useAccountStore.getState().restore();
+    expect(useAccountStore.getState()).toMatchObject({
+      accountReady: true,
+      accountId: "acc-1",
+      vaultKey: null,
+      pendingRecoveryVault: null,
+      needsRecoverySetup: true,
     });
   });
 

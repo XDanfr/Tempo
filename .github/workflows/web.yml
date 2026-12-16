@@ -28,7 +28,5 @@ jobs:
         run: npm ci
       - name: Typecheck
         run: npm run typecheck
-      - name: Run tests
-        run: npm test
-      - name: Run coverage report
-        run: npm run test:coverage
+      - name: Run tests with coverage
+        run: npx vitest run --sequence.shuffle --coverage

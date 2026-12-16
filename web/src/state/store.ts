@@ -363,20 +363,11 @@ export function resetTempoStoreForTests(): void {
   history = new ChangeHistory<TimetableCollection>(50);
   feedbackCounter = 0;
   initPromise = null;
-  useTempoStore.setState({
-    ready: false,
-    collection: null,
-    error: null,
-    feedback: null,
-    canUndo: false,
-    canRedo: false,
-    undoLabel: null,
-    redoLabel: null,
-    selectedDate: todayIsoLocal(),
-    timetableIsWeek: false,
-    showTimetables: false,
-    showProgress: false,
-    showImageExport: false,
-    immersiveThread: false,
-  });
+  useTempoStore.setState(
+    {
+      ...useTempoStore.getInitialState(),
+      selectedDate: todayIsoLocal(),
+    },
+    true,
+  );
 }
