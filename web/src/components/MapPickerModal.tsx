@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../i18n";
 import { MapPlace, MeetupPin, SavedSpotsStore, searchPlaces } from "../services/chat";
+import { SegmentedChoiceGroup } from "./AccessibleControls";
 import { ModalSheet } from "./ModalSheet";
 
 interface MapPickerModalProps {
@@ -14,6 +15,7 @@ const DEFAULT_CENTRE = { lat: 51.5074, lon: -0.1278 };
 
 export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPickerModalProps) {
   const { t } = useI18n();
+  const expiresLabelId = useId();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<{ remove: () => void; flyTo: (opts: { center: [number, number]; zoom?: number }) => void } | null>(null);
   const markerRef = useRef<{ setLngLat: (ll: [number, number]) => unknown } | null>(null);
@@ -216,22 +218,17 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
         </>
       }
     >
-      <div className="tempo-segmented" style={{ alignSelf: "flex-start" }}>
-        <button
-          type="button"
-          className={`tempo-segmented-btn ${pinKind === "spot" ? "is-active" : ""}`}
-          onClick={() => setPinKind("spot")}
-        >
-          {t("ws_map_broadcast_spot")}
-        </button>
-        <button
-          type="button"
-          className={`tempo-segmented-btn ${pinKind === "meetup" ? "is-active" : ""}`}
-          onClick={() => setPinKind("meetup")}
-        >
-          {t("ws_map_meetup_request")}
-        </button>
-      </div>
+      <SegmentedChoiceGroup
+        variant="segmented"
+        aria-label={t("meetups_drop_pin")}
+        style={{ alignSelf: "flex-start" }}
+        value={pinKind}
+        onChange={setPinKind}
+        options={[
+          { value: "spot" as const, label: t("ws_map_broadcast_spot") },
+          { value: "meetup" as const, label: t("ws_map_meetup_request") },
+        ]}
+      />
       <div style={{ display: "flex", gap: 8 }}>
         <input
           className="tempo-input"
@@ -308,24 +305,19 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
       </div>
 
       <div className="tempo-field">
-        <span className="tempo-field-label">{t("ws_map_expires_in")}</span>
-        <div className="tempo-chip-row">
-          {([
-            [30, "30m"],
-            [60, "1h"],
-            [120, "2h"],
-            [0, t("ws_map_expiry_none")],
-          ] as const).map(([mins, lbl]) => (
-            <button
-              key={mins}
-              type="button"
-              className={`tempo-choice-chip ${expiryMinutes === mins ? "is-selected" : ""}`}
-              onClick={() => setExpiryMinutes(mins)}
-            >
-              {lbl}
-            </button>
-          ))}
-        </div>
+        <span id={expiresLabelId} className="tempo-field-label">{t("ws_map_expires_in")}</span>
+        <SegmentedChoiceGroup
+          variant="chip"
+          aria-labelledby={expiresLabelId}
+          value={expiryMinutes}
+          onChange={setExpiryMinutes}
+          options={[
+            { value: 30, label: "30m" },
+            { value: 60, label: "1h" },
+            { value: 120, label: "2h" },
+            { value: 0, label: t("ws_map_expiry_none") },
+          ]}
+        />
       </div>
 
       <div className="tempo-field">

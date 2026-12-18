@@ -6,6 +6,7 @@ import {
   collectionProgressMode,
   currentMinuteLocal,
   displayDate,
+  isReadOnlyTimetable,
   isoDayOfWeek,
   minuteLabel,
   sessionWord,
@@ -26,6 +27,7 @@ import {
   CircularProgressRing,
   ClockIcon,
   ExpandMoreIcon,
+  EyeIcon,
   FriendAvatarStack,
   HourglassIcon,
   LockIcon,
@@ -48,6 +50,7 @@ const MapPickerModal = lazy(() =>
 
 interface HomeScreenProps {
   timetable: Timetable;
+  readOnly?: boolean;
   navigate: (to: string) => void;
   onEditBlock: (block: ScheduleBlock) => void;
   onAddSession: (span?: TimeSpan) => void;
@@ -134,10 +137,16 @@ function formatDur(minutes: number): string {
     : translate("wh_dur_hm", { hours: h, minutes: m });
 }
 
-export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: HomeScreenProps) {
+export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSession }: HomeScreenProps) {
   const { t } = useI18n();
-  const { collection, update, setSelectedDate, setTimetableIsWeek, setShowTimetables, info, showError } = useTempoStore();
+  const { collection, update, select, setSelectedDate, setTimetableIsWeek, setShowTimetables, info, showError } = useTempoStore();
   const { accountId, vaultKey } = useAccountStore();
+
+  const isReadOnly = readOnly ?? isReadOnlyTimetable(timetable);
+  const ownEntry = useMemo(
+    () => collection?.timetables.find((entry) => !isReadOnlyTimetable(entry.timetable)) ?? null,
+    [collection],
+  );
 
   const now = useMinuteNow();
   const todayIso = todayIsoLocal(now);
@@ -266,6 +275,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
       window.matchMedia("(prefers-color-scheme: dark)").matches);
 
   const toggleCheckIn = (sessionId: string) => {
+    if (isReadOnly) return;
     const already = timetable.checkIns.some((c) => c.date === todayIso && c.sessionId === sessionId);
     void update(already ? t("wh_undo_removed_checkin") : t("home_checked_in"), (tt) => ({
       ...tt,
@@ -302,7 +312,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
     (!signedIn && people.length > 0) ||
     signedIn ||
     livePins.length > 0 ||
-    Boolean(summary && progressMode === "STREAKS") ||
+    Boolean(!isReadOnly && summary && progressMode === "STREAKS") ||
     showAchievementsCard;
 
   return (
@@ -323,6 +333,44 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
           <ExpandMoreIcon size={15} />
         </button>
       </div>
+
+      {isReadOnly && (
+        <section
+          aria-label={t("wh_view_only")}
+          className="tempo-readonly-banner tempo-stagger"
+          style={
+            hasSecondaryColumn
+              ? { ["--i" as string]: 0 }
+              : { ["--i" as string]: 0, maxWidth: 680, width: "100%", margin: "0 auto" }
+          }
+        >
+          <div className="tempo-readonly-banner-main">
+            <span className="tempo-readonly-banner-icon" aria-hidden="true">
+              <EyeIcon size={18} />
+            </span>
+            <div className="tempo-readonly-banner-text">
+              <span className="tempo-readonly-banner-title">
+                {timetable.person
+                  ? t("wh_viewing_friend_timetable", { name: timetable.person })
+                  : t("wh_viewing_timetable", { name: timetable.name })}
+              </span>
+              <span className="tempo-readonly-banner-subtitle">
+                {t("wh_view_only_edits_disabled")}
+              </span>
+            </div>
+          </div>
+          {ownEntry && (
+            <button
+              type="button"
+              className="tempo-pill-btn tempo-pressable"
+              style={{ height: 34, fontSize: 12, padding: "0 16px", flexShrink: 0 }}
+              onClick={() => void select(ownEntry.id)}
+            >
+              {t("wh_switch_to_mine")}
+            </button>
+          )}
+        </section>
+      )}
 
       <div className={hasSecondaryColumn ? "tempo-bento-grid is-asymmetric" : "tempo-narrow-centered"}>
         {/* Primary Left Column: Hero, Build CTA, Today's rhythm */}
@@ -347,7 +395,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
           }}
         >
           <ConfettiCanvas
-            active={isDoneForToday && timetable.sessions.length > 0}
+            active={!isReadOnly && isDoneForToday && timetable.sessions.length > 0}
             dateIso={todayIso}
             feel={ownAppearance.feel}
             progressMode={progressMode}
@@ -378,7 +426,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                     </span>
                   )}
                 </div>
-                {progressMode === "STREAKS" && (
+                {!isReadOnly && progressMode === "STREAKS" && (
                   <button
                     type="button"
                     className="tempo-pill-btn tonal"
@@ -408,7 +456,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
             <>
               <CalendarIcon size={24} />
               <h2 style={{ margin: "10px 0 4px", fontSize: 23, fontWeight: 700 }}>{t("wh_free_period")}</h2>
-              <p style={{ margin: "0 0 10px", opacity: 0.85, fontSize: 14 }}>
+              <p style={{ margin: isReadOnly ? 0 : "0 0 10px", opacity: 0.85, fontSize: 14 }}>
                 {t("wh_free_until", { time: minuteLabel(current.time.end) })}
                 {dayOverview.next
                   ? ` · ${t("wh_next_at_inline", {
@@ -417,14 +465,16 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                     })}`
                   : ""}
               </p>
-              <button
-                type="button"
-                className="tempo-pill-btn"
-                style={{ height: 34, fontSize: 13 }}
-                onClick={(e) => { e.stopPropagation(); onEditBlock(current); }}
-              >
-                {t("wh_fill_this_gap")}
-              </button>
+              {!isReadOnly && (
+                <button
+                  type="button"
+                  className="tempo-pill-btn"
+                  style={{ height: 34, fontSize: 13 }}
+                  onClick={(e) => { e.stopPropagation(); onEditBlock(current); }}
+                >
+                  {t("wh_fill_this_gap")}
+                </button>
+              )}
             </>
           ) : isDoneForToday ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
@@ -471,7 +521,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
               <h2 style={{ margin: 0, fontSize: 23, fontWeight: 700, letterSpacing: "-0.02em" }}>
                 {t("wh_nothing_scheduled")}
               </h2>
-              {wkOverview.status === "EMPTY" && (
+              {!isReadOnly && wkOverview.status === "EMPTY" && (
                 <button
                   type="button"
                   className="tempo-pill-btn"
@@ -520,7 +570,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
       </div>
 
           {/* Empty Timetable Build CTA */}
-          {timetable.sessions.length === 0 && timetable.person === null && (
+          {timetable.sessions.length === 0 && !isReadOnly && (
             <button
               type="button"
               className="tempo-account-gate tempo-pressable tempo-stagger"
@@ -557,13 +607,15 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
               {upcomingBlocks.length === 0 ? (
                 <div className="tempo-dashed-card" style={{ justifyContent: "space-between" }}>
                   <span className="tempo-muted" style={{ fontSize: 14 }}>{t("home_nothing_scheduled")}</span>
-                  <button
-                    type="button"
-                    className="tempo-text-action"
-                    onClick={() => { setSelectedDate(todayIso); setTimetableIsWeek(false); navigate("/timetable"); }}
-                  >
-                    {t("wh_plan_day")}
-                  </button>
+                  {!isReadOnly && (
+                    <button
+                      type="button"
+                      className="tempo-text-action"
+                      onClick={() => { setSelectedDate(todayIso); setTimetableIsWeek(false); navigate("/timetable"); }}
+                    >
+                      {t("wh_plan_day")}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -571,26 +623,22 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                     if (b.kind === "lesson") {
                       const bg = argbToHex(b.subject.colour);
                       const fg = subjectForeground(b.subject.colour);
-                      return (
-                        <button
-                          key={`rhythm-${b.session.id}-${i}`}
-                          type="button"
-                          onClick={() => onEditBlock(b)}
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            gap: 10,
-                            padding: "10px 14px",
-                            borderRadius: 14,
-                            border: "none",
-                            background: bg,
-                            color: fg,
-                            fontFamily: "var(--tempo-font)",
-                            textAlign: "left",
-                            cursor: "pointer",
-                          }}
-                        >
+                      const rowStyle = {
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: 10,
+                        padding: "10px 14px",
+                        borderRadius: 14,
+                        border: "none",
+                        background: bg,
+                        color: fg,
+                        fontFamily: "var(--tempo-font)",
+                        textAlign: "left" as const,
+                        cursor: isReadOnly ? "default" : "pointer",
+                      };
+                      const rowContent = (
+                        <>
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 14 }}>
                             {ownAppearance.showIcons && <SubjectIconSvg icon={b.subject.icon} size={16} />}
                             <span>{b.subject.name}</span>
@@ -601,6 +649,23 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                           <span style={{ fontSize: 12, fontWeight: 600, opacity: 0.85 }}>
                             {minuteLabel(b.time.start)}–{minuteLabel(b.time.end)}
                           </span>
+                        </>
+                      );
+                      if (isReadOnly) {
+                        return (
+                          <div key={`rhythm-${b.session.id}-${i}`} style={rowStyle}>
+                            {rowContent}
+                          </div>
+                        );
+                      }
+                      return (
+                        <button
+                          key={`rhythm-${b.session.id}-${i}`}
+                          type="button"
+                          onClick={() => onEditBlock(b)}
+                          style={rowStyle}
+                        >
+                          {rowContent}
                         </button>
                       );
                     }
@@ -611,14 +676,8 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                           .flatMap((sf) => sf.people),
                       ),
                     );
-                    return (
-                      <button
-                        key={`rhythm-free-${b.time.start}-${i}`}
-                        type="button"
-                        className="tempo-dashed-card"
-                        style={{ width: "100%", borderRadius: 14, padding: "10px 14px", justifyContent: "space-between", cursor: "pointer", color: "var(--md-sys-color-on-surface)" }}
-                        onClick={() => (signedIn && defaultThreadId ? setMapPickerOpen(true) : onEditBlock(b))}
-                      >
+                    const freeContent = (
+                      <>
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
                           <SendNavIcon size={15} />
                           <span>
@@ -628,9 +687,31 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                         </span>
                         {overlapNames.length > 0 ? (
                           <FriendAvatarStack names={overlapNames} />
-                        ) : signedIn ? (
+                        ) : !isReadOnly && signedIn ? (
                           <span className="tempo-muted" style={{ fontSize: 12 }}>{t("wh_tap_to_pin_spot")}</span>
                         ) : null}
+                      </>
+                    );
+                    if (isReadOnly) {
+                      return (
+                        <div
+                          key={`rhythm-free-${b.time.start}-${i}`}
+                          className="tempo-dashed-card"
+                          style={{ width: "100%", borderRadius: 14, padding: "10px 14px", justifyContent: "space-between", cursor: "default", color: "var(--md-sys-color-on-surface)" }}
+                        >
+                          {freeContent}
+                        </div>
+                      );
+                    }
+                    return (
+                      <button
+                        key={`rhythm-free-${b.time.start}-${i}`}
+                        type="button"
+                        className="tempo-dashed-card"
+                        style={{ width: "100%", borderRadius: 14, padding: "10px 14px", justifyContent: "space-between", cursor: "pointer", color: "var(--md-sys-color-on-surface)" }}
+                        onClick={() => (signedIn && defaultThreadId ? setMapPickerOpen(true) : onEditBlock(b))}
+                      >
+                        {freeContent}
                       </button>
                     );
                   })}
@@ -825,7 +906,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
           )}
 
           {/* Streaks & Progress Card */}
-      {summary && progressMode === "STREAKS" && (
+      {!isReadOnly && summary && progressMode === "STREAKS" && (
         <section
           className="tempo-bento-card tempo-stagger"
           style={{

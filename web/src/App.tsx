@@ -4,6 +4,7 @@ import { registerSW } from "virtual:pwa-register";
 import {
   activeTimetable,
   collectionProgressMode,
+  isReadOnlyTimetable,
   ScheduledBreak,
   Session,
   TimeSpan,
@@ -146,7 +147,13 @@ export function App() {
 
   const routeKind = routeKindFromPath(location);
   const active = useMemo(() => (collection ? activeTimetable(collection) : null), [collection]);
-  const readOnly = active?.person !== null && active?.person !== undefined;
+  const readOnly = active ? isReadOnlyTimetable(active) : false;
+
+  useEffect(() => {
+    if (readOnly && showProgress) {
+      setShowProgress(false);
+    }
+  }, [readOnly, showProgress, setShowProgress]);
 
   const people = useMemo(
     () =>
@@ -197,7 +204,7 @@ export function App() {
       onApplyUpdate={() => void applySw?.()}
       overlay={
         <CelebrationHost
-          celebrate={progressMode !== "OFF" && (collection?.achievements ?? true) && active.person === null}
+          celebrate={progressMode !== "OFF" && (collection?.achievements ?? true) && !readOnly}
           checkInXp={progressSummary ? progressSummary.xp - achievementBonusXp() : null}
           level={progressSummary?.level ?? null}
           scope={collection?.activeId ?? ""}
@@ -227,6 +234,7 @@ export function App() {
             {() => (
               <HomeScreen
                 timetable={active}
+                readOnly={readOnly}
                 navigate={setLocation}
                 onAddSession={(span) => openAddSession(span, todayIso)}
                 onEditBlock={(block) => {
@@ -300,6 +308,7 @@ export function App() {
               return (
                 <HomeScreen
                   timetable={active}
+                  readOnly={readOnly}
                   navigate={setLocation}
                   onAddSession={(span) => openAddSession(span, todayIso)}
                   onEditBlock={() => undefined}
@@ -319,7 +328,7 @@ export function App() {
       />
 
       <SessionEditor
-        open={sessionModal.open}
+        open={!readOnly && sessionModal.open}
         timetable={resolveEditableTable(active, sessionModal.dateIso)}
         session={sessionModal.session}
         targetDateIso={sessionModal.dateIso}
@@ -329,7 +338,7 @@ export function App() {
       />
 
       <BreakEditor
-        open={breakModal.open}
+        open={!readOnly && breakModal.open}
         timetable={resolveEditableTable(active, breakModal.dateIso)}
         brk={breakModal.brk}
         targetDateIso={breakModal.dateIso}
@@ -358,7 +367,7 @@ export function App() {
       />
 
       <ModalSheet
-        open={showProgress && progressSummary !== null}
+        open={!readOnly && showProgress && progressSummary !== null}
         onClose={() => setShowProgress(false)}
         title={t("wy_progress_title", { level: progressSummary?.level ?? 1, streak: progressSummary?.streak ?? 0 })}
         subtitle={t("wy_progress_subtitle", { best: progressSummary?.bestStreak ?? 0, xp: progressSummary?.xp ?? 0 })}
@@ -367,6 +376,7 @@ export function App() {
             type="button"
             className="tempo-pill-btn"
             onClick={() => {
+              if (readOnly) return;
               void update(isFrozenToday ? t("wy_unfroze_today") : t("wy_froze_today"), (t) => ({
                 ...t,
                 frozenDays: isFrozenToday

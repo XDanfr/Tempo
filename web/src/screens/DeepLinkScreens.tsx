@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AccountFlowModal } from "../components/AccountFlowModal";
+import { TempoSwitchRow } from "../components/AccessibleControls";
 import { CheckIcon } from "../components/Icons";
 import { useI18n } from "../i18n";
 import { ShareStore } from "../services/shareSync";
@@ -185,15 +186,12 @@ export function GroupJoinScreen({ groupId, navigate }: { groupId: string; naviga
             <p className="tempo-muted" style={{ margin: 0 }}>
               {t("ws_dl_join_group_desc")}
             </p>
-            <button type="button" className="tempo-settings-row" onClick={() => setShareTimetable((v) => !v)}>
+            <TempoSwitchRow checked={shareTimetable} onChange={setShareTimetable}>
               <div>
                 <div style={{ fontWeight: 600 }}>{t("ws_share_my_timetable")}</div>
                 <div className="tempo-muted" style={{ fontSize: 12 }}>{t("ws_dl_without_rooms_notes")}</div>
               </div>
-              <span className={`tempo-switch ${shareTimetable ? "is-on" : ""}`}>
-                <span className="tempo-switch-thumb" />
-              </span>
-            </button>
+            </TempoSwitchRow>
             <button type="button" className="tempo-pill-btn" disabled={busy} onClick={() => void handleJoin()}>
               {busy ? t("ws_dl_joining") : t("ws_dl_join_group")}
             </button>

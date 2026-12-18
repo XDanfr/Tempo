@@ -28,7 +28,7 @@ vi.mock("../../storage/db", () => {
 });
 
 import { newKey, profileKey, toBase64Url } from "../../core/crypto";
-import { createCollection } from "../../core/model";
+import { createCollection, createTimetable, todayIsoLocal } from "../../core/model";
 import { openEncryptedProfile } from "../accounts";
 import { publishDisplayName } from "../profilePublish";
 import { encodeOwnedShare } from "../shareSync";
@@ -151,5 +151,42 @@ describe("publishDisplayName", () => {
 
     await expect(publishDisplayName(vaultKey, collection)).resolves.toBe(false);
     expect(captured).toHaveLength(0);
+  });
+
+  it("computes published level from ownTimetable even when a friend's timetable is active", async () => {
+    const vaultKey = newKey();
+    const today = todayIsoLocal();
+    const ownTt = createTimetable({
+      name: "Mine",
+      person: null,
+      onboarded: true,
+      checkIns: [],
+    });
+    const friendCheckIns = Array.from({ length: 30 }, (_, i) => ({
+      date: today,
+      sessionId: `s-${i}`,
+    }));
+    const friendTt = createTimetable({
+      name: "Alex's timetable",
+      person: "Alex",
+      onboarded: true,
+      checkIns: friendCheckIns,
+    });
+    const collection = createCollection({
+      activeId: "friend",
+      profileName: "Dan",
+      timetables: [
+        { id: "mine", timetable: ownTt, updatedAt: 100 },
+        { id: "friend", timetable: friendTt, updatedAt: 100 },
+      ],
+    });
+
+    await publishDisplayName(vaultKey, collection);
+
+    expect(profilePuts()).toHaveLength(1);
+    const blob = toBase64Url(profilePuts()[0].bytes!);
+    const profile = await openEncryptedProfile(blob, await profileKey(vaultKey));
+    // Friend's 30 check-ins would yield 300+ XP (level >= 3), whereas own timetable has 0 check-ins (level 1).
+    expect(profile?.level).toBe(1);
   });
 });

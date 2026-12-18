@@ -947,5 +947,10 @@
   "ach_on_a_roll_title": "On a roll",
   "ach_on_a_roll_detail": "Reach a 5-day streak",
   "ach_level_three_title": "Levelling up",
-  "ach_level_three_detail": "Reach level 3"
+  "ach_level_three_detail": "Reach level 3",
+  "wh_viewing_friend_timetable": "Viewing {name}'s timetable",
+  "wh_viewing_timetable": "Viewing {name}",
+  "wh_view_only_edits_disabled": "View-only · Edits are disabled",
+  "wh_switch_to_mine": "Switch to mine",
+  "settings_view_only_notice": "Schedule settings are disabled while viewing a friend's timetable."
 }

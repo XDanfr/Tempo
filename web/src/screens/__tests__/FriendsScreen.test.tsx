@@ -1,7 +1,9 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { createCollection, createTimetable } from "../../core/model";
+import { createCollection, createTimetable, todayIsoLocal } from "../../core/model";
+import * as accountsSvc from "../../services/accounts";
+import * as shareSvc from "../../services/shareSync";
 import * as socialSvc from "../../services/social";
 import { useAccountStore } from "../../state/accountStore";
 import { useTempoStore } from "../../state/store";
@@ -116,6 +118,65 @@ describe("screens/FriendsScreen", () => {
     await waitFor(() => {
       expect(createGroupSpy).toHaveBeenCalledWith("Lab Partners", expect.any(Object));
       expect(syncNowSpy).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("computes shared profile level from ownTimetable even when a friend's timetable is active", async () => {
+    const today = todayIsoLocal();
+    const mine = createTimetable({ name: "My Week", person: null, onboarded: true, checkIns: [] });
+    const friend = createTimetable({
+      name: "Alex's timetable",
+      person: "Alex",
+      onboarded: true,
+      checkIns: Array.from({ length: 30 }, (_, i) => ({ date: today, sessionId: `s-${i}` })),
+    });
+    useTempoStore.setState({
+      ready: true,
+      collection: createCollection({
+        activeId: "friend",
+        timetables: [
+          { id: "mine", timetable: mine, updatedAt: 100 },
+          { id: "friend", timetable: friend, updatedAt: 100 },
+        ],
+        profileName: "Dan",
+      }),
+    });
+    useAccountStore.setState({
+      accountId: "acc-me",
+      vaultKey: "vk-me",
+      accountReady: true,
+      syncNow: vi.fn().mockResolvedValue(undefined),
+    });
+
+    vi.spyOn(socialSvc, "fetchFriends").mockResolvedValue({ friends: [], incoming: [], outgoing: [] });
+    vi.spyOn(socialSvc, "fetchGroups").mockResolvedValue([]);
+    vi.spyOn(socialSvc, "getMyHandle").mockResolvedValue({ handle: "dan", displayName: "Dan" });
+    vi.spyOn(socialSvc.FriendStore, "sharedTimetable").mockResolvedValue(null);
+    vi.spyOn(socialSvc.FriendStore, "setSharedTimetable").mockResolvedValue(undefined);
+    vi.spyOn(shareSvc.ShareStore, "followed").mockResolvedValue({});
+    vi.spyOn(shareSvc.ShareStore, "getOwned").mockResolvedValue({
+      id: "share-1",
+      key: "key-1",
+      token: "tok-1",
+      rooms: true,
+      notes: false,
+    });
+    const saveProfileSpy = vi.spyOn(accountsSvc, "saveEncryptedProfile").mockResolvedValue(undefined);
+
+    const user = userEvent.setup();
+    render(<FriendsScreen navigate={vi.fn()} onOpenThread={vi.fn()} />);
+
+    const shareSwitch = await screen.findByRole("switch");
+    await user.click(shareSwitch);
+
+    await waitFor(() => {
+      expect(saveProfileSpy).toHaveBeenCalledWith(
+        "vk-me",
+        expect.objectContaining({
+          name: "Dan",
+          level: 1,
+        }),
+      );
     });
   });
 });

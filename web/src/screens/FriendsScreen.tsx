@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
-import { activeTimetable, currentMinuteLocal, minuteLabel, todayIsoLocal } from "../core/model";
+import { useEffect, useId, useMemo, useState } from "react";
+import { currentMinuteLocal, minuteLabel, ownTimetable, todayIsoLocal } from "../core/model";
 import { groupFrees, isGroupEveryoneFree, overview, Progress, sharedFrees } from "../core/schedule";
 import { AccountFlowModal } from "../components/AccountFlowModal";
+import { TempoSwitch, TempoSwitchRow, ToggleChip, ToggleChipGroup } from "../components/AccessibleControls";
 import {
   avatarPastelColour,
   CheckIcon,
@@ -72,6 +73,7 @@ function readFavourites(): string[] {
 
 export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
   const { t } = useI18n();
+  const shareTimetableLabelId = useId();
   const { collection, refreshFromDb, remove, select, info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
 
@@ -113,7 +115,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
     () => (collection?.timetables ?? []).filter((t) => t.timetable.person !== null),
     [collection],
   );
-  const activeOwn = collection ? activeTimetable(collection) : null;
+  const activeOwn = collection ? ownTimetable(collection) : null;
   const currentSharedEntry = useMemo(
     () => (sharedTableId ? ownTables.find((t) => t.id === sharedTableId) : ownTables[0]) ?? null,
     [ownTables, sharedTableId],
@@ -533,45 +535,39 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 0, display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 16 }}>{t("ws_friends_see_timetable")}</div>
+            <div id={shareTimetableLabelId} style={{ fontWeight: 700, fontSize: 16 }}>{t("ws_friends_see_timetable")}</div>
             <div className="tempo-muted" style={{ fontSize: 13 }}>
               {currentSharedEntry ? currentSharedEntry.timetable.name : t("ws_friends_not_shared")}
             </div>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={sharedTableId !== null}
-            className={`tempo-switch ${sharedTableId !== null ? "is-on" : ""}`}
-            onClick={() => {
+          <TempoSwitch
+            checked={sharedTableId !== null}
+            aria-labelledby={shareTimetableLabelId}
+            onChange={() => {
               const targetId = sharedTableId ? null : currentSharedEntry?.id ?? null;
               void updateSharedFriendTimetable(targetId);
             }}
-          >
-            <span className="tempo-switch-thumb" />
-          </button>
+          />
         </div>
 
         {/* Android hides Rooms/Notes FilterChips when sharing is turned off */}
         {sharedTableId !== null && (
-          <div className="tempo-chip-row">
-            <button
-              type="button"
-              className={`tempo-choice-chip ${shareRooms ? "is-selected" : ""}`}
-              onClick={() => void handleToggleVisibilityChip("rooms")}
+          <ToggleChipGroup aria-labelledby={shareTimetableLabelId}>
+            <ToggleChip
+              pressed={shareRooms}
+              onToggle={() => void handleToggleVisibilityChip("rooms")}
             >
               {shareRooms && <CheckIcon size={14} />}
               <span>{t("ws_friends_rooms")}</span>
-            </button>
-            <button
-              type="button"
-              className={`tempo-choice-chip ${shareNotes ? "is-selected" : ""}`}
-              onClick={() => void handleToggleVisibilityChip("notes")}
+            </ToggleChip>
+            <ToggleChip
+              pressed={shareNotes}
+              onToggle={() => void handleToggleVisibilityChip("notes")}
             >
               {shareNotes && <CheckIcon size={14} />}
               <span>{t("ws_friends_notes")}</span>
-            </button>
-          </div>
+            </ToggleChip>
+          </ToggleChipGroup>
         )}
 
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
@@ -1021,17 +1017,14 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
           <input id="grp-name" maxLength={40} className="tempo-input" placeholder={t("ws_friends_group_name_placeholder")} value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} />
         </div>
         {currentSharedEntry && (
-          <button type="button" className="tempo-settings-row" onClick={() => setShareWithNewGroup((v) => !v)}>
+          <TempoSwitchRow checked={shareWithNewGroup} onChange={setShareWithNewGroup}>
             <div>
               <div style={{ fontWeight: 600 }}>{t("ws_share_my_timetable")}</div>
               <div className="tempo-muted" style={{ fontSize: 12 }}>
                 {t("ws_friends_without_rooms_notes", { name: currentSharedEntry.timetable.name })}
               </div>
             </div>
-            <span className={`tempo-switch ${shareWithNewGroup ? "is-on" : ""}`}>
-              <span className="tempo-switch-thumb" />
-            </span>
-          </button>
+          </TempoSwitchRow>
         )}
       </ModalSheet>
 
