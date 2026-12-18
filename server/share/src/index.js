@@ -83,33 +83,77 @@ const concat = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) =>
 const digest = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 
+const MAX_CBOR_DEPTH = 8;
+const MAX_CBOR_ITEMS = 256;
+const MAX_CLIENT_DATA_BYTES = 4 * 1024;
+const MAX_ATTESTATION_BYTES = 16 * 1024;
+const MAX_AUTH_DATA_BYTES = 4 * 1024;
+const MAX_SIGNATURE_BYTES = 1024;
+
+function decodeWebAuthnBytes(value, maxBytes, name) {
+  if (typeof value !== "string" || value.length === 0) throw new Error(`Missing ${name}`);
+  const maxEncoded = Math.ceil(maxBytes / 3) * 4;
+  if (value.length > maxEncoded) throw new Error(`${name} too large`);
+  const bytes = fromB64url(value);
+  if (bytes.length === 0 || bytes.length > maxBytes) throw new Error(`${name} too large`);
+  return bytes;
+}
+
 /** Minimal CBOR decoder: enough for WebAuthn attestation objects and COSE keys. */
 function cbor(bytes) {
+  if (!(bytes instanceof Uint8Array)) throw new Error("Invalid CBOR input");
   let i = 0;
+  let items = 0;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const need = (size) => {
+    if (size < 0 || !Number.isSafeInteger(size) || size > bytes.length - i) {
+      throw new Error("Truncated CBOR input");
+    }
+  };
   const length = (info) => {
     if (info < 24) return info;
-    if (info === 24) return bytes[i++];
-    if (info === 25) { const v = view.getUint16(i); i += 2; return v; }
-    if (info === 26) { const v = view.getUint32(i); i += 4; return v; }
-    if (info === 27) { const v = Number(view.getBigUint64(i)); i += 8; return v; }
+    if (info === 24) { need(1); return bytes[i++]; }
+    if (info === 25) { need(2); const v = view.getUint16(i); i += 2; return v; }
+    if (info === 26) { need(4); const v = view.getUint32(i); i += 4; return v; }
+    if (info === 27) {
+      need(8);
+      const raw = view.getBigUint64(i);
+      i += 8;
+      if (raw > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error("CBOR integer overflow");
+      return Number(raw);
+    }
     throw new Error("Unsupported CBOR length");
   };
-  const item = () => {
+  const item = (depth) => {
+    if (depth > MAX_CBOR_DEPTH) throw new Error("CBOR nesting too deep");
+    if (++items > MAX_CBOR_ITEMS) throw new Error("CBOR item limit exceeded");
+    need(1);
     const head = bytes[i++], major = head >> 5, info = head & 31;
     if (major === 7) { if (info === 20) return false; if (info === 21) return true; if (info === 22) return null; throw new Error("Unsupported CBOR simple value"); }
     const n = length(info);
     switch (major) {
       case 0: return n;
       case 1: return -1 - n;
-      case 2: { const v = bytes.slice(i, i + n); i += n; return v; }
-      case 3: { const v = new TextDecoder().decode(bytes.slice(i, i + n)); i += n; return v; }
-      case 4: return Array.from({ length: n }, item);
-      case 5: { const m = new Map(); for (let k = 0; k < n; k++) m.set(item(), item()); return m; }
+      case 2: { need(n); const v = bytes.slice(i, i + n); i += n; return v; }
+      case 3: { need(n); const v = new TextDecoder().decode(bytes.slice(i, i + n)); i += n; return v; }
+      case 4: {
+        if (n > bytes.length - i) throw new Error("Truncated CBOR array");
+        if (n > MAX_CBOR_ITEMS - items) throw new Error("CBOR item limit exceeded");
+        const arr = new Array(n);
+        for (let k = 0; k < n; k++) arr[k] = item(depth + 1);
+        return arr;
+      }
+      case 5: {
+        if (n > (bytes.length - i) / 2) throw new Error("Truncated CBOR map");
+        if (n > (MAX_CBOR_ITEMS - items) / 2) throw new Error("CBOR item limit exceeded");
+        const m = new Map();
+        for (let k = 0; k < n; k++) m.set(item(depth + 1), item(depth + 1));
+        return m;
+      }
       default: throw new Error("Unsupported CBOR type");
     }
   };
-  const value = item();
+  const value = item(0);
   return { value, end: i };
 }
 
@@ -117,11 +161,11 @@ function cbor(bytes) {
 function authData(bytes) {
   if (!(bytes instanceof Uint8Array) || bytes.length < 37) throw new Error("Truncated authenticator data");
   const flags = bytes[32];
-  const result = { rpIdHash: bytes.slice(0, 32), up: !!(flags & 1), uv: !!(flags & 4), signCount: new DataView(bytes.buffer, bytes.byteOffset).getUint32(33) };
+  const result = { rpIdHash: bytes.slice(0, 32), up: !!(flags & 1), uv: !!(flags & 4), signCount: new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(33) };
   if (flags & 64) {
     if (bytes.length < 55) throw new Error("Truncated attested credential data");
     const idLength = (bytes[53] << 8) | bytes[54];
-    if (idLength === 0 || bytes.length < 55 + idLength) throw new Error("Invalid credential ID length");
+    if (idLength === 0 || bytes.length <= 55 + idLength) throw new Error("Invalid credential ID length");
     result.credentialId = bytes.slice(55, 55 + idLength);
     result.coseKey = cbor(bytes.slice(55 + idLength)).value;
   }
@@ -161,7 +205,7 @@ async function takeChallenge(env, id) {
 
 /** Checks clientDataJSON: type, single-use challenge and origin. Returns its SHA-256. */
 async function checkClientData(env, encoded, type, challenge) {
-  const raw = fromB64url(encoded);
+  const raw = decodeWebAuthnBytes(encoded, MAX_CLIENT_DATA_BYTES, "clientDataJSON");
   const data = JSON.parse(new TextDecoder().decode(raw));
   if (data.type !== type) throw new Error("Wrong ceremony");
   if (data.challenge !== challenge) throw new Error("Challenge mismatch");
@@ -238,7 +282,7 @@ async function account(env, request) {
 /** Verifies WebAuthn registration attestation and returns { credentialIdB64, jwk, alg, signCount }. */
 async function verifyAttestation(env, response, expectedChallenge) {
   await checkClientData(env, response.clientDataJSON, "webauthn.create", expectedChallenge);
-  const attestation = cbor(fromB64url(response.attestationObject)).value;
+  const attestation = cbor(decodeWebAuthnBytes(response.attestationObject, MAX_ATTESTATION_BYTES, "attestationObject")).value;
   if (!(attestation instanceof Map)) throw new Error("Bad attestation object");
   const data = authData(attestation.get("authData"));
   if (!equal(data.rpIdHash, await digest(new TextEncoder().encode(RP_ID))) || !data.up || !data.uv || !data.credentialId || !data.coseKey) {
@@ -315,14 +359,14 @@ async function auth(request, env, step) {
         return problem(404, "This passkey isn't linked to a Tempo account any more.");
       }
       const clientHash = await checkClientData(env, response.clientDataJSON, "webauthn.get", pending.challenge);
-      const raw = fromB64url(response.authenticatorData);
+      const raw = decodeWebAuthnBytes(response.authenticatorData, MAX_AUTH_DATA_BYTES, "authenticatorData");
       const data = authData(raw);
       if (!equal(data.rpIdHash, await digest(new TextEncoder().encode(RP_ID))) || !data.up || !data.uv) {
         throw new Error("Bad authenticator data");
       }
       const es = key.alg === -7;
       const publicKey = await crypto.subtle.importKey("jwk", JSON.parse(key.public_key), es ? { name: "ECDSA", namedCurve: "P-256" } : { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-      const signature = fromB64url(response.signature);
+      const signature = decodeWebAuthnBytes(response.signature, MAX_SIGNATURE_BYTES, "signature");
       const ok = await crypto.subtle.verify(es ? { name: "ECDSA", hash: "SHA-256" } : { name: "RSASSA-PKCS1-v1_5" }, publicKey, es ? derToRaw(signature) : signature, concat(raw, clientHash));
       if (!ok) throw new Error("Signature check failed");
       if (data.signCount > 0 && data.signCount <= key.sign_count) throw new Error("Passkey counter went backwards");
