@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   Appearance,
   BlockStyle,
@@ -21,6 +21,7 @@ import { PeriodPlanner } from "../core/schedule";
 import { presetColorScheme } from "../design/theme";
 import { LOCALE_OPTIONS, LocalePreference, TranslationKey, useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
+import { SegmentedChoiceGroup, TempoSwitch, TempoSwitchRow, ToggleChip } from "../components/AccessibleControls";
 import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, FlameIcon, PaletteIcon } from "../components/Icons";
 
 type SubPage = "root" | "appearance" | "progress" | "language" | "dates" | "hours" | "periods";
@@ -82,6 +83,11 @@ export function SettingsScreen({
   readOnly: boolean;
 }) {
   const { t, tp, preference: localePref, setPreference: setLocalePref } = useI18n();
+  const idPrefix = useId();
+  const brightnessLabelId = `${idPrefix}-brightness`;
+  const subjectBlocksLabelId = `${idPrefix}-subject-blocks`;
+  const breakBlocksLabelId = `${idPrefix}-break-blocks`;
+  const purposeLabelId = `${idPrefix}-purpose`;
   const humanPreset = (p: ThemePreset) => t(PRESET_KEYS[p]);
   const humanMode = (m: ThemeMode) => t(MODE_KEYS[m]);
   const humanProgress = (p: ProgressMode) => t(PROGRESS_KEYS[p]);
@@ -209,14 +215,17 @@ export function SettingsScreen({
           </div>
 
           <div className="tempo-field">
-            <span className="tempo-field-label">{t("appearance_brightness")}</span>
-            <div className="tempo-segmented">
-              {(["SYSTEM", "LIGHT", "DARK"] as ThemeMode[]).map((m) => (
-                <button key={m} type="button" className={`tempo-segmented-btn ${appearance.mode === m ? "is-active" : ""}`} onClick={() => patchAppearance({ mode: m })}>
-                  {humanMode(m)}
-                </button>
-              ))}
-            </div>
+            <span id={brightnessLabelId} className="tempo-field-label">{t("appearance_brightness")}</span>
+            <SegmentedChoiceGroup
+              variant="segmented"
+              aria-labelledby={brightnessLabelId}
+              value={appearance.mode}
+              onChange={(m) => patchAppearance({ mode: m })}
+              options={(["SYSTEM", "LIGHT", "DARK"] as ThemeMode[]).map((m) => ({
+                value: m,
+                label: humanMode(m),
+              }))}
+            />
           </div>
 
           <div className="tempo-field">
@@ -247,36 +256,46 @@ export function SettingsScreen({
           </div>
 
           <div className="tempo-field">
-            <span className="tempo-field-label">{t("appearance_subject_blocks")}</span>
-            <div className="tempo-segmented">
-              {(["FILLED", "OUTLINED"] as BlockStyle[]).map((s) => (
-                <button key={s} type="button" className={`tempo-segmented-btn ${appearance.blockStyle === s ? "is-active" : ""}`} onClick={() => patchAppearance({ blockStyle: s })}>
-                  {s === "FILLED" ? t("appearance_filled") : t("appearance_outlined")}
-                </button>
-              ))}
-            </div>
+            <span id={subjectBlocksLabelId} className="tempo-field-label">{t("appearance_subject_blocks")}</span>
+            <SegmentedChoiceGroup
+              variant="segmented"
+              aria-labelledby={subjectBlocksLabelId}
+              value={appearance.blockStyle}
+              onChange={(s) => patchAppearance({ blockStyle: s })}
+              options={(["FILLED", "OUTLINED"] as BlockStyle[]).map((s) => ({
+                value: s,
+                label: s === "FILLED" ? t("appearance_filled") : t("appearance_outlined"),
+              }))}
+            />
           </div>
 
           <div className="tempo-field">
-            <span className="tempo-field-label">{t("appearance_break_blocks")}</span>
-            <div className="tempo-segmented">
-              {(["FILLED", "OUTLINED"] as BlockStyle[]).map((s) => (
-                <button key={s} type="button" className={`tempo-segmented-btn ${effectiveBreakStyle(appearance) === s ? "is-active" : ""}`} onClick={() => patchAppearance({ breakStyle: s })}>
-                  {s === "FILLED" ? t("appearance_filled") : t("appearance_outlined")}
-                </button>
-              ))}
-            </div>
+            <span id={breakBlocksLabelId} className="tempo-field-label">{t("appearance_break_blocks")}</span>
+            <SegmentedChoiceGroup
+              variant="segmented"
+              aria-labelledby={breakBlocksLabelId}
+              value={effectiveBreakStyle(appearance)}
+              onChange={(s) => patchAppearance({ breakStyle: s })}
+              options={(["FILLED", "OUTLINED"] as BlockStyle[]).map((s) => ({
+                value: s,
+                label: s === "FILLED" ? t("appearance_filled") : t("appearance_outlined"),
+              }))}
+            />
           </div>
 
-          <button type="button" className="tempo-settings-row" onClick={() => patchAppearance({ showIcons: !appearance.showIcons })}>
+          <TempoSwitchRow
+            checked={appearance.showIcons}
+            onChange={(next) => patchAppearance({ showIcons: next })}
+          >
             <span>{t("appearance_show_icons")}</span>
-            <span className={`tempo-switch ${appearance.showIcons ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
-          </button>
+          </TempoSwitchRow>
 
-          <button type="button" className="tempo-settings-row" onClick={() => patchAppearance({ showLocations: !appearance.showLocations })}>
+          <TempoSwitchRow
+            checked={appearance.showLocations}
+            onChange={(next) => patchAppearance({ showLocations: next })}
+          >
             <span>{t("appearance_show_locations")}</span>
-            <span className={`tempo-switch ${appearance.showLocations ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
-          </button>
+          </TempoSwitchRow>
         </section>
         </>
       );
@@ -349,15 +368,13 @@ export function SettingsScreen({
               )}
             </button>
           ))}
-          <button
-            type="button"
-            className="tempo-settings-row"
+          <TempoSwitchRow
+            checked={achievementsOn && progressMode !== "OFF"}
             disabled={progressMode === "OFF"}
-            onClick={() => void setAchievements(!achievementsOn)}
+            onChange={(next) => void setAchievements(next)}
           >
             <span>{t("settings_achievement_notices")}</span>
-            <span className={`tempo-switch ${achievementsOn && progressMode !== "OFF" ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
-          </button>
+          </TempoSwitchRow>
           </div>
         </>
       );
@@ -489,13 +506,12 @@ export function SettingsScreen({
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
             <input type="date" className="tempo-input" style={{ width: "auto" }} value={dayOffDate} onChange={(e) => setDayOffDate(e.target.value)} />
             <input className="tempo-input" style={{ flex: "1 1 160px" }} placeholder={t("dates_label_placeholder")} value={dayOffName} onChange={(e) => setDayOffName(e.target.value)} />
-            <button
-              type="button"
-              className={`tempo-choice-chip ${dayOffClosed ? "is-selected" : ""}`}
-              onClick={() => setDayOffClosed((v) => !v)}
+            <ToggleChip
+              pressed={dayOffClosed}
+              onToggle={() => setDayOffClosed((v) => !v)}
             >
               {dayOffClosed ? t("dates_day_off") : t("dates_custom_schedule")}
-            </button>
+            </ToggleChip>
             <button
               type="button"
               className="tempo-pill-btn tonal"
@@ -565,9 +581,10 @@ export function SettingsScreen({
           {DAY_NAMES.map((dayName, idx) => {
             const day = idx + 1;
             const entry = timetable.days.find((d) => d.day === day);
+            const dayLabelId = `${idPrefix}-hours-day-${day}`;
             return (
               <div key={dayName} className="tempo-settings-row" style={{ cursor: "default", flexWrap: "wrap" }}>
-                <div style={{ minWidth: 110, fontWeight: 700 }}>{dayName}</div>
+                <div id={dayLabelId} style={{ minWidth: 110, fontWeight: 700 }}>{dayName}</div>
                 {entry ? (
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <input
@@ -605,10 +622,10 @@ export function SettingsScreen({
                 ) : (
                   <span className="tempo-muted">{t("action_off")}</span>
                 )}
-                <button
-                  type="button"
-                  className={`tempo-switch ${entry ? "is-on" : ""}`}
-                  onClick={() => {
+                <TempoSwitch
+                  checked={Boolean(entry)}
+                  aria-labelledby={dayLabelId}
+                  onChange={() => {
                     void update(`Toggled ${dayName}`, (t) => ({
                       ...t,
                       days: entry
@@ -616,9 +633,7 @@ export function SettingsScreen({
                         : [...t.days, { day, time: { start: 540, end: 990 } }].sort((a, b) => a.day - b.day),
                     }));
                   }}
-                >
-                  <span className="tempo-switch-thumb" />
-                </button>
+                />
               </div>
             );
           })}
@@ -763,19 +778,18 @@ export function SettingsScreen({
           <div className="tempo-settings-list">
             <div className="tempo-field-label" style={{ color: "var(--md-sys-color-primary)", marginTop: 8 }}>{timetable.name}</div>
             <div className="tempo-bento-card" style={{ padding: 14 }}>
-              <span className="tempo-field-label">{t("settings_timetable_for")}</span>
-              <div className="tempo-chip-row" style={{ marginTop: 8 }}>
-                {(["SCHOOL", "COLLEGE", "WORK", "PERSONAL"] as TimetablePurpose[]).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    className={`tempo-choice-chip ${timetable.purpose === p ? "is-selected" : ""}`}
-                    onClick={() => void update(`Changed purpose to ${PURPOSE_META[p].label}`, (t) => ({ ...t, purpose: p }))}
-                  >
-                    {t(PURPOSE_KEYS[p])}
-                  </button>
-                ))}
-              </div>
+              <span id={purposeLabelId} className="tempo-field-label">{t("settings_timetable_for")}</span>
+              <SegmentedChoiceGroup
+                variant="chip"
+                aria-labelledby={purposeLabelId}
+                style={{ marginTop: 8 }}
+                value={timetable.purpose}
+                onChange={(p) => void update(`Changed purpose to ${PURPOSE_META[p].label}`, (t) => ({ ...t, purpose: p }))}
+                options={(["SCHOOL", "COLLEGE", "WORK", "PERSONAL"] as TimetablePurpose[]).map((p) => ({
+                  value: p,
+                  label: t(PURPOSE_KEYS[p]),
+                }))}
+              />
             </div>
             <button
               type="button"

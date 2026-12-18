@@ -454,7 +454,7 @@ describe("components/Editors", () => {
     );
 
     // Switch to dated-only exception mode and split
-    await user.click(screen.getByRole("button", { name: /^Only / }));
+    await user.click(screen.getByRole("radio", { name: /^Only / }));
     await user.click(screen.getByRole("button", { name: "Split at time" }));
     expect(onUpdate).toHaveBeenCalledTimes(1);
     const splitResult = (onUpdate.mock.calls[0][1] as (t: Timetable) => Timetable)(tt);
@@ -485,8 +485,8 @@ describe("components/Editors", () => {
     expect(dupEx.sessions[0].cycleWeek).toBeNull();
 
     // Switch back to weekly mode, change day to Tue and cycleWeek to Week 2, and duplicate
-    await user.click(screen.getByRole("button", { name: "Every week" }));
-    await user.click(screen.getByRole("button", { name: "Tue" }));
+    await user.click(screen.getByRole("radio", { name: "Every week" }));
+    await user.click(screen.getByRole("radio", { name: "Tue" }));
     await user.selectOptions(screen.getByLabelText("Cycle week"), "2");
     await user.click(screen.getByRole("button", { name: "Duplicate" }));
     const weeklyDupResult = (onUpdate.mock.calls[2][1] as (t: Timetable) => Timetable)(tt);
@@ -536,7 +536,7 @@ describe("components/Editors", () => {
     expect(screen.queryByText(/Overlaps/)).not.toBeInTheDocument();
 
     // Switch day to Tue (still Week 2) -> overlaps Tuesday Week 2 Biology
-    await user.click(screen.getByRole("button", { name: "Tue" }));
+    await user.click(screen.getByRole("radio", { name: "Tue" }));
     expect(screen.getByText("Overlaps Biology (09:00–10:00)")).toBeInTheDocument();
   });
 });

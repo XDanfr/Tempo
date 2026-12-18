@@ -4,6 +4,7 @@ import { compareTimetablesDate, scheduleLanes, ScheduleResolver } from "../core/
 import { argbToHex, breakAccentArgb, subjectForeground, subjectOutline } from "../design/theme";
 import { useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
+import { SegmentedChoiceGroup } from "../components/AccessibleControls";
 import { ModalSheet } from "../components/ModalSheet";
 import { SubjectIconSvg } from "../components/SubjectIconSvg";
 
@@ -131,22 +132,23 @@ export function ComparisonScreen({ navigate: _navigate }: { navigate: (to: strin
           <button type="button" className="tempo-icon-pill" aria-label={t("ws_compare_prev_day")} onClick={() => setDateIso(addDaysIso(dateIso, -1))}>
             ‹
           </button>
-          <div className="tempo-week-strip" style={{ flex: 1 }}>
-            {weekDates.map((d, i) => {
-              const sel = d === dateIso;
-              return (
-                <button
-                  key={d}
-                  type="button"
-                  className={`tempo-day-pill ${sel ? "is-selected" : ""}`}
-                  onClick={() => setDateIso(d)}
-                >
+          <SegmentedChoiceGroup
+            variant="day-pill"
+            aria-label={t("wh_week_strip_aria")}
+            style={{ flex: 1 }}
+            value={dateIso}
+            onChange={setDateIso}
+            options={weekDates.map((d, i) => ({
+              value: d,
+              "aria-label": displayDate(d),
+              label: (
+                <>
                   <span style={{ fontSize: 11, fontWeight: 700, opacity: 0.78 }}>{WEEKDAYS_INITIAL[i]}</span>
                   <span className="tempo-day-circle">{Number(d.slice(8, 10))}</span>
-                </button>
-              );
-            })}
-          </div>
+                </>
+              ),
+            }))}
+          />
           <button type="button" className="tempo-icon-pill" aria-label={t("ws_compare_next_day")} onClick={() => setDateIso(addDaysIso(dateIso, 1))}>
             ›
           </button>
@@ -160,14 +162,16 @@ export function ComparisonScreen({ navigate: _navigate }: { navigate: (to: strin
             value={dateIso}
             onChange={(e) => { if (e.target.value) setDateIso(e.target.value); }}
           />
-          <div className="tempo-segmented">
-            <button type="button" className={`tempo-segmented-btn ${mode === "side-by-side" ? "is-active" : ""}`} onClick={() => setMode("side-by-side")}>
-              {t("ws_compare_mode_side")}
-            </button>
-            <button type="button" className={`tempo-segmented-btn ${mode === "together" ? "is-active" : ""}`} onClick={() => setMode("together")}>
-              {t("ws_compare_mode_together")}
-            </button>
-          </div>
+          <SegmentedChoiceGroup
+            variant="segmented"
+            aria-label={t("wh_schedule_view_aria")}
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: "side-by-side" as const, label: t("ws_compare_mode_side") },
+              { value: "together" as const, label: t("ws_compare_mode_together") },
+            ]}
+          />
         </div>
       </div>
 
