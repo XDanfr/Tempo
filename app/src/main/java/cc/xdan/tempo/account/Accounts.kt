@@ -564,14 +564,24 @@ object Accounts {
             return entryName ?: "Member"
         }
     }
-    data class Group(val id: String, val name: String, val ownerId: String, val isOwner: Boolean, val rev: Long, val members: List<GroupMember>)
+    data class Group(
+        val id: String,
+        val name: String,
+        val ownerId: String,
+        val isOwner: Boolean,
+        val rev: Long,
+        val members: List<GroupMember>,
+        val inviteToken: String? = null,
+    )
 
     private fun openString(blob: String?, key: String?): String? =
         if (blob == null || key == null) null else runCatching { String(ShareCrypto.open(unb64.decode(blob), key)) }.getOrNull()
     private fun openEntry(blob: String?, key: String?): GroupEntry? =
         if (blob == null || key == null) null else runCatching { GroupEntry.fromJson(ShareCrypto.open(unb64.decode(blob), key)) }.getOrNull()
 
-    fun groupInviteLink(groupId: String, groupKey: String): String = "https://${ShareLink.HOST}/g/$groupId#k=$groupKey"
+    fun groupInviteLink(groupId: String, groupKey: String, inviteToken: String? = null): String =
+        if (!inviteToken.isNullOrBlank()) "https://${ShareLink.HOST}/g/$groupId#k=$groupKey&t=$inviteToken"
+        else "https://${ShareLink.HOST}/g/$groupId#k=$groupKey"
 
     /** Groups this account belongs to, with names and member entries decrypted using known group keys. */
     suspend fun groups(account: SignedIn, keys: Map<String, String>): List<Group> {
@@ -594,7 +604,15 @@ object Accounts {
                     m.optCleanString("displayName"),
                 )
             }
-            Group(id, name, g.getString("ownerId"), g.optBoolean("isOwner"), g.optLong("rev", 1L), members)
+            Group(
+                id = id,
+                name = name,
+                ownerId = g.getString("ownerId"),
+                isOwner = g.optBoolean("isOwner"),
+                rev = g.optLong("rev", 1L),
+                members = members,
+                inviteToken = g.optCleanString("inviteToken"),
+            )
         }
     }
 
@@ -608,9 +626,18 @@ object Accounts {
         return JSONObject(body).getString("id") to groupKey
     }
 
-    suspend fun joinGroup(account: SignedIn, groupId: String, groupKey: String, entry: GroupEntry) {
+    suspend fun joinGroup(
+        account: SignedIn,
+        groupId: String,
+        groupKey: String,
+        entry: GroupEntry,
+        inviteToken: String? = null,
+    ) {
         val entryBlob = b64.encodeToString(ShareCrypto.seal(entry.toJson(), groupKey))
-        val (code, body) = callJson("POST", "/groups/$groupId/join", JSONObject().put("entryBlob", entryBlob), account.session)
+        val payload = JSONObject().put("entryBlob", entryBlob).apply {
+            if (!inviteToken.isNullOrBlank()) put("inviteToken", inviteToken)
+        }
+        val (code, body) = callJson("POST", "/groups/$groupId/join", payload, account.session)
         if (code != 200) fail(code, body)
     }
 

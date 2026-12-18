@@ -82,6 +82,12 @@ const isSealedBlob = (value, maxLength) =>
 const concat = (...parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let i = 0; for (const p of parts) { out.set(p, i); i += p.length; } return out; };
 const digest = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 const equal = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+function equalText(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
 
 const MAX_CBOR_DEPTH = 8;
 const MAX_CBOR_ITEMS = 256;
@@ -597,9 +603,10 @@ async function me(request, env, parts) {
       env.DB.prepare("DELETE FROM invites WHERE account_id = ?").bind(id),
       env.DB.prepare("UPDATE groups SET rev = rev + 1 WHERE id IN (SELECT group_id FROM group_members WHERE account_id = ?) AND owner_id != ? AND deleted_at IS NULL").bind(id, id),
       env.DB.prepare("DELETE FROM group_members WHERE account_id = ? OR group_id IN (SELECT id FROM groups WHERE owner_id = ?)").bind(id, id),
+      env.DB.prepare("DELETE FROM group_revocations WHERE account_id = ? OR group_id IN (SELECT id FROM groups WHERE owner_id = ?)").bind(id, id),
       env.DB.prepare("DELETE FROM handles WHERE account_id = ?").bind(id),
       env.DB.prepare("DELETE FROM messages WHERE sender_id = ? OR thread_id GLOB ? OR thread_id GLOB ? OR thread_id IN (SELECT id FROM groups WHERE owner_id = ?)").bind(id, `dm:${id}:*`, `dm:*:${id}`, id),
-      env.DB.prepare("UPDATE groups SET deleted_at = COALESCE(deleted_at, ?), name_blob = X'', owner_id = '' WHERE owner_id = ?").bind(now, id),
+      env.DB.prepare("UPDATE groups SET deleted_at = COALESCE(deleted_at, ?), name_blob = X'', owner_id = '', invite_token = NULL WHERE owner_id = ?").bind(now, id),
       env.DB.prepare("DELETE FROM challenges WHERE user_id = ?").bind(id),
       env.DB.prepare("DELETE FROM sessions WHERE account_id = ?").bind(id),
       env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(id),
@@ -735,8 +742,23 @@ async function groups(request, env, parts) {
     const limited = await rateLimit(env, "groups_get", me, 60, 60_000);
     if (limited) return limited;
     const groupRows = await env.DB.prepare(
-      "SELECT g.id, g.owner_id, g.name_blob, g.rev FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.account_id = ? AND g.deleted_at IS NULL ORDER BY g.created_at DESC"
+      "SELECT g.id, g.owner_id, g.name_blob, g.rev, g.invite_token FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.account_id = ? AND g.deleted_at IS NULL ORDER BY g.created_at DESC"
     ).bind(me).all();
+    // Backward-compatible backfill for pre-migration groups without an invite_token.
+    for (const g of groupRows.results) {
+      if (!g.invite_token) {
+        const token = random(16);
+        const upd = await env.DB.prepare(
+          "UPDATE groups SET invite_token = ? WHERE id = ? AND invite_token IS NULL AND deleted_at IS NULL"
+        ).bind(token, g.id).run();
+        if (upd.meta?.changes > 0) {
+          g.invite_token = token;
+        } else {
+          const fresh = await env.DB.prepare("SELECT invite_token FROM groups WHERE id = ?").bind(g.id).first();
+          g.invite_token = fresh?.invite_token || null;
+        }
+      }
+    }
     const ids = groupRows.results.map((r) => r.id);
     const membersByGroup = new Map();
     if (ids.length) {
@@ -765,6 +787,7 @@ async function groups(request, env, parts) {
         ownerId: g.owner_id,
         isOwner: g.owner_id === me,
         rev: g.rev,
+        inviteToken: g.invite_token || null,
         nameBlob: b64url(new Uint8Array(g.name_blob)),
         members: membersByGroup.get(g.id) || [],
       })),
@@ -778,14 +801,15 @@ async function groups(request, env, parts) {
     const entryBlob = decodeBlob(body.entryBlob, 2048);
     if (!nameBlob || !entryBlob) return problem(400, "Bad request");
     const newId = random(16);
+    const inviteToken = random(16);
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO groups (id, owner_id, name_blob, rev, created_at) VALUES (?, ?, ?, 1, ?)").bind(newId, me, nameBlob, now),
+      env.DB.prepare("INSERT INTO groups (id, owner_id, name_blob, rev, created_at, invite_token) VALUES (?, ?, ?, 1, ?, ?)").bind(newId, me, nameBlob, now, inviteToken),
       env.DB.prepare("INSERT INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, ?, ?)").bind(newId, me, entryBlob, now),
     ]);
-    return json({ id: newId, rev: 1 }, 201);
+    return json({ id: newId, rev: 1, inviteToken }, 201);
   }
   if (!id || !ID.test(id)) return problem(404, "Not found");
-  const group = await env.DB.prepare("SELECT id, owner_id, rev, deleted_at FROM groups WHERE id = ?").bind(id).first();
+  const group = await env.DB.prepare("SELECT id, owner_id, rev, deleted_at, invite_token FROM groups WHERE id = ?").bind(id).first();
   if (!group) return problem(404, "This group invite has expired or doesn't exist");
   if (group.deleted_at) return problem(410, "The owner deleted this group");
   if (step === "join" && request.method === "POST") {
@@ -794,8 +818,15 @@ async function groups(request, env, parts) {
     const body = await request.json().catch(() => ({}));
     const entryBlob = decodeBlob(body.entryBlob, 2048);
     if (!entryBlob) return problem(400, "Bad request");
+    const revoked = await env.DB.prepare(
+      "SELECT 1 FROM group_revocations WHERE group_id = ? AND account_id = ?"
+    ).bind(id, me).first();
+    if (revoked) return problem(403, "You were removed from this group");
     const existing = await env.DB.prepare("SELECT 1 FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, me).first();
     if (!existing) {
+      if (!group.invite_token || typeof body.inviteToken !== "string" || !equalText(body.inviteToken, group.invite_token)) {
+        return problem(403, "Invalid or expired group invite");
+      }
       const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM group_members WHERE group_id = ?").bind(id).first();
       if (count.n >= MAX_GROUP_MEMBERS) return problem(409, "This group is full (30 members max).");
     }
@@ -838,10 +869,14 @@ async function groups(request, env, parts) {
     if (limited) return limited;
     if (group.owner_id !== me) return problem(403, "Only the group owner can remove members");
     if (target === me) return problem(400, "Delete the group instead of removing yourself.");
+    const nextInviteToken = random(16);
     await env.DB.batch([
       env.DB.prepare("DELETE FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, target),
       env.DB.prepare("DELETE FROM key_wraps WHERE kind = 'group-key' AND context_id = ? AND (to_account = ? OR from_account = ?)").bind(id, target, target),
-      env.DB.prepare("UPDATE groups SET rev = rev + 1 WHERE id = ? AND deleted_at IS NULL").bind(id),
+      env.DB.prepare(
+        "INSERT INTO group_revocations (group_id, account_id, revoked_at) VALUES (?, ?, ?) ON CONFLICT(group_id, account_id) DO UPDATE SET revoked_at = excluded.revoked_at"
+      ).bind(id, target, now),
+      env.DB.prepare("UPDATE groups SET rev = rev + 1, invite_token = ? WHERE id = ? AND deleted_at IS NULL").bind(nextInviteToken, id),
     ]);
     return new Response(null, { status: 204 });
   }
@@ -850,8 +885,9 @@ async function groups(request, env, parts) {
     if (limited) return limited;
     if (group.owner_id !== me) return problem(403, "Only the group owner can delete this group");
     await env.DB.batch([
-      env.DB.prepare("UPDATE groups SET deleted_at = ?, name_blob = X'' WHERE id = ?").bind(now, id),
+      env.DB.prepare("UPDATE groups SET deleted_at = ?, name_blob = X'', invite_token = NULL WHERE id = ?").bind(now, id),
       env.DB.prepare("DELETE FROM group_members WHERE group_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM group_revocations WHERE group_id = ?").bind(id),
       env.DB.prepare("DELETE FROM key_wraps WHERE kind = 'group-key' AND context_id = ?").bind(id),
       env.DB.prepare("DELETE FROM messages WHERE thread_id = ?").bind(id),
     ]);

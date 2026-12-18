@@ -92,6 +92,7 @@ export interface GroupSnapshot {
   ownerId: string;
   isOwner: boolean;
   rev: number;
+  inviteToken?: string | null;
   members: GroupMember[];
 }
 
@@ -449,8 +450,10 @@ function decodeGroupEntry(bytes: Uint8Array): GroupEntry {
   };
 }
 
-export function groupInviteLink(groupId: string, groupKey: string): string {
-  return `https://${SHARE_HOST}/g/${groupId}#k=${groupKey}`;
+export function groupInviteLink(groupId: string, groupKey: string, inviteToken?: string | null): string {
+  const params = new URLSearchParams({ k: groupKey });
+  if (inviteToken) params.set("t", inviteToken);
+  return `https://${SHARE_HOST}/g/${groupId}#${params.toString()}`;
 }
 
 export async function fetchGroups(): Promise<GroupSnapshot[]> {
@@ -463,6 +466,7 @@ export async function fetchGroups(): Promise<GroupSnapshot[]> {
       ownerId: string;
       isOwner: boolean;
       rev: number;
+      inviteToken?: string | null;
       nameBlob: string;
       members: Array<{ accountId: string; entryBlob: string; identityPub?: string | null; handle?: string | null; displayName?: string | null }>;
     }>;
@@ -505,7 +509,15 @@ export async function fetchGroups(): Promise<GroupSnapshot[]> {
           };
         }),
       );
-      return { id: g.id, name, ownerId: g.ownerId, isOwner: g.isOwner, rev: g.rev, members };
+      return {
+        id: g.id,
+        name,
+        ownerId: g.ownerId,
+        isOwner: g.isOwner,
+        rev: g.rev,
+        inviteToken: g.inviteToken ?? null,
+        members,
+      };
     }),
   );
 }
@@ -513,7 +525,7 @@ export async function fetchGroups(): Promise<GroupSnapshot[]> {
 export async function createGroup(
   name: string,
   entry: GroupEntry,
-): Promise<{ id: string; key: string; inviteUrl: string }> {
+): Promise<{ id: string; key: string; inviteToken?: string | null; inviteUrl: string }> {
   const groupKey = newKey();
   const cleanName = name.trim().slice(0, 40) || "Group";
   const nameBlob = toBase64Url(await seal(utf8Encoder.encode(cleanName), groupKey));
@@ -523,17 +535,28 @@ export async function createGroup(
     json: { nameBlob, entryBlob },
   });
   if (res.status !== 201) throwApiError(res.status, res.bytes);
-  const { id } = res.json<{ id: string }>();
+  const { id, inviteToken } = res.json<{ id: string; inviteToken?: string | null }>();
   await GroupStore.saveKey(id, groupKey);
   await GroupStore.saveName(id, cleanName);
-  return { id, key: groupKey, inviteUrl: groupInviteLink(id, groupKey) };
+  return {
+    id,
+    key: groupKey,
+    inviteToken: inviteToken ?? null,
+    inviteUrl: groupInviteLink(id, groupKey, inviteToken),
+  };
 }
 
-export async function joinGroup(groupId: string, groupKey: string, entry: GroupEntry): Promise<void> {
+export async function joinGroup(
+  groupId: string,
+  groupKey: string,
+  entry: GroupEntry,
+  inviteToken?: string | null,
+): Promise<void> {
   const entryBlob = toBase64Url(await seal(encodeGroupEntry(entry), groupKey));
+  const payload = inviteToken ? { entryBlob, inviteToken } : { entryBlob };
   const res = await apiRequest(`/groups/${encodeURIComponent(groupId)}/join`, {
     method: "POST",
-    json: { entryBlob },
+    json: payload,
   });
   if (res.status !== 200) throwApiError(res.status, res.bytes);
   await GroupStore.saveKey(groupId, groupKey);

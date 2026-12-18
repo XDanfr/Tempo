@@ -63,8 +63,14 @@ private suspend fun buildGroupEntry(
     return Accounts.GroupEntry(displayName, link)
 }
 
-private fun shareGroupInvite(context: Context, groupName: String, groupId: String, groupKey: String) {
-    val link = Accounts.groupInviteLink(groupId, groupKey)
+private fun shareGroupInvite(
+    context: Context,
+    groupName: String,
+    groupId: String,
+    groupKey: String,
+    inviteToken: String? = null,
+) {
+    val link = Accounts.groupInviteLink(groupId, groupKey, inviteToken)
     context.startActivity(
         Intent.createChooser(
             Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -312,7 +318,7 @@ private fun GroupDetailSheet(
     EditorSheet(group.name, dismiss) {
         if (key != null) {
             Button(
-                onClick = { shareGroupInvite(context, group.name, group.id, key) },
+                onClick = { shareGroupInvite(context, group.name, group.id, key, group.inviteToken) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(Icons.Outlined.Share, null)
@@ -403,7 +409,7 @@ private fun GroupDetailSheet(
     }
 }
 
-/** Opened from a `/g/<id>#k=<key>` link: join a group, signing in first if needed. */
+/** Opened from a `/g/<id>#k=<key>&t=<inviteToken>` link: join a group, signing in first if needed. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun GroupJoinSheet(
@@ -411,6 +417,7 @@ fun GroupJoinSheet(
     groupKey: String,
     collection: TimetableCollection?,
     profileName: String,
+    inviteToken: String? = null,
     dismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -474,7 +481,7 @@ fun GroupJoinSheet(
                         scope.launch {
                             try {
                                 val entry = buildGroupEntry(context, collection, profileName, shareTimetable)
-                                Accounts.joinGroup(account, groupId, groupKey, entry)
+                                Accounts.joinGroup(account, groupId, groupKey, entry, inviteToken)
                                 GroupStore.saveKey(context, groupId, groupKey)
                                 runCatching { CloudSync.sync(context) }
                                 runCatching {
