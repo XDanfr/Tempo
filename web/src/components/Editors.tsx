@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   BreakKind,
   displayDate,
@@ -26,6 +26,7 @@ import { SUBJECT_COLOURS } from "../design/theme";
 import { localizedSessionWord, t as translateGlobal, useI18n } from "../i18n";
 import { CalendarIcon, FriendAvatarStack, SendNavIcon } from "./Icons";
 import { ModalSheet } from "./ModalSheet";
+import { SegmentedChoiceGroup, ToggleChip, ToggleChipGroup } from "./AccessibleControls";
 
 const DAY_NAME_KEYS = [
   "weekday_short_mon",
@@ -138,6 +139,8 @@ export function SessionEditor({
   const [datedOnly, setDatedOnly] = useState(hasException);
   const [subjectId, setSubjectId] = useState(session?.subjectId ?? timetable.subjects[0]?.id ?? "");
   const [day, setDay] = useState(session?.day ?? isoDayOfWeek(targetDateIso));
+  const appliesToLabelId = useId();
+  const dayLabelId = useId();
   const [startStr, setStartStr] = useState(
     minuteLabel(session?.time.start ?? initialSpan?.start ?? timetable.periods[0]?.time.start ?? 540),
   );
@@ -319,15 +322,17 @@ export function SessionEditor({
 
       {/* Dated Scope Control */}
       <div className="tempo-field">
-        <span className="tempo-field-label">{t("wy_ed_applies_to")}</span>
-        <div className="tempo-segmented">
-          <button type="button" disabled={hasException} className={`tempo-segmented-btn ${!datedOnly ? "is-active" : ""}`} onClick={() => setDatedOnly(false)}>
-            {t("wy_ed_every_week")}
-          </button>
-          <button type="button" className={`tempo-segmented-btn ${datedOnly ? "is-active" : ""}`} onClick={() => setDatedOnly(true)}>
-            {t("wy_ed_only_date", { date: displayDate(targetDateIso) })}
-          </button>
-        </div>
+        <span id={appliesToLabelId} className="tempo-field-label">{t("wy_ed_applies_to")}</span>
+        <SegmentedChoiceGroup
+          variant="segmented"
+          aria-labelledby={appliesToLabelId}
+          value={datedOnly}
+          onChange={setDatedOnly}
+          options={[
+            { value: false, label: t("wy_ed_every_week"), disabled: hasException },
+            { value: true, label: t("wy_ed_only_date", { date: displayDate(targetDateIso) }) },
+          ]}
+        />
       </div>
 
       {/* Subject */}
@@ -383,19 +388,17 @@ export function SessionEditor({
 
       {!datedOnly && (
         <div className="tempo-field">
-          <span className="tempo-field-label">{t("wy_ed_day")}</span>
-          <div className="tempo-chip-row">
-            {DAY_NAME_KEYS.map((key, idx) => (
-              <button
-                key={key}
-                type="button"
-                className={`tempo-choice-chip ${day === idx + 1 ? "is-selected" : ""}`}
-                onClick={() => setDay(idx + 1)}
-              >
-                {t(key)}
-              </button>
-            ))}
-          </div>
+          <span id={dayLabelId} className="tempo-field-label">{t("wy_ed_day")}</span>
+          <SegmentedChoiceGroup
+            variant="chip"
+            aria-labelledby={dayLabelId}
+            value={day}
+            onChange={setDay}
+            options={DAY_NAME_KEYS.map((key, idx) => ({
+              value: idx + 1,
+              label: t(key),
+            }))}
+          />
         </div>
       )}
 
@@ -478,6 +481,9 @@ export function BreakEditor({
   onUpdate,
 }: BreakEditorProps) {
   const { t } = useI18n();
+  const breakAppliesLabelId = useId();
+  const breakKindLabelId = useId();
+  const breakDaysLabelId = useId();
   const hasException = timetable.exceptions.some((e) => e.date === targetDateIso);
   const [datedOnly, setDatedOnly] = useState(hasException);
   const [name, setName] = useState(brk?.name ?? t("wy_ed_break_default"));
@@ -566,15 +572,17 @@ export function BreakEditor({
       )}
 
       <div className="tempo-field">
-        <span className="tempo-field-label">{t("wy_ed_applies_to")}</span>
-        <div className="tempo-segmented">
-          <button type="button" disabled={hasException} className={`tempo-segmented-btn ${!datedOnly ? "is-active" : ""}`} onClick={() => setDatedOnly(false)}>
-            {t("wy_ed_every_week")}
-          </button>
-          <button type="button" className={`tempo-segmented-btn ${datedOnly ? "is-active" : ""}`} onClick={() => setDatedOnly(true)}>
-            {t("wy_ed_only_date", { date: displayDate(targetDateIso) })}
-          </button>
-        </div>
+        <span id={breakAppliesLabelId} className="tempo-field-label">{t("wy_ed_applies_to")}</span>
+        <SegmentedChoiceGroup
+          variant="segmented"
+          aria-labelledby={breakAppliesLabelId}
+          value={datedOnly}
+          onChange={setDatedOnly}
+          options={[
+            { value: false, label: t("wy_ed_every_week"), disabled: hasException },
+            { value: true, label: t("wy_ed_only_date", { date: displayDate(targetDateIso) }) },
+          ]}
+        />
       </div>
 
       <div className="tempo-field">
@@ -583,37 +591,34 @@ export function BreakEditor({
       </div>
 
       <div className="tempo-field">
-        <span className="tempo-field-label">{t("wy_ed_kind")}</span>
-        <div className="tempo-chip-row">
-          {(["BREAK", "LUNCH", "CHANGEOVER", "CUSTOM"] as BreakKind[]).map((k) => (
-            <button
-              key={k}
-              type="button"
-              className={`tempo-choice-chip ${kind === k ? "is-selected" : ""}`}
-              onClick={() => {
-                setKind(k);
-                if (!brk) setName(k === "CUSTOM" ? t("wy_ed_break_default") : breakKindLabel(k));
-              }}
-            >
-              {breakKindLabel(k)}
-            </button>
-          ))}
-        </div>
+        <span id={breakKindLabelId} className="tempo-field-label">{t("wy_ed_kind")}</span>
+        <SegmentedChoiceGroup
+          variant="chip"
+          aria-labelledby={breakKindLabelId}
+          value={kind}
+          onChange={(k) => {
+            setKind(k);
+            if (!brk) setName(k === "CUSTOM" ? t("wy_ed_break_default") : breakKindLabel(k));
+          }}
+          options={(["BREAK", "LUNCH", "CHANGEOVER", "CUSTOM"] as BreakKind[]).map((k) => ({
+            value: k,
+            label: breakKindLabel(k),
+          }))}
+        />
       </div>
 
       {!datedOnly && (
         <div className="tempo-field">
-          <span className="tempo-field-label">{t("wy_ed_days")}</span>
-          <div className="tempo-chip-row">
+          <span id={breakDaysLabelId} className="tempo-field-label">{t("wy_ed_days")}</span>
+          <ToggleChipGroup aria-labelledby={breakDaysLabelId}>
             {DAY_NAME_KEYS.map((key, idx) => {
               const d = idx + 1;
               const sel = days.includes(d);
               return (
-                <button
+                <ToggleChip
                   key={key}
-                  type="button"
-                  className={`tempo-choice-chip ${sel ? "is-selected" : ""}`}
-                  onClick={() =>
+                  pressed={sel}
+                  onToggle={() =>
                     setDays((prev) =>
                       prev.includes(d)
                         ? prev.length > 1
@@ -624,10 +629,10 @@ export function BreakEditor({
                   }
                 >
                   {t(key)}
-                </button>
+                </ToggleChip>
               );
             })}
-          </div>
+          </ToggleChipGroup>
         </div>
       )}
 

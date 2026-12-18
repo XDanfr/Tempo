@@ -12,6 +12,7 @@ import {
 import { useAccountStore } from "../state/accountStore";
 import { useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
+import { TempoSwitchRow } from "./AccessibleControls";
 import { PersonIcon } from "./Icons";
 import { ModalSheet } from "./ModalSheet";
 
@@ -185,12 +186,10 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
         </span>
       </div>
 
-      <button
-        type="button"
-        className="tempo-settings-row"
+      <TempoSwitchRow
+        checked={rooms}
         disabled={busy}
-        onClick={() => {
-          const next = !rooms;
+        onChange={(next) => {
           if (share) void handleCreateOrUpdate(next, notes);
           else setRooms(next);
         }}
@@ -199,15 +198,12 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
           <div style={{ fontWeight: 600 }}>{t("share_include_rooms")}</div>
           <div className="tempo-muted" style={{ fontSize: 12 }}>{t("share_include_rooms_desc")}</div>
         </div>
-        <span className={`tempo-switch ${rooms ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
-      </button>
+      </TempoSwitchRow>
 
-      <button
-        type="button"
-        className="tempo-settings-row"
+      <TempoSwitchRow
+        checked={notes}
         disabled={busy}
-        onClick={() => {
-          const next = !notes;
+        onChange={(next) => {
           if (share) void handleCreateOrUpdate(rooms, next);
           else setNotes(next);
         }}
@@ -216,8 +212,7 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
           <div style={{ fontWeight: 600 }}>{t("share_include_notes")}</div>
           <div className="tempo-muted" style={{ fontSize: 12 }}>{t("share_include_notes_desc")}</div>
         </div>
-        <span className={`tempo-switch ${notes ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
-      </button>
+      </TempoSwitchRow>
 
       {url && (
         <div

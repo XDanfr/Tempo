@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { decodeTransferBytes } from "../core/codec";
 import {
   BlockStyle,
@@ -25,6 +25,7 @@ import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
 import { localizedSubjectWord, useI18n } from "../i18n";
 import { AccountFlowModal } from "../components/AccountFlowModal";
+import { SegmentedChoiceGroup, TempoSwitchRow, ToggleChip, ToggleChipGroup } from "../components/AccessibleControls";
 import { CheckIcon, KeyIcon, SpinningShapeBadge } from "../components/Icons";
 import { ModalSheet } from "../components/ModalSheet";
 import { SubjectIconSvg } from "../components/SubjectIconSvg";
@@ -86,6 +87,12 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
   const [achievementsOn, setAchievementsOn] = useState(collection?.achievements ?? true);
   const [importCandidate, setImportCandidate] = useState<Timetable | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const idPrefix = useId();
+  const periodsLabelId = `${idPrefix}-periods`;
+  const subjectsHeadingId = `${idPrefix}-subjects`;
+  const themeColourLabelId = `${idPrefix}-theme-colour`;
+  const brightnessLabelId = `${idPrefix}-brightness`;
+  const blockStyleLabelId = `${idPrefix}-block-style`;
 
   // A new timetable created from within the app gets a scoped setup:
   // purpose/days/periods/subjects/theme only — no account step, no
@@ -431,20 +438,20 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
           <>
             <h1 className="tempo-hero-title">{t("wy_onb_periods_title")}</h1>
             <div className="tempo-field">
-              <span className="tempo-field-label">{t("wy_onb_periods_per_day")}</span>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 6 }}>
-                {[3, 4, 5, 6, 7, 8].map((n) => (
-                  <button
-                    key={n}
-                    type="button"
-                    className={`tempo-choice-chip ${periodCount === n ? "is-selected" : ""}`}
-                    style={{ justifyContent: "center", height: 42, borderRadius: 16 }}
-                    onClick={() => setPeriodCount(n)}
-                  >
-                    {n}
-                  </button>
-                ))}
-              </div>
+              <span id={periodsLabelId} className="tempo-field-label">{t("wy_onb_periods_per_day")}</span>
+              <SegmentedChoiceGroup
+                variant="chip"
+                aria-labelledby={periodsLabelId}
+                className=""
+                style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 6 }}
+                value={periodCount}
+                onChange={setPeriodCount}
+                options={[3, 4, 5, 6, 7, 8].map((n) => ({
+                  value: n,
+                  label: n,
+                  style: { justifyContent: "center", height: 42, borderRadius: 16 },
+                }))}
+              />
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
               <div className="tempo-field">
@@ -477,23 +484,22 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
 
         {currentStepId === "subjects" && (
           <>
-            <h1 className="tempo-hero-title">{t("wy_onb_pick_subjects", { word: localizedSubjectWord(PURPOSE_META[purpose].subjectWord) })}</h1>
+            <h1 id={subjectsHeadingId} className="tempo-hero-title">{t("wy_onb_pick_subjects", { word: localizedSubjectWord(PURPOSE_META[purpose].subjectWord) })}</h1>
             <p className="tempo-muted" style={{ margin: 0 }}>{t("wy_onb_pick_subjects_desc")}</p>
-            <div className="tempo-chip-row">
+            <ToggleChipGroup aria-labelledby={subjectsHeadingId}>
               {PURPOSE_SUGGESTIONS[purpose].map((label) => {
                 const selected = subjects.some((s) => s.name.toLowerCase() === label.toLowerCase());
                 return (
-                  <button
+                  <ToggleChip
                     key={label}
-                    type="button"
-                    className={`tempo-choice-chip ${selected ? "is-selected" : ""}`}
-                    onClick={() => toggleSuggestion(label)}
+                    pressed={selected}
+                    onToggle={() => toggleSuggestion(label)}
                   >
                     {label}
-                  </button>
+                  </ToggleChip>
                 );
               })}
-            </div>
+            </ToggleChipGroup>
             <div style={{ display: "flex", gap: 8 }}>
               <input
                 className="tempo-input"
@@ -535,9 +541,16 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
           <>
             <h1 className="tempo-hero-title">{t("library_hero_title")}</h1>
             <div className="tempo-field">
-              <span className="tempo-field-label">{t("wy_onb_theme_colour")}</span>
-              <div className="tempo-chip-row">
-                {PRESETS.map((p) => {
+              <span id={themeColourLabelId} className="tempo-field-label">{t("wy_onb_theme_colour")}</span>
+              <SegmentedChoiceGroup
+                variant="chip"
+                aria-labelledby={themeColourLabelId}
+                value={preset}
+                onChange={(p) => {
+                  setPreset(p);
+                  void update(null, (t) => ({ ...t, appearance: { ...t.appearance, preset: p } }));
+                }}
+                options={PRESETS.map((p) => {
                   const label =
                     p === "FOREST" ? t("theme_preset_forest") :
                     p === "OCEAN" ? t("theme_preset_ocean") :
@@ -546,57 +559,41 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                     p === "VIOLET" ? t("theme_preset_violet") :
                     p === "ROSE" ? t("theme_preset_rose") :
                     p[0] + p.slice(1).toLowerCase();
-                  return (
-                    <button
-                      key={p}
-                      type="button"
-                      className={`tempo-choice-chip ${preset === p ? "is-selected" : ""}`}
-                      onClick={() => {
-                        setPreset(p);
-                        void update(null, (t) => ({ ...t, appearance: { ...t.appearance, preset: p } }));
-                      }}
-                    >
-                      {label}
-                    </button>
-                  );
+                  return { value: p, label };
                 })}
-              </div>
+              />
             </div>
             <div className="tempo-field">
-              <span className="tempo-field-label">{t("appearance_brightness")}</span>
-              <div className="tempo-segmented">
-                {(["SYSTEM", "LIGHT", "DARK"] as ThemeMode[]).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    className={`tempo-segmented-btn ${mode === m ? "is-active" : ""}`}
-                    onClick={() => {
-                      setMode(m);
-                      void update(null, (t) => ({ ...t, appearance: { ...t.appearance, mode: m } }));
-                    }}
-                  >
-                    {m === "SYSTEM" ? t("theme_mode_system") : m === "LIGHT" ? t("theme_mode_light") : t("theme_mode_dark")}
-                  </button>
-                ))}
-              </div>
+              <span id={brightnessLabelId} className="tempo-field-label">{t("appearance_brightness")}</span>
+              <SegmentedChoiceGroup
+                variant="segmented"
+                aria-labelledby={brightnessLabelId}
+                value={mode}
+                onChange={(m) => {
+                  setMode(m);
+                  void update(null, (t) => ({ ...t, appearance: { ...t.appearance, mode: m } }));
+                }}
+                options={(["SYSTEM", "LIGHT", "DARK"] as ThemeMode[]).map((m) => ({
+                  value: m,
+                  label: m === "SYSTEM" ? t("theme_mode_system") : m === "LIGHT" ? t("theme_mode_light") : t("theme_mode_dark"),
+                }))}
+              />
             </div>
             <div className="tempo-field">
-              <span className="tempo-field-label">{t("appearance_subject_blocks")}</span>
-              <div className="tempo-segmented">
-                {(["FILLED", "OUTLINED"] as BlockStyle[]).map((st) => (
-                  <button
-                    key={st}
-                    type="button"
-                    className={`tempo-segmented-btn ${blockStyle === st ? "is-active" : ""}`}
-                    onClick={() => {
-                      setBlockStyle(st);
-                      void update(null, (t) => ({ ...t, appearance: { ...t.appearance, blockStyle: st } }));
-                    }}
-                  >
-                    {st === "FILLED" ? t("appearance_filled") : t("wy_onb_outlines")}
-                  </button>
-                ))}
-              </div>
+              <span id={blockStyleLabelId} className="tempo-field-label">{t("appearance_subject_blocks")}</span>
+              <SegmentedChoiceGroup
+                variant="segmented"
+                aria-labelledby={blockStyleLabelId}
+                value={blockStyle}
+                onChange={(st) => {
+                  setBlockStyle(st);
+                  void update(null, (t) => ({ ...t, appearance: { ...t.appearance, blockStyle: st } }));
+                }}
+                options={(["FILLED", "OUTLINED"] as BlockStyle[]).map((st) => ({
+                  value: st,
+                  label: st === "FILLED" ? t("appearance_filled") : t("wy_onb_outlines"),
+                }))}
+              />
             </div>
             <div className="tempo-field">
               <span className="tempo-field-label">{t("wy_onb_motion")}</span>
@@ -626,24 +623,26 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                 ))}
               </div>
             </div>
-            <div style={{ display: "flex", gap: 8 }}>
-              <button
-                type="button"
-                className={`tempo-choice-chip ${showIcons ? "is-selected" : ""}`}
-                onClick={() => setShowIcons((v) => !v)}
+            <ToggleChipGroup
+              aria-label={t("library_hero_title")}
+              className=""
+              style={{ display: "flex", gap: 8 }}
+            >
+              <ToggleChip
+                pressed={showIcons}
+                onToggle={() => setShowIcons((v) => !v)}
               >
                 {showIcons && <CheckIcon size={14} />}
                 <span>{t("wy_onb_show_icons")}</span>
-              </button>
-              <button
-                type="button"
-                className={`tempo-choice-chip ${showLocations ? "is-selected" : ""}`}
-                onClick={() => setShowLocations((v) => !v)}
+              </ToggleChip>
+              <ToggleChip
+                pressed={showLocations}
+                onToggle={() => setShowLocations((v) => !v)}
               >
                 {showLocations && <CheckIcon size={14} />}
                 <span>{t("appearance_show_locations")}</span>
-              </button>
-            </div>
+              </ToggleChip>
+            </ToggleChipGroup>
           </>
         )}
 
@@ -672,19 +671,12 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
               ))}
             </div>
 
-            <button
-              type="button"
-              className="tempo-settings-row"
-              onClick={() => setAchievementsOn((v) => !v)}
-            >
+            <TempoSwitchRow checked={achievementsOn} onChange={setAchievementsOn}>
               <div>
                 <div style={{ fontWeight: 700 }}>{t("profile_achievements")}</div>
                 <div className="tempo-muted" style={{ fontSize: 12 }}>{t("wy_onb_achievements_desc")}</div>
               </div>
-              <span className={`tempo-switch ${achievementsOn ? "is-on" : ""}`}>
-                <span className="tempo-switch-thumb" />
-              </span>
-            </button>
+            </TempoSwitchRow>
           </>
         )}
 

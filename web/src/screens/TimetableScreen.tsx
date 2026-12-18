@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { achievementBonusXp, recordAchievementEvent } from "../core/achievements";
 import {
   addDaysIso,
@@ -32,6 +32,7 @@ import { argbToHex, breakAccentArgb, subjectForeground, subjectOutline } from ".
 import { getActiveLocale, localizedSessionWord, t as translate, useI18n } from "../i18n";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
+import { SegmentedChoiceGroup, ToggleChip, ToggleChipGroup } from "../components/AccessibleControls";
 import {
   avatarPastelColour,
   BookmarksIcon,
@@ -175,6 +176,7 @@ export function TimetableScreen({
   const [stillAheadOnly, setStillAheadOnly] = useState(false);
   const [hiddenFriends, setHiddenFriends] = useState<string[]>([]);
   const [groups, setGroups] = useState<GroupSnapshot[]>([]);
+  const freesHeadingId = useId();
 
   const todayIso = todayIsoLocal();
   const minute = currentMinuteLocal();
@@ -221,6 +223,7 @@ export function TimetableScreen({
   useEffect(() => {
     if (timetableIsWeek) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key === "ArrowLeft") {
@@ -446,35 +449,36 @@ export function TimetableScreen({
                     const paneMonday = addDaysIso(mondayIso, offset * 7);
                     const paneDates = Array.from({ length: 7 }, (_, i) => addDaysIso(paneMonday, i));
                     return (
-                      <div className="tempo-week-strip">
-                        {paneDates.map((d, idx) => {
-                          const selected = d === selectedDate;
+                      <SegmentedChoiceGroup
+                        variant="day-pill"
+                        aria-label={t("wh_week_strip_aria")}
+                        value={selectedDate}
+                        onChange={setSelectedDate}
+                        options={paneDates.map((d, idx) => {
                           const today = d === todayIso;
                           const dayNum = Number(d.slice(8, 10));
                           const rawDots = ScheduleResolver.resolveDate(timetable, d)
                             .filter((b): b is Extract<ScheduleBlock, { kind: "lesson" }> => b.kind === "lesson")
                             .map((b) => argbToHex(b.subject.colour));
                           const dayDots = Array.from(new Set(rawDots)).slice(0, 3);
-                          return (
-                            <button
-                              key={d}
-                              type="button"
-                              className={`tempo-day-pill ${selected ? "is-selected" : ""} ${today ? "is-today" : ""}`}
-                              onClick={() => setSelectedDate(d)}
-                              aria-label={displayDate(d)}
-                              aria-pressed={selected}
-                            >
-                              <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.78 }}>{t(WEEKDAY_INITIAL_KEYS[idx])}</span>
-                              <span className="tempo-day-circle" style={{ width: "min(40px, 100%)", height: "auto" }}>{dayNum}</span>
-                              <span className="tempo-day-dots" aria-hidden="true">
-                                {dayDots.map((hex, di) => (
-                                  <span key={di} className="tempo-day-dot" style={{ background: hex }} />
-                                ))}
-                              </span>
-                            </button>
-                          );
+                          return {
+                            value: d,
+                            "aria-label": displayDate(d),
+                            className: today ? "is-today" : undefined,
+                            label: (
+                              <>
+                                <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.78 }}>{t(WEEKDAY_INITIAL_KEYS[idx])}</span>
+                                <span className="tempo-day-circle" style={{ width: "min(40px, 100%)", height: "auto" }}>{dayNum}</span>
+                                <span className="tempo-day-dots" aria-hidden="true">
+                                  {dayDots.map((hex, di) => (
+                                    <span key={di} className="tempo-day-dot" style={{ background: hex }} />
+                                  ))}
+                                </span>
+                              </>
+                            ),
+                          };
                         })}
-                      </div>
+                      />
                     );
                   }}
                 />
@@ -543,24 +547,18 @@ export function TimetableScreen({
           )}
 
           {isThisWeek && (
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <button
-                type="button"
-                className={`tempo-choice-chip ${!stillAheadOnly ? "is-selected" : ""}`}
-                style={{ justifyContent: "center" }}
-                onClick={() => setStillAheadOnly(false)}
-              >
-                {t("wh_whole_week")}
-              </button>
-              <button
-                type="button"
-                className={`tempo-choice-chip ${stillAheadOnly ? "is-selected" : ""}`}
-                style={{ justifyContent: "center" }}
-                onClick={() => setStillAheadOnly(true)}
-              >
-                {t("wh_still_ahead")}
-              </button>
-            </div>
+            <SegmentedChoiceGroup
+              variant="chip"
+              aria-label={t("wh_this_week")}
+              className=""
+              style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}
+              value={stillAheadOnly}
+              onChange={setStillAheadOnly}
+              options={[
+                { value: false, label: t("wh_whole_week"), style: { justifyContent: "center" } },
+                { value: true, label: t("wh_still_ahead"), style: { justifyContent: "center" } },
+              ]}
+            />
           )}
 
           {/* 2x2 Summary Stat Grid */}
@@ -607,30 +605,30 @@ export function TimetableScreen({
           {/* Frees you share (all friends selected by default) */}
           {(people.length > 0 || weekData.groupRows.length > 0) && (
             <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 2, display: "flex", flexDirection: "column", gap: 12 }}>
-              <strong style={{ fontSize: 16 }}>{t("wh_frees_you_share")}</strong>
+              <strong id={freesHeadingId} style={{ fontSize: 16 }}>{t("wh_frees_you_share")}</strong>
               {people.length > 0 && (
-                <div className="tempo-chip-row">
+                <ToggleChipGroup aria-labelledby={freesHeadingId}>
                   {people.map((p) => {
                     const active = !hiddenFriends.includes(p.name);
                     return (
-                      <button
+                      <ToggleChip
                         key={p.name}
-                        type="button"
-                        className={`tempo-choice-chip ${active ? "is-selected" : ""}`}
+                        pressed={active}
                         style={{ padding: "5px 11px 5px 6px" }}
-                        onClick={() => toggleFriendVisible(p.name)}
+                        onToggle={() => toggleFriendVisible(p.name)}
                       >
                         <span
                           className="tempo-avatar-circle"
+                          aria-hidden="true"
                           style={{ width: 22, height: 22, background: avatarPastelColour(p.name), border: "none", marginLeft: 0 }}
                         >
                           {(p.name[0] ?? "?").toUpperCase()}
                         </span>
                         <span>{p.name}</span>
-                      </button>
+                      </ToggleChip>
                     );
                   })}
-                </div>
+                </ToggleChipGroup>
               )}
 
               {weekData.groupRows.length > 0 && (
