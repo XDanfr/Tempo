@@ -91,7 +91,7 @@ export function TempoSwitchRow({
   );
 }
 
-export type ChoiceVariant = "segmented" | "chip" | "swatch" | "icon" | "day-pill";
+export type ChoiceVariant = "segmented" | "chip" | "swatch" | "icon" | "day-pill" | "card";
 
 const VARIANT_CONFIG: Record<
   ChoiceVariant,
@@ -120,6 +120,11 @@ const VARIANT_CONFIG: Record<
   "day-pill": {
     containerClass: "tempo-week-strip",
     itemClass: "tempo-day-pill",
+    activeClass: "is-selected",
+  },
+  card: {
+    containerClass: "",
+    itemClass: "tempo-settings-row",
     activeClass: "is-selected",
   },
 };

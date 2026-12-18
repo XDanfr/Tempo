@@ -24,6 +24,7 @@ import { LOCALE_OPTIONS, LocalePreference, TranslationKey, useI18n } from "../i1
 import { useTempoStore } from "../state/store";
 import { SegmentedChoiceGroup, TempoSwitch, TempoSwitchRow, ToggleChip } from "../components/AccessibleControls";
 import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, EyeIcon, FlameIcon, PaletteIcon } from "../components/Icons";
+import { registerEscapeHandler, unregisterEscapeHandler } from "../components/modalStack";
 
 type SubPage = "root" | "appearance" | "progress" | "language" | "dates" | "hours" | "periods";
 
@@ -89,6 +90,8 @@ export function SettingsScreen({
 }) {
   const { t, tp, preference: localePref, setPreference: setLocalePref } = useI18n();
   const idPrefix = useId();
+  const presetLabelId = `${idPrefix}-preset`;
+  const feelLabelId = `${idPrefix}-feel`;
   const brightnessLabelId = `${idPrefix}-brightness`;
   const subjectBlocksLabelId = `${idPrefix}-subject-blocks`;
   const breakBlocksLabelId = `${idPrefix}-break-blocks`;
@@ -149,6 +152,13 @@ export function SettingsScreen({
     }
   }, [readOnly, page]);
 
+  useEffect(() => {
+    if (page === "root") return;
+    const id = Symbol("settings-subpage");
+    registerEscapeHandler(id, () => setPage("root"));
+    return () => unregisterEscapeHandler(id);
+  }, [page]);
+
   const ownEntry = collection?.timetables.find((entry) => !isReadOnlyTimetable(entry.timetable)) ?? null;
 
   const appearance = collection ? collectionOwnAppearance(collection) : timetable.appearance;
@@ -189,47 +199,51 @@ export function SettingsScreen({
           <h2 style={{ margin: 0 }}>{t("settings_appearance")}</h2>
 
           <div className="tempo-field">
-            <span className="tempo-field-label">{t("appearance_preset_label")}</span>
-            <div className="tempo-preset-grid">
-              {PRESETS.map((p) => {
+            <span id={presetLabelId} className="tempo-field-label">{t("appearance_preset_label")}</span>
+            <SegmentedChoiceGroup
+              variant="card"
+              className="tempo-preset-grid"
+              aria-labelledby={presetLabelId}
+              value={appearance.preset}
+              onChange={(p) => patchAppearance({ preset: p, dynamicColour: false })}
+              options={PRESETS.map((p) => {
                 const scheme = presetColorScheme(p, isDark);
                 const selected = appearance.preset === p;
-                return (
-                  <button
-                    key={p}
-                    type="button"
-                    className="tempo-settings-row"
-                    style={{
-                      flexDirection: "column",
-                      alignItems: "flex-start",
-                      gap: 10,
-                      borderColor: selected ? "var(--md-sys-color-primary)" : undefined,
-                      borderWidth: selected ? 2 : 1,
-                    }}
-                    onClick={() => patchAppearance({ preset: p, dynamicColour: false })}
-                  >
-                    <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                      {[scheme.primary, scheme.tertiary, scheme.surfaceContainerHigh].map((sw, idx) => (
-                        <span
-                          key={idx}
-                          style={{
-                            width: 24,
-                            height: 24,
-                            borderRadius: 999,
-                            background: sw,
-                            border: "1px solid color-mix(in srgb, var(--md-sys-color-outline) 35%, transparent)",
-                          }}
-                        />
-                      ))}
-                    </div>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
-                      <strong style={{ fontSize: 14 }}>{humanPreset(p)}</strong>
-                      <span className="tempo-muted" style={{ fontSize: 11 }}>{selected ? t("appearance_selected") : t("appearance_preset_badge")}</span>
-                    </div>
-                  </button>
-                );
+                return {
+                  value: p,
+                  style: {
+                    flexDirection: "column",
+                    alignItems: "flex-start",
+                    gap: 10,
+                    borderColor: selected ? "var(--md-sys-color-primary)" : undefined,
+                    borderWidth: selected ? 2 : 1,
+                  },
+                  label: (
+                    <>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                        {[scheme.primary, scheme.tertiary, scheme.surfaceContainerHigh].map((sw, idx) => (
+                          <span
+                            key={idx}
+                            aria-hidden="true"
+                            style={{
+                              width: 24,
+                              height: 24,
+                              borderRadius: 999,
+                              background: sw,
+                              border: "1px solid color-mix(in srgb, var(--md-sys-color-outline) 35%, transparent)",
+                            }}
+                          />
+                        ))}
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
+                        <strong style={{ fontSize: 14 }}>{humanPreset(p)}</strong>
+                        <span className="tempo-muted" style={{ fontSize: 11 }}>{selected ? t("appearance_selected") : t("appearance_preset_badge")}</span>
+                      </div>
+                    </>
+                  ),
+                };
               })}
-            </div>
+            />
           </div>
 
           <div className="tempo-field">
@@ -247,30 +261,34 @@ export function SettingsScreen({
           </div>
 
           <div className="tempo-field">
-            <span className="tempo-field-label">{t("appearance_feel")}</span>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
-              {([
+            <span id={feelLabelId} className="tempo-field-label">{t("appearance_feel")}</span>
+            <SegmentedChoiceGroup
+              variant="card"
+              className=""
+              style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}
+              aria-labelledby={feelLabelId}
+              value={appearance.feel}
+              onChange={(f) => patchAppearance({ feel: f })}
+              options={([
                 ["EXPRESSIVE", t("feel_expressive"), t("feel_expressive_desc")],
                 ["CALM", t("feel_calm"), t("feel_calm_desc")],
-              ] as Array<[ExpressiveFeel, string, string]>).map(([f, title, desc]) => (
-                <button
-                  key={f}
-                  type="button"
-                  className="tempo-settings-row"
-                  style={{
-                    flexDirection: "column",
-                    alignItems: "flex-start",
-                    gap: 4,
-                    borderColor: appearance.feel === f ? "var(--md-sys-color-primary)" : undefined,
-                    borderWidth: appearance.feel === f ? 2 : 1,
-                  }}
-                  onClick={() => patchAppearance({ feel: f })}
-                >
-                  <strong>{title}</strong>
-                  <span className="tempo-muted" style={{ fontSize: 12 }}>{desc}</span>
-                </button>
-              ))}
-            </div>
+              ] as Array<[ExpressiveFeel, string, string]>).map(([f, title, desc]) => ({
+                value: f,
+                style: {
+                  flexDirection: "column",
+                  alignItems: "flex-start",
+                  gap: 4,
+                  borderColor: appearance.feel === f ? "var(--md-sys-color-primary)" : undefined,
+                  borderWidth: appearance.feel === f ? 2 : 1,
+                },
+                label: (
+                  <>
+                    <strong>{title}</strong>
+                    <span className="tempo-muted" style={{ fontSize: 12 }}>{desc}</span>
+                  </>
+                ),
+              }))}
+            />
           </div>
 
           <div className="tempo-field">
