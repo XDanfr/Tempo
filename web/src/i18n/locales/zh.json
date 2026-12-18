@@ -947,5 +947,10 @@
   "ach_on_a_roll_title": "势头正盛",
   "ach_on_a_roll_detail": "达成 5 天连续签到",
   "ach_level_three_title": "步步高升",
-  "ach_level_three_detail": "达到 3 级"
+  "ach_level_three_detail": "达到 3 级",
+  "wh_viewing_friend_timetable": "正在查看 {name} 的课表",
+  "wh_viewing_timetable": "正在查看 {name}",
+  "wh_view_only_edits_disabled": "仅查看 · 已禁用编辑",
+  "wh_switch_to_mine": "切换到我的课表",
+  "settings_view_only_notice": "查看好友课表时无法修改日程设置。"
 }

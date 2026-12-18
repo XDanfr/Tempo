@@ -110,4 +110,38 @@ describe("App routing and shell integration", () => {
     // Celebration toast remains mounted and visible after switching tabs
     expect(screen.getByText(/Achievement unlocked/i)).toBeInTheDocument();
   });
+
+  it("hides the topbar streak chip and blocks the streak-freeze modal on a read-only timetable", async () => {
+    window.history.replaceState(null, "", "/");
+    await updateCollectionAtomic((c) => {
+      const own = { ...c.timetables[0].timetable, onboarded: true, name: "Mine", person: null, progress: "STREAKS" as const };
+      const friend = { ...own, name: "Alex's timetable", person: "Alex" };
+      return {
+        ...c,
+        activeId: "friend",
+        profileName: "Dan",
+        progress: "STREAKS",
+        timetables: [
+          { id: c.timetables[0].id, timetable: own, updatedAt: 100 },
+          { id: "friend", timetable: friend, updatedAt: 100 },
+        ],
+      };
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Viewing Alex's timetable")).toBeInTheDocument();
+    });
+
+    // Topbar streak chip is hidden
+    expect(screen.queryByRole("button", { name: /day streak/i })).not.toBeInTheDocument();
+
+    // Even if showProgress is forced true in the store, the modal stays closed and does not mutate frozenDays
+    useTempoStore.getState().setShowProgress(true);
+    await waitFor(() => {
+      expect(useTempoStore.getState().showProgress).toBe(false);
+    });
+    expect(screen.queryByRole("button", { name: /Freeze today/i })).not.toBeInTheDocument();
+  });
 });

@@ -1825,3 +1825,58 @@ button.tempo-now-card {
 .tempo-ext-fab.is-collapsed { padding: 0 16px; gap: 0; }
 .tempo-ext-fab .label { display: inline-block; max-width: 160px; transition: max-width 300ms ease, opacity 200ms ease; }
 .tempo-ext-fab.is-collapsed .label { max-width: 0; opacity: 0; }
+
+/* ---- Read-only context banner (friend's imported timetable) ---- */
+.tempo-readonly-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 12px 18px;
+  border-radius: 28px;
+  background: color-mix(in srgb, var(--md-sys-color-secondary-container) 55%, var(--md-sys-color-surface));
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 55%, transparent);
+  color: var(--md-sys-color-on-surface);
+}
+.tempo-readonly-banner-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.tempo-readonly-banner-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-primary);
+}
+.tempo-readonly-banner-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.tempo-readonly-banner-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--md-sys-color-on-surface);
+}
+.tempo-readonly-banner-subtitle {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--md-sys-color-on-surface-variant);
+  margin-top: 2px;
+}
+@media (min-width: 840px) and (min-height: 500px) {
+  .tempo-readonly-banner {
+    border-radius: 999px;
+    padding: 12px 20px;
+  }
+}

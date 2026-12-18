@@ -462,6 +462,16 @@ export function activeTimetable(c: TimetableCollection): Timetable {
   return found.timetable;
 }
 
+export function isReadOnlyTimetable(t: Timetable): boolean {
+  return t.person !== null;
+}
+
+export function ownTimetable(c: TimetableCollection): Timetable {
+  const active = activeTimetable(c);
+  if (!isReadOnlyTimetable(active)) return active;
+  return c.timetables.find((t) => !isReadOnlyTimetable(t.timetable))?.timetable ?? active;
+}
+
 export function updateTimetableInCollection(
   c: TimetableCollection,
   id: string,
