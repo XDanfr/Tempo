@@ -4,6 +4,7 @@ import { ImagePrivacy, scheduleImagePlan } from "../core/schedule";
 import { argbToHex, presetColorScheme, subjectForeground, subjectOutline } from "../design/theme";
 import { TranslationKey, useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
+import { SegmentedChoiceGroup, TempoSwitchRow } from "./AccessibleControls";
 import { ModalSheet } from "./ModalSheet";
 
 interface PngExportModalProps {
@@ -215,10 +216,16 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
       }
     >
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-        <div className="tempo-segmented">
-          <button type="button" className={`tempo-segmented-btn ${!week ? "is-active" : ""}`} onClick={() => setWeek(false)}>{t("action_day")}</button>
-          <button type="button" className={`tempo-segmented-btn ${week ? "is-active" : ""}`} onClick={() => setWeek(true)}>{t("action_week")}</button>
-        </div>
+        <SegmentedChoiceGroup
+          variant="segmented"
+          aria-label={t("wh_schedule_view_aria")}
+          value={week}
+          onChange={setWeek}
+          options={[
+            { value: false, label: t("action_day") },
+            { value: true, label: t("action_week") },
+          ]}
+        />
         <input
           type="date"
           className="tempo-input"
@@ -242,29 +249,38 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
       </div>
 
       <div className="tempo-chip-row">
-        {PRESETS.map((p) => (
-          <button key={p} type="button" className={`tempo-choice-chip ${preset === p ? "is-selected" : ""}`} onClick={() => setPreset(p)}>
-            {t(PRESET_KEYS[p])}
-          </button>
-        ))}
-        <div className="tempo-segmented">
-          {(["SYSTEM", "LIGHT", "DARK"] as ThemeMode[]).map((m) => (
-            <button key={m} type="button" className={`tempo-segmented-btn ${themeMode === m ? "is-active" : ""}`} onClick={() => setThemeMode(m)}>
-              {t(MODE_KEYS[m])}
-            </button>
-          ))}
-        </div>
+        <SegmentedChoiceGroup
+          variant="chip"
+          aria-label={t("wy_onb_theme_colour")}
+          value={preset}
+          onChange={setPreset}
+          options={PRESETS.map((p) => ({ value: p, label: t(PRESET_KEYS[p]) }))}
+        />
+        <SegmentedChoiceGroup
+          variant="segmented"
+          aria-label={t("appearance_brightness")}
+          value={themeMode}
+          onChange={setThemeMode}
+          options={(["SYSTEM", "LIGHT", "DARK"] as ThemeMode[]).map((m) => ({
+            value: m,
+            label: t(MODE_KEYS[m]),
+          }))}
+        />
       </div>
 
       <div className="tempo-settings-list">
-        <button type="button" className="tempo-settings-row" onClick={() => setPrivacy((p) => ({ ...p, subjectNames: !p.subjectNames }))}>
+        <TempoSwitchRow
+          checked={privacy.subjectNames}
+          onChange={(next) => setPrivacy((p) => ({ ...p, subjectNames: next }))}
+        >
           <span>{t("export_subject_names")}</span>
-          <span className={`tempo-switch ${privacy.subjectNames ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
-        </button>
-        <button type="button" className="tempo-settings-row" onClick={() => setPrivacy((p) => ({ ...p, locations: !p.locations }))}>
+        </TempoSwitchRow>
+        <TempoSwitchRow
+          checked={privacy.locations}
+          onChange={(next) => setPrivacy((p) => ({ ...p, locations: next }))}
+        >
           <span>{t("export_locations")}</span>
-          <span className={`tempo-switch ${privacy.locations ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
-        </button>
+        </TempoSwitchRow>
       </div>
       <p className="tempo-muted" style={{ margin: 0, fontSize: 12 }}>
         {t("export_privacy_note")}

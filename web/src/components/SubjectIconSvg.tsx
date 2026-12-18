@@ -3,6 +3,7 @@ import { SubjectIcon } from "../core/model";
 interface Props {
   icon: SubjectIcon;
   size?: number;
+  "aria-hidden"?: boolean;
 }
 
 const PATHS: Partial<Record<SubjectIcon, string>> = {
@@ -70,7 +71,7 @@ const PATHS: Partial<Record<SubjectIcon, string>> = {
   ACCESSIBILITY: "M12 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM5 9h14m-7 0v5l-3 6m3-6 3 6",
 };
 
-export function SubjectIconSvg({ icon, size = 18 }: Props) {
+export function SubjectIconSvg({ icon, size = 18, "aria-hidden": ariaHidden = true }: Props) {
   if (icon === "NONE") return null;
   const d = PATHS[icon] ?? PATHS.BOOK!;
   return (
@@ -83,7 +84,7 @@ export function SubjectIconSvg({ icon, size = 18 }: Props) {
       strokeWidth={1.9}
       strokeLinecap="round"
       strokeLinejoin="round"
-      aria-hidden="true"
+      aria-hidden={ariaHidden}
     >
       <path d={d} />
     </svg>

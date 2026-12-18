@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { activeTimetable, collectionOwnAppearance, currentMinuteLocal, defaultAppearance, todayIsoLocal } from "../core/model";
+import { collectionOwnAppearance, currentMinuteLocal, defaultAppearance, ownTimetable, todayIsoLocal } from "../core/model";
 import { overview } from "../core/schedule";
 import { AccountFlowModal } from "../components/AccountFlowModal";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -132,7 +132,7 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
   );
 
   const appearance = collection ? collectionOwnAppearance(collection) : defaultAppearance();
-  const activeOwn = collection ? activeTimetable(collection) : null;
+  const activeOwn = collection ? ownTimetable(collection) : null;
   const todayIso = todayIsoLocal();
   const minute = currentMinuteLocal();
   const isDark =

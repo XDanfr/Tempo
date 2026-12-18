@@ -10,6 +10,7 @@ import {
   collectionOwnAppearance,
   collectionProgressMode,
   defaultAppearance,
+  isReadOnlyTimetable,
   sessionWord,
   todayIsoLocal,
 } from "../core/model";
@@ -148,10 +149,11 @@ export function AppShell({
   );
   const isDark = resolveDarkMode(appearance, systemDark);
   const active = useMemo(() => (collection ? activeTimetable(collection) : null), [collection]);
+  const readOnly = active ? isReadOnlyTimetable(active) : false;
   const progressMode = useMemo(() => (collection ? collectionProgressMode(collection) : "CELEBRATIONS"), [collection]);
   const progressSummary = useMemo(
-    () => (active && progressMode === "STREAKS" ? Progress.summary(active, todayIsoLocal(), achievementBonusXp()) : null),
-    [active, progressMode],
+    () => (active && !readOnly && progressMode === "STREAKS" ? Progress.summary(active, todayIsoLocal(), achievementBonusXp()) : null),
+    [active, readOnly, progressMode],
   );
 
   useEffect(() => {
@@ -197,7 +199,7 @@ export function AppShell({
   const isImmersiveMeetups = routeKind === "meetups" && immersiveThread && !isDesktop;
   const effectiveHideChrome = hideChrome || isImmersiveMeetups;
   const inTopBar = !effectiveHideChrome && (routeKind === "now" || routeKind === "timetable" || routeKind === "meetups" || routeKind === "friends");
-  const showFab = !effectiveHideChrome && routeKind === "timetable" && !timetableIsWeek && active !== null && active.person === null;
+  const showFab = !effectiveHideChrome && routeKind === "timetable" && !timetableIsWeek && active !== null && !readOnly;
   const showIosHint = shouldShowIosInstallHint() && !iosHintDismissed;
   const trimmedName = collection?.profileName?.trim() || "";
   const firstName = trimmedName.split(/\s+/)[0] || "";
@@ -299,7 +301,7 @@ export function AppShell({
             </div>
 
             <div className="tempo-topbar-actions">
-              {progressSummary && (routeKind === "now" || routeKind === "timetable") && (
+              {!readOnly && progressSummary && (routeKind === "now" || routeKind === "timetable") && (
                 <button
                   type="button"
                   className="tempo-streak-chip tempo-pressable"

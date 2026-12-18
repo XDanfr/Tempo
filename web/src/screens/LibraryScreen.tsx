@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   collectionOwnAppearance,
   Subject,
@@ -12,11 +12,14 @@ import { removeSubject } from "../core/schedule";
 import { argbToHex, SUBJECT_COLOURS, subjectForeground, subjectOutline } from "../design/theme";
 import { localizedSubjectWord, useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
+import { SegmentedChoiceGroup } from "../components/AccessibleControls";
 import { ModalSheet } from "../components/ModalSheet";
 import { formatIconName, SubjectIconSvg } from "../components/SubjectIconSvg";
 
 export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; readOnly: boolean }) {
   const { t, tp } = useI18n();
+  const colourLabelId = useId();
+  const iconLabelId = useId();
   const { collection, update } = useTempoStore();
   const [editing, setEditing] = useState<Subject | null>(null);
   const [isNew, setIsNew] = useState(false);
@@ -229,47 +232,44 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
         </div>
 
         <div className="tempo-field">
-          <span className="tempo-field-label">{t("library_colour_label", { name: selectedSwatchName })}</span>
-          <div className="tempo-swatch-grid">
-            {SUBJECT_COLOURS.map((sw) => (
-              <button
-                key={sw.name}
-                type="button"
-                className={`tempo-swatch ${colour === sw.argb ? "is-selected" : ""}`}
-                style={{ width: 44, height: 44, background: argbToHex(sw.argb), color: subjectForeground(sw.argb) }}
-                aria-label={sw.name}
-                onClick={() => setColour(sw.argb)}
-              >
-                {colour === sw.argb ? "✓" : ""}
-              </button>
-            ))}
-          </div>
+          <span id={colourLabelId} className="tempo-field-label">{t("library_colour_label", { name: selectedSwatchName })}</span>
+          <SegmentedChoiceGroup
+            variant="swatch"
+            aria-labelledby={colourLabelId}
+            value={colour}
+            onChange={setColour}
+            options={SUBJECT_COLOURS.map((sw) => ({
+              value: sw.argb,
+              "aria-label": sw.name,
+              style: { width: 44, height: 44, background: argbToHex(sw.argb), color: subjectForeground(sw.argb) },
+              label: colour === sw.argb ? <span aria-hidden="true">✓</span> : null,
+            }))}
+          />
         </div>
 
         <div className="tempo-field">
-          <span className="tempo-field-label">{t("library_icon_label", { name: formatIconName(icon) })}</span>
+          <span id={iconLabelId} className="tempo-field-label">{t("library_icon_label", { name: formatIconName(icon) })}</span>
           <input
             className="tempo-input"
             placeholder={t("library_search_icons")}
             value={iconQuery}
             onChange={(e) => setIconQuery(e.target.value)}
           />
-          <div className="tempo-icon-grid">
-            {filteredIcons.map((ic) => (
-              <button
-                key={ic}
-                type="button"
-                className={`tempo-icon-cell ${icon === ic ? "is-selected" : ""}`}
-                title={formatIconName(ic)}
-                onClick={() => {
-                  setIcon(ic);
-                  setManualIcon(true);
-                }}
-              >
-                {ic === "NONE" ? t("library_icon_none") : <SubjectIconSvg icon={ic} size={20} />}
-              </button>
-            ))}
-          </div>
+          <SegmentedChoiceGroup
+            variant="icon"
+            aria-labelledby={iconLabelId}
+            value={icon}
+            onChange={(ic) => {
+              setIcon(ic);
+              setManualIcon(true);
+            }}
+            options={filteredIcons.map((ic) => ({
+              value: ic,
+              "aria-label": formatIconName(ic),
+              title: formatIconName(ic),
+              label: ic === "NONE" ? t("library_icon_none") : <SubjectIconSvg icon={ic} size={20} aria-hidden />,
+            }))}
+          />
         </div>
       </ModalSheet>
     </div>

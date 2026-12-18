@@ -5,6 +5,7 @@ import {
   Appearance,
   ChangeHistory,
   deepEqual,
+  isReadOnlyTimetable,
   newTimetableForCollection,
   ProgressMode,
   removeTimetableFromCollection,
@@ -161,9 +162,13 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
     },
 
     async update(label, transform) {
-      const id = get().collection?.activeId;
-      if (!id) return;
-      await commitCollection(label, (c) => updateTimetableInCollection(c, id, transform));
+      const collection = get().collection;
+      if (!collection) return;
+      if (isReadOnlyTimetable(activeTimetable(collection))) return;
+      await commitCollection(label, (c) => {
+        if (isReadOnlyTimetable(activeTimetable(c))) return c;
+        return updateTimetableInCollection(c, c.activeId, transform);
+      });
     },
 
     async select(id) {

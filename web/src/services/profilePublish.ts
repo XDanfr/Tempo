@@ -1,5 +1,5 @@
 import { evaluateAchievements } from "../core/achievements";
-import { activeTimetable, TimetableCollection, todayIsoLocal } from "../core/model";
+import { ownTimetable, TimetableCollection, todayIsoLocal } from "../core/model";
 import { Progress } from "../core/schedule";
 import { saveEncryptedProfile } from "./accounts";
 import { ShareStore } from "./shareSync";
@@ -35,12 +35,12 @@ export async function publishDisplayName(
 
   let published = false;
   if (!sharedTtId || owned) {
-    const active = activeTimetable(collection);
+    const own = ownTimetable(collection);
     const people = collection.timetables
-      .filter((t) => t.id !== collection.activeId && t.timetable.onboarded && t.timetable.person)
+      .filter((t) => t.timetable.onboarded && t.timetable.person !== null)
       .map((t) => ({ name: t.timetable.person!, timetable: t.timetable }));
-    const ach = evaluateAchievements(collection, active, todayIsoLocal(), people, Boolean(owned));
-    const summary = Progress.summary(active, todayIsoLocal(), ach.bonusXp);
+    const ach = evaluateAchievements(collection, own, todayIsoLocal(), people, Boolean(owned));
+    const summary = Progress.summary(own, todayIsoLocal(), ach.bonusXp);
     await saveEncryptedProfile(vaultKey, {
       name,
       level: summary?.level ?? 1,
