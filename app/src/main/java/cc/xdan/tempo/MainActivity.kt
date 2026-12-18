@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
                 onOpenedDestination = { openDestination = null },
                 openScheduleDate = openScheduleDate,
                 onOpenedScheduleDate = { openScheduleDate = null },
+                pendingTimetableId = pendingTimetableId,
             )
             val current by model.state.collectAsStateWithLifecycle()
             friendInvite?.let { invite -> cc.xdan.tempo.ui.FriendInviteSheet(invite.first, invite.second) { friendInvite = null } }
@@ -85,13 +86,14 @@ class MainActivity : ComponentActivity() {
                 val link = shareIntent
                 if (current.collection != null && link != null) { model.openShareLink(link); shareIntent = null }
             }
-            LaunchedEffect(current.collection != null, pendingTimetableId) {
+            LaunchedEffect(current.collection?.activeId, current.collection?.timetables, pendingTimetableId) {
                 val id = pendingTimetableId ?: return@LaunchedEffect
                 val collection = current.collection ?: return@LaunchedEffect
-                if (collection.activeId != id && collection.timetables.any { it.id == id }) {
-                    model.select(id)
+                when {
+                    collection.activeId == id -> pendingTimetableId = null
+                    collection.timetables.any { it.id == id } -> model.select(id)
+                    else -> pendingTimetableId = null
                 }
-                pendingTimetableId = null
             }
         }
     }

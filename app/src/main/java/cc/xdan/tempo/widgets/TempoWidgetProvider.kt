@@ -82,12 +82,17 @@ class WidgetClockReceiver : BroadcastReceiver() {
                 Intent.ACTION_SCREEN_ON,
                 Intent.ACTION_USER_PRESENT,
                 Intent.ACTION_TIME_TICK,
+                Intent.ACTION_CONFIGURATION_CHANGED,
                 AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED,
             )
         ) return
-        if (intent.action == Intent.ACTION_TIME_TICK && !WidgetClockObserver.isDue(System.currentTimeMillis())) return
+        if (intent.action == Intent.ACTION_CONFIGURATION_CHANGED && !WidgetClockObserver.hasConfigChanged(context)) return
+        if (intent.action == Intent.ACTION_TIME_TICK &&
+            !WidgetClockObserver.isDue(System.currentTimeMillis()) &&
+            !WidgetClockObserver.hasConfigChanged(context)
+        ) return
         val pending = goAsync()
-        WidgetRefresh.refreshNow(context.applicationContext) { pending.finish() }
+        WidgetRefresh.refreshNow(context.applicationContext) { pending?.finish() }
     }
 }
 
@@ -274,6 +279,10 @@ internal suspend fun refreshWidgets(
             ensureActive()
             manager.updateAppWidget(id, views)
         }
+    }
+
+    if (requestedIds == null) {
+        WidgetClockObserver.recordRenderedConfig(context)
     }
 
     if (schedule) {

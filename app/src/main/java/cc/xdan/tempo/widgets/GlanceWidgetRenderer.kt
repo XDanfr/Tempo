@@ -56,6 +56,7 @@ import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import cc.xdan.tempo.MainActivity
 import cc.xdan.tempo.R
+import kotlin.math.roundToInt
 
 /**
  * Sole production widget renderer using Jetpack Glance.
@@ -341,8 +342,8 @@ private class TempoGlanceSnapshotWidget(
     ) {
         val density = context.resources.displayMetrics.density
         val bmp = WidgetGraphics.wavyLinearProgress(
-            widthPx = (widthDp * density).toInt(),
-            heightPx = (heightDp * density).toInt(),
+            widthPx = (widthDp * density).roundToInt(),
+            heightPx = (heightDp * density).roundToInt(),
             progress = progress,
             activeColor = palette.progressIndicator,
             trackColor = palette.progressTrack,
@@ -365,12 +366,22 @@ private class TempoGlanceSnapshotWidget(
 
     @Composable
     private fun InfoChip(
+        context: Context,
         icon: ImageVector,
         label: String,
     ) {
+        val pillWidthDp = WidgetGraphics.measurePillWidthDp(
+            context = context,
+            text = label,
+            textSp = 11f,
+            iconDp = 12f,
+            gapDp = 4f,
+            horizontalPaddingDp = 8f,
+            bold = false,
+        )
         Box(
-            modifier = GlanceModifier.wrapContentWidth().height(22.dp),
-            contentAlignment = Alignment.CenterStart,
+            modifier = GlanceModifier.width(pillWidthDp.dp).height(22.dp),
+            contentAlignment = Alignment.Center,
         ) {
             Image(
                 provider = ImageProvider(R.drawable.widget_shape_pill),
@@ -380,7 +391,7 @@ private class TempoGlanceSnapshotWidget(
                 colorFilter = ColorFilter.tint(ColorProvider(palette.pillChipFill)),
             )
             Row(
-                modifier = GlanceModifier.wrapContentWidth().padding(horizontal = 8.dp),
+                modifier = GlanceModifier.padding(horizontal = 8.dp),
                 verticalAlignment = Alignment.Vertical.CenterVertically,
             ) {
                 VectorImg(icon, palette.onPillChip, 12)
@@ -391,7 +402,7 @@ private class TempoGlanceSnapshotWidget(
     }
 
     @Composable
-    private fun StreakPill(streak: WidgetStreakBadge, compact: Boolean = false) {
+    private fun StreakPill(context: Context, streak: WidgetStreakBadge, compact: Boolean = false) {
         val (fill, ink) = when {
             streak.paused -> palette.streakPausedFill to palette.onStreakPaused
             streak.checkedToday -> palette.streakCheckedFill to palette.onStreakChecked
@@ -399,11 +410,22 @@ private class TempoGlanceSnapshotWidget(
         }
         val showMultiplier = !compact && streak.multiplier > 1f
         val text = if (showMultiplier) "${streak.days} ×${"%.1f".format(streak.multiplier)}" else "${streak.days}"
-        val pillWidth = (if (compact) 24 else 28) + text.length * (if (compact) 7 else 8)
-        val pillHeight = if (compact) 20 else 24
+        val pillHeight = streakPillHeightDp(compact = compact, safeFontScale = model.sizeSpec.safeFontScale)
+        val iconDp = if (compact) 12f else 14f
+        val hPadDp = if (compact) 7f else 9f
+        val textSp = if (compact) 11f else 12f
+        val pillWidthDp = WidgetGraphics.measurePillWidthDp(
+            context = context,
+            text = text,
+            textSp = textSp,
+            iconDp = iconDp,
+            gapDp = 3f,
+            horizontalPaddingDp = hPadDp,
+            bold = true,
+        )
         Box(
             modifier = GlanceModifier
-                .width(pillWidth.dp)
+                .width(pillWidthDp.dp)
                 .height(pillHeight.dp)
                 .semantics { contentDescription = "${streak.days} day streak" },
             contentAlignment = Alignment.Center,
@@ -415,10 +437,13 @@ private class TempoGlanceSnapshotWidget(
                 contentScale = ContentScale.FillBounds,
                 colorFilter = ColorFilter.tint(ColorProvider(fill)),
             )
-            Row(verticalAlignment = Alignment.Vertical.CenterVertically) {
-                VectorImg(Icons.Outlined.LocalFireDepartment, ink, if (compact) 12 else 14)
+            Row(
+                modifier = GlanceModifier.padding(horizontal = hPadDp.dp),
+                verticalAlignment = Alignment.Vertical.CenterVertically,
+            ) {
+                VectorImg(Icons.Outlined.LocalFireDepartment, ink, iconDp.toInt())
                 Spacer(GlanceModifier.width(3.dp))
-                Label(text = text, color = ink, sp = if (compact) 11 else 12, bold = true)
+                Label(text = text, color = ink, sp = textSp.toInt(), bold = true)
             }
         }
     }
@@ -430,11 +455,20 @@ private class TempoGlanceSnapshotWidget(
         val icon = if (checkIn.checkedIn) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked
         val label = if (checkIn.checkedIn) "Checked in" else "Check in"
         val a11y = if (checkIn.checkedIn) "Checked in to $subjectTitle" else "Check in to $subjectTitle"
-        val pillWidth = if (checkIn.checkedIn) 104 else 92
+        val pillHeight = checkInPillHeightDp(model.sizeSpec.safeFontScale)
+        val pillWidthDp = WidgetGraphics.measurePillWidthDp(
+            context = context,
+            text = label,
+            textSp = 11f,
+            iconDp = 14f,
+            gapDp = 5f,
+            horizontalPaddingDp = 10f,
+            bold = true,
+        )
         Box(
             modifier = GlanceModifier
-                .width(pillWidth.dp)
-                .height(30.dp)
+                .width(pillWidthDp.dp)
+                .height(pillHeight.dp)
                 .semantics { contentDescription = a11y }
                 .maybeClickable(context, checkIn.action),
             contentAlignment = Alignment.Center,
@@ -523,7 +557,7 @@ private class TempoGlanceSnapshotWidget(
                                     )
                                 }
                                 if (m.showStreak && snap.streak != null) {
-                                    StreakPill(snap.streak, compact = true)
+                                    StreakPill(context, snap.streak, compact = true)
                                 }
                             }
                         }
@@ -632,7 +666,7 @@ private class TempoGlanceSnapshotWidget(
                     }
                     if (m.showStreak && snap.streak != null) {
                         Spacer(GlanceModifier.width(8.dp))
-                        StreakPill(snap.streak, compact = height < 68f)
+                        StreakPill(context, snap.streak, compact = height < 68f)
                     }
                 }
             }
@@ -643,10 +677,9 @@ private class TempoGlanceSnapshotWidget(
     private fun SquareWidget(context: Context, m: WidgetRenderModel.Square, modifier: GlanceModifier) {
         val snap = m.snapshot
         val countdown = snap.countdown
-        val width = m.sizeSpec.widthDp
         val height = m.sizeSpec.heightDp
         val density = context.resources.displayMetrics.density
-        val cookieDp = m.cookieSizeDp.toFloat().coerceAtMost(minOf(width - 28f, height - 82f)).coerceAtLeast(44f)
+        val cookieDp = m.cookieSizeDp.toFloat()
 
         SurfaceBox(
             context = context,
@@ -665,9 +698,9 @@ private class TempoGlanceSnapshotWidget(
                     sp = 11,
                     bold = true,
                 )
-                Spacer(GlanceModifier.height(2.dp))
                 // Subject icon sits inline beside the subject name for immediate visual pairing.
                 Row(
+                    modifier = GlanceModifier.padding(top = 2.dp),
                     verticalAlignment = Alignment.Vertical.CenterVertically,
                     horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
                 ) {
@@ -734,16 +767,21 @@ private class TempoGlanceSnapshotWidget(
                         }
                     }
                     if (!m.labelInsideCookie) {
-                        Spacer(GlanceModifier.height(4.dp))
-                        Label(text = countdown.unitLabel, color = palette.footerSubtleInk, sp = 11, bold = true)
+                        Label(
+                            text = countdown.unitLabel,
+                            color = palette.footerSubtleInk,
+                            sp = 11,
+                            bold = true,
+                            modifier = GlanceModifier.padding(top = 4.dp),
+                        )
                     }
                     if (m.showFooter && m.footerText != null) {
-                        Spacer(GlanceModifier.height(6.dp))
                         Label(
                             text = m.footerText,
                             color = palette.footerSubtleInk,
                             sp = 11,
                             align = TextAlign.Center,
+                            modifier = GlanceModifier.padding(top = 6.dp),
                         )
                     }
                 } else {
@@ -760,18 +798,19 @@ private class TempoGlanceSnapshotWidget(
                         )
                         SymbolIcon(snap.accent, palette.onCountdownContainer, 26)
                     }
-                    Spacer(GlanceModifier.height(8.dp))
                     Label(
                         text = snap.subtitle,
                         color = palette.footerSubtleInk,
                         sp = 12,
                         maxLines = 2,
                         align = TextAlign.Center,
+                        modifier = GlanceModifier.padding(top = 8.dp),
                     )
                 }
                 if (m.showStreak && snap.streak != null) {
-                    Spacer(GlanceModifier.height(8.dp))
-                    StreakPill(snap.streak)
+                    Box(modifier = GlanceModifier.padding(top = 8.dp)) {
+                        StreakPill(context, snap.streak)
+                    }
                 }
             }
         }
@@ -835,7 +874,7 @@ private class TempoGlanceSnapshotWidget(
                                     modifier = GlanceModifier.defaultWeight(),
                                 )
                                 if (streakInHero && snapshot.streak != null) {
-                                    StreakPill(snapshot.streak, compact = true)
+                                    StreakPill(context, snapshot.streak, compact = true)
                                 }
                             }
                             Label(
@@ -862,13 +901,13 @@ private class TempoGlanceSnapshotWidget(
                                 verticalAlignment = Alignment.Vertical.CenterVertically,
                             ) {
                                 snapshot.timeRange?.let { range ->
-                                    InfoChip(Icons.Outlined.Schedule, range)
+                                    InfoChip(context, Icons.Outlined.Schedule, range)
                                 }
                                 if (snapshot.timeRange != null && snapshot.location != null) {
                                     Spacer(GlanceModifier.width(6.dp))
                                 }
                                 snapshot.location?.let { room ->
-                                    InfoChip(Icons.Outlined.MeetingRoom, room)
+                                    InfoChip(context, Icons.Outlined.MeetingRoom, room)
                                 }
                             }
                         }
@@ -981,7 +1020,7 @@ private class TempoGlanceSnapshotWidget(
                                 )
                                 if (m.showStreakInFooter && snap.streak != null) {
                                     Spacer(GlanceModifier.width(6.dp))
-                                    StreakPill(snap.streak, compact = true)
+                                    StreakPill(context, snap.streak, compact = true)
                                 }
                             }
                         }
@@ -1006,7 +1045,7 @@ private class TempoGlanceSnapshotWidget(
                                 )
                                 if (m.showStreakInFooter && snap.streak != null) {
                                     Spacer(GlanceModifier.width(6.dp))
-                                    StreakPill(snap.streak, compact = true)
+                                    StreakPill(context, snap.streak, compact = true)
                                 }
                             }
                         }
@@ -1020,14 +1059,22 @@ private class TempoGlanceSnapshotWidget(
     private fun ExpandedWidget(context: Context, m: WidgetRenderModel.Expanded, modifier: GlanceModifier) {
         val snap = m.snapshot
         val rows = m.visibleAgenda
+        val isTerminalEmpty = rows.isEmpty() && snap.isTerminal
         val totalHeight = m.sizeSpec.heightDp
-        val reservedAgendaDp = if (rows.isNotEmpty()) {
+        val reservedAgendaDp = if (isTerminalEmpty) {
+            0f
+        } else if (rows.isNotEmpty()) {
             34f + rows.size * 52f + (rows.size - 1) * WidgetShapeRules.GAP
         } else {
             34f + 50f
         }
         val maxHeroDp = (totalHeight - 16f - reservedAgendaDp).coerceAtLeast(88f)
-        val heroDp = minOf(m.heroHeightDp.toFloat(), maxHeroDp)
+        val heroDp = if (isTerminalEmpty) maxHeroDp else minOf(m.heroHeightDp.toFloat(), maxHeroDp)
+        val heroMod = if (isTerminalEmpty) {
+            GlanceModifier.fillMaxSize()
+        } else {
+            GlanceModifier.fillMaxWidth().height(heroDp.dp)
+        }
 
         SurfaceBox(
             context = context,
@@ -1041,13 +1088,28 @@ private class TempoGlanceSnapshotWidget(
                         context = context,
                         slot = SurfaceSlot.TILE_SINGLE,
                         fill = palette.heroContainer,
-                        modifier = GlanceModifier.fillMaxWidth().height(heroDp.dp),
+                        modifier = heroMod,
                     ) {
                         Column(
                             modifier = GlanceModifier.fillMaxSize().padding(14.dp),
                             verticalAlignment = Alignment.Vertical.CenterVertically,
                         ) {
-                            Label(text = snap.statusLabel, color = palette.heroSubtleInk, sp = 11, bold = true)
+                            Row(
+                                modifier = GlanceModifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Vertical.CenterVertically,
+                            ) {
+                                Label(
+                                    text = snap.statusLabel,
+                                    color = palette.heroSubtleInk,
+                                    sp = 11,
+                                    bold = true,
+                                    modifier = GlanceModifier.defaultWeight(),
+                                )
+                                if (isTerminalEmpty && m.showStreak && snap.streak != null) {
+                                    Spacer(GlanceModifier.width(6.dp))
+                                    StreakPill(context, snap.streak, compact = true)
+                                }
+                            }
                             Spacer(GlanceModifier.height(2.dp))
                             Label(text = snap.title, color = palette.onHeroContainer, sp = 18, bold = true, maxLines = 2)
                             if (snap.countdown != null) {
@@ -1071,8 +1133,8 @@ private class TempoGlanceSnapshotWidget(
                                     )
                                 }
                             } else if (snap.subtitle.isNotBlank()) {
-                                Spacer(GlanceModifier.height(2.dp))
-                                Label(text = snap.subtitle, color = palette.heroSubtleInk, sp = 11, maxLines = 2)
+                                Spacer(GlanceModifier.height(4.dp))
+                                Label(text = snap.subtitle, color = palette.heroSubtleInk, sp = 12, maxLines = 3)
                             }
                         }
                     }
@@ -1086,32 +1148,36 @@ private class TempoGlanceSnapshotWidget(
                         showMetadata = m.showHeroMetadata,
                         showProgress = m.showHeroProgress,
                         showCheckIn = m.showCheckIn,
-                        streakInHero = false,
-                        modifier = GlanceModifier.fillMaxWidth().height(heroDp.dp),
+                        streakInHero = isTerminalEmpty && m.showStreak,
+                        modifier = heroMod,
                     )
                 }
 
-                Row(
-                    modifier = GlanceModifier.fillMaxWidth().height(34.dp).padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.Vertical.CenterVertically,
-                ) {
-                    Label(
-                        text = m.sectionHeader,
-                        color = palette.accentInk,
-                        sp = 11,
-                        bold = true,
-                        modifier = GlanceModifier.defaultWeight(),
-                    )
-                    if (m.overflowCount > 0) {
-                        Label(text = "+${m.overflowCount} more", color = palette.footerSubtleInk, sp = 11)
-                        if (m.showStreak && snap.streak != null) Spacer(GlanceModifier.width(8.dp))
-                    }
-                    if (m.showStreak && snap.streak != null) {
-                        StreakPill(snap.streak, compact = true)
+                if (!isTerminalEmpty) {
+                    Row(
+                        modifier = GlanceModifier.fillMaxWidth().height(34.dp).padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.Vertical.CenterVertically,
+                    ) {
+                        Label(
+                            text = m.sectionHeader,
+                            color = palette.accentInk,
+                            sp = 11,
+                            bold = true,
+                            modifier = GlanceModifier.defaultWeight(),
+                        )
+                        if (m.overflowCount > 0) {
+                            Label(text = "+${m.overflowCount} more", color = palette.footerSubtleInk, sp = 11)
+                            if (m.showStreak && snap.streak != null) Spacer(GlanceModifier.width(8.dp))
+                        }
+                        if (m.showStreak && snap.streak != null) {
+                            StreakPill(context, snap.streak, compact = true)
+                        }
                     }
                 }
 
-                if (rows.isEmpty()) {
+                if (isTerminalEmpty) {
+                    // Terminal hero card already displays status, title, subtitle, and streak.
+                } else if (rows.isEmpty()) {
                     SurfaceBox(
                         context = context,
                         slot = SurfaceSlot.TILE_SINGLE,
@@ -1126,7 +1192,7 @@ private class TempoGlanceSnapshotWidget(
                                 text = m.emptyAgendaMessage.orEmpty(),
                                 color = palette.footerSubtleInk,
                                 sp = 12,
-                                maxLines = 1,
+                                maxLines = 2,
                             )
                         }
                     }

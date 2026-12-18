@@ -370,7 +370,7 @@ internal fun buildWidgetSnapshot(
     val currentTodayBlock = ScheduleResolver.current(todayBlocks, minute)
     val activeFreeBlock = (currentTodayBlock as? ScheduleBlock.Free)?.takeIf {
         config.showFreePeriods && summary?.status == WeekStatus.UPCOMING && !dayComplete
-    }
+    }?.let { coalesceActiveFreeBlock(todayBlocks, it) }
 
     val current = summary?.status == WeekStatus.CURRENT
     val block = activeFreeBlock ?: summary?.block
@@ -673,21 +673,33 @@ internal fun mapToRenderModel(snapshot: WidgetSnapshot, sizeSpec: WidgetSizeSpec
             fallbackDetail = if (countdown == null && sizeSpec.effectiveHeight >= 76) snapshot.subtitle else null,
         )
 
-        WidgetSizeClass.SQUARE -> WidgetRenderModel.Square(
-            snapshot = snapshot,
-            sizeSpec = sizeSpec,
-            cookieSizeDp = sizeSpec.cookieSizeDp,
-            labelInsideCookie = sizeSpec.labelInsideCookie,
-            showHeaderIcon = snapshot.showIcons && sizeSpec.effectiveHeight >= 150 && snapshot.accent.symbolKind in setOf(
-                WidgetSymbolKind.SUBJECT_ICON,
-                WidgetSymbolKind.BREAK_ICON,
-                WidgetSymbolKind.FREE_PERIOD,
-            ),
-            showFooter = sizeSpec.showSquareFooter && countdown != null,
-            footerText = snapshot.subtitle.takeIf { it.isNotBlank() },
-            showStreak = snapshot.streak != null && sizeSpec.effectiveHeight >= 190,
-            maxTitleLines = if (sizeSpec.effectiveHeight >= 185) 2 else 1,
-        )
+        WidgetSizeClass.SQUARE -> {
+            val footerText = snapshot.subtitle.takeIf { it.isNotBlank() }
+            val showFooter = sizeSpec.showSquareFooter && countdown != null
+            val showStreak = snapshot.streak != null && sizeSpec.effectiveHeight >= 190
+            val maxTitleLines = if (sizeSpec.effectiveHeight >= 185) 2 else 1
+            val budget = sizeSpec.squareCookieBudget(
+                maxTitleLines = maxTitleLines,
+                hasCountdown = countdown != null,
+                showFooter = showFooter && footerText != null,
+                showStreak = showStreak,
+            )
+            WidgetRenderModel.Square(
+                snapshot = snapshot,
+                sizeSpec = sizeSpec,
+                cookieSizeDp = budget.cookieSizeDp,
+                labelInsideCookie = budget.labelInsideCookie,
+                showHeaderIcon = snapshot.showIcons && sizeSpec.effectiveHeight >= 150 && snapshot.accent.symbolKind in setOf(
+                    WidgetSymbolKind.SUBJECT_ICON,
+                    WidgetSymbolKind.BREAK_ICON,
+                    WidgetSymbolKind.FREE_PERIOD,
+                ),
+                showFooter = showFooter,
+                footerText = footerText,
+                showStreak = showStreak,
+                maxTitleLines = maxTitleLines,
+            )
+        }
 
         WidgetSizeClass.WIDE -> {
             val footer = when {
@@ -742,6 +754,30 @@ internal fun mapToRenderModel(snapshot: WidgetSnapshot, sizeSpec: WidgetSizeSpec
             )
         }
     }
+}
+
+private fun coalesceActiveFreeBlock(
+    blocks: List<ScheduleBlock>,
+    active: ScheduleBlock.Free,
+): ScheduleBlock.Free {
+    val frees = blocks.filterIsInstance<ScheduleBlock.Free>().sortedBy { it.time.start }
+    var start = active.time.start
+    var end = active.time.end
+    var expanded = true
+    while (expanded) {
+        expanded = false
+        for (free in frees) {
+            if (free.time.start < start && free.time.end >= start) {
+                start = free.time.start
+                expanded = true
+            }
+            if (free.time.end > end && free.time.start <= end) {
+                end = free.time.end
+                expanded = true
+            }
+        }
+    }
+    return ScheduleBlock.Free(TimeSpan(start, end))
 }
 
 private fun ScheduleBlock?.blockTitle(): String = when (this) {

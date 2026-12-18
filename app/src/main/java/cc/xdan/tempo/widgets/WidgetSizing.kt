@@ -4,6 +4,8 @@ import android.appwidget.AppWidgetManager
 import android.os.Build
 import android.os.Bundle
 import android.util.SizeF
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /** Canonical widget size classes aligned with Material 3 Expressive adaptive breakpoints. */
 internal enum class WidgetSizeClass {
@@ -11,6 +13,23 @@ internal enum class WidgetSizeClass {
     SQUARE,
     WIDE,
     EXPANDED,
+}
+
+internal data class SquareCookieBudget(
+    val cookieSizeDp: Int,
+    val labelInsideCookie: Boolean,
+)
+
+internal fun streakPillHeightDp(compact: Boolean, safeFontScale: Float): Int {
+    val base = if (compact) 20f else 24f
+    val textSp = if (compact) 11f else 12f
+    val needed = ceil(textSp * 1.4f * safeFontScale) + 6f
+    return maxOf(base, needed).roundToInt()
+}
+
+internal fun checkInPillHeightDp(safeFontScale: Float): Int {
+    val needed = ceil(11f * 1.4f * safeFontScale) + 10f
+    return maxOf(30f, needed).roundToInt()
 }
 
 /**
@@ -41,11 +60,54 @@ internal data class WidgetSizeSpec(
 
     val stackedHero: Boolean = effectiveWidth < 280
 
-    val cookieSizeDp: Int = minOf(effectiveWidth - 32, effectiveHeight - 108, 136).coerceAtLeast(48)
+    val showSquareFooter: Boolean = effectiveHeight >= 232
+
+    private fun lineHeightDp(sp: Int): Float = ceil(sp * 1.4f * safeFontScale)
+
+    /**
+     * Computes Square widget cookie diameter from the actual enabled chrome elements and font scale
+     * so vertical content never overflows the host-reported bounds.
+     */
+    fun squareCookieBudget(
+        maxTitleLines: Int,
+        hasCountdown: Boolean,
+        showFooter: Boolean,
+        showStreak: Boolean,
+    ): SquareCookieBudget {
+        val titleSp = if (heightDp >= 185f) 18 else 16
+        val outerPaddingDp = 28f // 14dp top + 14dp bottom
+        val statusRowDp = lineHeightDp(11) + 2f // status label + 2dp spacer
+        val titleRowDp = maxOf(18f, lineHeightDp(titleSp) * maxTitleLines.coerceAtLeast(1))
+        val preCookieSpacerDp = 8f
+        val footerRowDp = if (showFooter) 6f + lineHeightDp(11) else 0f
+        val streakRowDp = if (showStreak) 8f + streakPillHeightDp(compact = false, safeFontScale = safeFontScale) else 0f
+        val baseChromeDp = outerPaddingDp + statusRowDp + titleRowDp + preCookieSpacerDp + footerRowDp + streakRowDp
+
+        val maxHorizontalCookie = (widthDp - 28f).coerceAtLeast(32f)
+        val availableInside = minOf(maxHorizontalCookie, heightDp - baseChromeDp, 136f)
+        if (!hasCountdown || availableInside >= 88f) {
+            return SquareCookieBudget(
+                cookieSizeDp = availableInside.toInt().coerceAtLeast(32),
+                labelInsideCookie = availableInside >= 88f,
+            )
+        }
+
+        val externalUnitLabelDp = 4f + lineHeightDp(11)
+        val availableExternal = minOf(maxHorizontalCookie, heightDp - baseChromeDp - externalUnitLabelDp, 87f)
+        return SquareCookieBudget(
+            cookieSizeDp = availableExternal.toInt().coerceAtLeast(32),
+            labelInsideCookie = false,
+        )
+    }
+
+    val cookieSizeDp: Int = squareCookieBudget(
+        maxTitleLines = if (effectiveHeight >= 185) 2 else 1,
+        hasCountdown = true,
+        showFooter = showSquareFooter,
+        showStreak = false,
+    ).cookieSizeDp
 
     val labelInsideCookie: Boolean = cookieSizeDp >= 88
-
-    val showSquareFooter: Boolean = effectiveHeight >= 232
 
     val showWideFooter: Boolean = effectiveHeight >= 164
 

@@ -3,12 +3,15 @@ package cc.xdan.tempo.widgets
 import cc.xdan.tempo.model.BreakKind
 import cc.xdan.tempo.model.CheckIn
 import cc.xdan.tempo.model.DayHours
+import cc.xdan.tempo.model.PeriodTemplate
 import cc.xdan.tempo.model.ScheduledBreak
 import cc.xdan.tempo.model.Session
 import cc.xdan.tempo.model.Subject
 import cc.xdan.tempo.model.SubjectIcon
 import cc.xdan.tempo.model.TimeSpan
 import cc.xdan.tempo.model.Timetable
+import cc.xdan.tempo.schedule.ScheduleBlock
+import cc.xdan.tempo.schedule.ScheduleResolver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -355,5 +358,48 @@ class WidgetStateMappingTest {
             nowEpochMillis = base,
         )
         assertEquals(base + 30_000L, next)
+    }
+
+    @Test
+    fun contiguousActiveFreeBlocksAcrossPeriodBoundaryMergeIntoOneCountdownAndAgenda() {
+        val periodTable = Timetable(
+            onboarded = true,
+            subjects = listOf(maths, chemistry),
+            sessions = listOf(
+                Session("s1", "maths", 1, TimeSpan(540, 600)), // 09:00-10:00
+                Session("s2", "chem", 1, TimeSpan(720, 780)),  // 12:00-13:00
+            ),
+            periods = listOf(
+                PeriodTemplate("p1", "P1", TimeSpan(540, 600)),
+                PeriodTemplate("p2", "P2", TimeSpan(600, 660)),
+                PeriodTemplate("p3", "P3", TimeSpan(660, 720)),
+                PeriodTemplate("p4", "P4", TimeSpan(720, 780)),
+            ),
+            days = listOf(DayHours(1, TimeSpan(540, 780))),
+        )
+
+        // ScheduleResolver.resolve must remain period-aligned (two adjacent Free blocks: 10:00-11:00 and 11:00-12:00).
+        val resolvedFrees = ScheduleResolver.resolve(periodTable, at(12, 10, 30).toLocalDate())
+            .filterIsInstance<ScheduleBlock.Free>()
+        assertEquals(listOf(TimeSpan(600, 660), TimeSpan(660, 720)), resolvedFrees.map { it.time })
+
+        val snap = buildWidgetSnapshot(
+            timetable = periodTable,
+            config = WidgetConfig(showFreePeriods = true),
+            now = at(12, 10, 30), // 30m into a 2h continuous free window (10:00-12:00)
+            appWidgetId = 1,
+            timetableId = "local",
+        )
+        assertEquals(WidgetPhase.FREE_PERIOD, snap.phase)
+        assertEquals("10:00–12:00", snap.timeRange)
+        assertNotNull(snap.countdown)
+        assertEquals("1h 30m", snap.countdown!!.formatted)
+        assertEquals(0.25f, snap.countdown!!.progress!!, 0.01f)
+        assertEquals("Next: Chemistry · 12:00", snap.subtitle)
+        assertTrue(
+            "Expected no duplicate free agenda row for the active free window, got: ${snap.agenda}",
+            snap.agenda.none { it.kind == AgendaItemKind.FREE },
+        )
+        assertEquals(listOf("Chemistry"), snap.agenda.map { it.title })
     }
 }
