@@ -26,14 +26,17 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.subjectForeground
+import cc.xdan.tempo.i18n.weekdayNameRes
 import cc.xdan.tempo.model.*
 import cc.xdan.tempo.schedule.*
 import java.time.DayOfWeek
@@ -101,17 +104,22 @@ private fun WeekHeader(monday: LocalDate, thisMonday: LocalDate, move: (Int) -> 
     val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
     val range = if (monday.month == sunday.month) "${monday.dayOfMonth}–${sunday.dayOfMonth} ${sunday.month.getDisplayName(TextStyle.FULL, locale)}"
         else "${monday.dayOfMonth} ${monday.month.getDisplayName(TextStyle.SHORT, locale)} – ${sunday.dayOfMonth} ${sunday.month.getDisplayName(TextStyle.SHORT, locale)}"
-    val title = when (monday) { thisMonday -> "This week"; thisMonday.plusWeeks(1) -> "Next week"; thisMonday.minusWeeks(1) -> "Last week"; else -> "Week" }
+    val title = when (monday) {
+        thisMonday -> stringResource(R.string.ah_this_week)
+        thisMonday.plusWeeks(1) -> stringResource(R.string.ah_next_week)
+        thisMonday.minusWeeks(1) -> stringResource(R.string.ah_last_week_title)
+        else -> stringResource(R.string.action_week)
+    }
     Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { move(-1) }) { Icon(Icons.Outlined.ChevronLeft, "Previous week") }
+        IconButton(onClick = { move(-1) }) { Icon(Icons.Outlined.ChevronLeft, stringResource(R.string.ah_previous_week)) }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, modifier = Modifier.semantics { heading() })
             Text(range, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (monday != thisMonday) FilledTonalButton(onClick = thisWeek) {
-            Icon(Icons.Outlined.Today, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("This week")
+            Icon(Icons.Outlined.Today, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.ah_this_week))
         }
-        IconButton(onClick = { move(1) }) { Icon(Icons.Outlined.ChevronRight, "Next week") }
+        IconButton(onClick = { move(1) }) { Icon(Icons.Outlined.ChevronRight, stringResource(R.string.ah_next_week)) }
     }
 }
 
@@ -125,7 +133,7 @@ private fun WeekBody(timetable: Timetable, days: List<WeekDay>, now: LocalDateTi
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
         if (current) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(false to "Whole week", true to "Still ahead").forEach { (value, label) ->
+            listOf(false to stringResource(R.string.ah_whole_week), true to stringResource(R.string.ah_still_ahead)).forEach { (value, label) ->
                 val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 FilterChip(ahead == value, { ahead = value }, label = { Text(label) }, modifier = squishWeight(press), interactionSource = press)
             }
@@ -165,7 +173,7 @@ private fun WeekBody(timetable: Timetable, days: List<WeekDay>, now: LocalDateTi
         }
         if (people.isNotEmpty() || groups.isNotEmpty()) SharedFreesCard(timetable, people, hidden, { name -> hidden = if (name in hidden) hidden - name else hidden + name }, shared, groupRows, openDay)
         if (stats.bySubject.isNotEmpty()) SubjectBreakdown(stats)
-        Text("Week at a glance", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.ah_week_at_glance), style = MaterialTheme.typography.titleMedium)
         WeekGrid(timetable, days, now, openDay, if (people.isEmpty()) emptyMap() else shared)
     }
 }
@@ -174,9 +182,9 @@ private fun WeekBody(timetable: Timetable, days: List<WeekDay>, now: LocalDateTi
 private fun StatTiles(stats: WeekTotals, word: String) {
     val tiles = listOf(
         "${word.replaceFirstChar(Char::titlecase)}s" to stats.sessions.toString(),
-        "Scheduled" to durationLabel(stats.sessionMinutes),
-        "Free time" to durationLabel(stats.freeMinutes),
-        "Breaks" to durationLabel(stats.breakMinutes),
+        stringResource(R.string.ah_scheduled) to durationLabel(stats.sessionMinutes),
+        stringResource(R.string.ah_free_time) to durationLabel(stats.freeMinutes),
+        stringResource(R.string.ah_breaks) to durationLabel(stats.breakMinutes),
     )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         tiles.chunked(2).forEach { row ->
@@ -201,14 +209,14 @@ private fun SubjectBreakdown(stats: WeekTotals) {
     val most = stats.bySubject.maxOf { it.third }.coerceAtLeast(1)
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("By subject", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ah_by_subject), style = MaterialTheme.typography.titleMedium)
             stats.bySubject.forEach { (subject, count, minutes) ->
                 val share by animateFloatAsState(minutes.toFloat() / most, TempoMotion.spatial(), label = "share")
                 Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         subject.icon.vector()?.let { Icon(it, null, Modifier.size(18.dp)) }
                         Text(subject.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${countLabel(count, "session")} · ${durationLabel(minutes)}", style = MaterialTheme.typography.labelLarge,
+                        Text("${countLabel(count, stringResource(R.string.ah_session_word))} · ${durationLabel(minutes)}", style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
@@ -230,7 +238,7 @@ private fun WeekGrid(timetable: Timetable, days: List<WeekDay>, now: LocalDateTi
     val shown = days.filter { it.date.dayOfWeek.value <= 5 || it.blocks.any { b -> b !is ScheduleBlock.Free } }
     val occupied = shown.flatMap { it.blocks }
     if (occupied.isEmpty()) {
-        Text("Nothing scheduled this week.", color = MaterialTheme.colorScheme.onSurfaceVariant); return
+        Text(stringResource(R.string.ah_nothing_this_week), color = MaterialTheme.colorScheme.onSurfaceVariant); return
     }
     val start = (occupied.minOf { it.time.start } / 60) * 60
     val end = ((occupied.maxOf { it.time.end } + 59) / 60) * 60
@@ -250,12 +258,14 @@ private fun WeekGrid(timetable: Timetable, days: List<WeekDay>, now: LocalDateTi
         }
         shown.forEach { day ->
             val isToday = day.date == today
+            val dayName = stringResource(weekdayNameRes(day.date.dayOfWeek.value))
+            val openDayDesc = stringResource(R.string.ah_open_day_a11y, dayName, day.date.dayOfMonth)
             Column(Modifier.weight(1f).padding(horizontal = 1.5.dp)) {
                 Surface(onClick = { openDay(day.date) }, shape = CircleShape, color = if (isToday) MaterialTheme.colorScheme.primary else Color.Transparent,
                     contentColor = if (isToday) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.fillMaxWidth().height(26.dp).semantics { contentDescription = "Open ${weekdayNames[day.date.dayOfWeek.value - 1]} ${day.date.dayOfMonth}" }) {
+                    modifier = Modifier.fillMaxWidth().height(26.dp).semantics { contentDescription = openDayDesc }) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("${weekdayNames[day.date.dayOfWeek.value - 1].take(1)} ${day.date.dayOfMonth}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text("${dayName.take(1)} ${day.date.dayOfMonth}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                 }
                 Spacer(Modifier.height(2.dp))
@@ -273,11 +283,12 @@ private fun WeekGrid(timetable: Timetable, days: List<WeekDay>, now: LocalDateTi
                         val past = day.date < today || (isToday && block.time.end <= now.hour * 60 + now.minute)
                         val name = when (block) { is ScheduleBlock.Lesson -> block.subject.name; is ScheduleBlock.Break -> block.scheduled.name; else -> "" }
                         val laneWidth = maxWidth / laneCount
+                        val blockDesc = stringResource(R.string.ah_week_block_a11y, name, dayName, minuteLabel(block.time.start), minuteLabel(block.time.end))
                         Surface(onClick = { openDay(day.date) }, color = fill, contentColor = subjectForeground(fill), shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.offset(x = laneWidth * lane, y = ((block.time.start - start) * MinuteHeight).dp)
                                 .width(laneWidth).height(((block.time.minutes * MinuteHeight).dp - 2.dp).coerceAtLeast(6.dp)).padding(1.dp)
                                 .alpha(if (past) .5f else 1f)
-                                .semantics { contentDescription = "$name, ${weekdayNames[day.date.dayOfWeek.value - 1]} ${minuteLabel(block.time.start)} to ${minuteLabel(block.time.end)}. Open day" }) {
+                                .semantics { contentDescription = blockDesc }) {
                             if (block is ScheduleBlock.Lesson && block.time.minutes >= 30) Text(name, Modifier.padding(4.dp), style = MaterialTheme.typography.labelSmall,
                                 maxLines = (block.time.minutes / 20).coerceIn(1, 4), overflow = TextOverflow.Ellipsis)
                         }
@@ -323,12 +334,12 @@ private fun WeekXp(timetable: Timetable, days: List<WeekDay>, today: LocalDate) 
         Column(Modifier.fillMaxWidth().padding(16.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 Text("+$weekXp XP", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text("Level ${summary.level}", style = MaterialTheme.typography.labelLarge)
+                Text(stringResource(R.string.profile_level, summary.level), style = MaterialTheme.typography.labelLarge)
             }
             LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.onTertiaryContainer, trackColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = .2f),
                 waveSpeed = 0.dp)
-            Text("Earned this week · ${summary.levelGoal - summary.levelXp} XP to level ${summary.level + 1}", style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(R.string.ah_earned_week_to_level, summary.levelGoal - summary.levelXp, summary.level + 1), style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -340,7 +351,7 @@ private fun SharedFreesCard(timetable: Timetable, people: List<Pair<String, Time
     shared: Map<LocalDate, List<SharedFree>>, groupRows: List<Triple<LocalDate, String, GroupFree>>, openDay: (LocalDate) -> Unit) {
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Frees you share", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ah_frees_you_share), style = MaterialTheme.typography.titleMedium)
             if (people.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 people.map { it.first }.distinct().forEach { name ->
                     FilterChip(name !in hidden, { toggle(name) }, label = { Text(name) }, leadingIcon = {
@@ -357,9 +368,11 @@ private fun SharedFreesCard(timetable: Timetable, people: List<Pair<String, Time
                 Surface(onClick = { openDay(day) }, shape = RoundedCornerShape(16.dp), color = container, contentColor = content) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val groupHeadline = if (free.everyoneFree) stringResource(R.string.as_everyone_in_group, groupName)
+                        else stringResource(R.string.as_n_of_m_in_group, free.freePeople.size + 1, free.totalMembers + 1, groupName)
                         Column(Modifier.weight(1f)) {
-                            Text("${weekdayNames[day.dayOfWeek.value - 1]} · ${freeTimeLabel(timetable, free.time)}", style = MaterialTheme.typography.titleSmall)
-                            Text("${groupFreeHeadline(groupName, free)} · ${durationLabel(free.time.minutes)}", style = MaterialTheme.typography.bodySmall,
+                            Text("${stringResource(weekdayNameRes(day.dayOfWeek.value))} · ${freeTimeLabel(timetable, free.time)}", style = MaterialTheme.typography.titleSmall)
+                            Text("$groupHeadline · ${durationLabel(free.time.minutes)}", style = MaterialTheme.typography.bodySmall,
                                 color = secondary)
                         }
                         PeopleFree(free.freePeople, showText = false)
@@ -367,14 +380,14 @@ private fun SharedFreesCard(timetable: Timetable, people: List<Pair<String, Time
                 }
             }
             val rows = shared.entries.sortedBy { it.key }.flatMap { (day, frees) -> frees.map { day to it } }
-            if (rows.isEmpty() && groupRows.isEmpty()) Text("No shared frees this week.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (rows.isEmpty() && groupRows.isEmpty()) Text(stringResource(R.string.ah_no_shared_frees_week), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             rows.forEach { (day, free) ->
                 Surface(onClick = { openDay(day) }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Text("${weekdayNames[day.dayOfWeek.value - 1]} · ${freeTimeLabel(timetable, free.time)}", style = MaterialTheme.typography.titleSmall)
-                            Text("${durationLabel(free.time.minutes)} with ${peopleList(free.people)}", style = MaterialTheme.typography.bodySmall,
+                            Text("${stringResource(weekdayNameRes(day.dayOfWeek.value))} · ${freeTimeLabel(timetable, free.time)}", style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.ah_duration_with_people, durationLabel(free.time.minutes), localizedPeopleList(free.people)), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         PeopleFree(free.people, showText = false)

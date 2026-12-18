@@ -8,15 +8,18 @@ import androidx.compose.material.icons.outlined.EventAvailable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
+import cc.xdan.tempo.i18n.weekdayNameRes
 import cc.xdan.tempo.model.*
 
 /** Two choices, two buttons: each opens its editor pre-filled with this gap's exact times. */
 @Composable
 fun FreeSlotEditor(day: Int, time: TimeSpan, dismiss: () -> Unit, session: () -> Unit, pause: () -> Unit,
     people: List<Pair<String, TimeSpan>> = emptyList(), readOnly: Boolean = false) {
-    EditorSheet("${durationLabel(time.minutes)} free", dismiss) {
-        Text("${weekdayNames[day - 1]} · ${minuteLabel(time.start)}–${minuteLabel(time.end)}", style = MaterialTheme.typography.titleMedium)
+    EditorSheet(stringResource(R.string.ap_free_title, durationLabel(time.minutes)), dismiss) {
+        Text("${stringResource(weekdayNameRes(day))} · ${minuteLabel(time.start)}–${minuteLabel(time.end)}", style = MaterialTheme.typography.titleMedium)
         // Who else is free, each with the part of this gap they share.
         if (people.isNotEmpty()) Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
             Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -35,13 +38,13 @@ fun FreeSlotEditor(day: Int, time: TimeSpan, dismiss: () -> Unit, session: () ->
             val sessionPress = remember { MutableInteractionSource() }
             val breakPress = remember { MutableInteractionSource() }
             Button(onClick = session, modifier = squishWeight(sessionPress).height(56.dp), interactionSource = sessionPress) {
-                Icon(Icons.Outlined.EventAvailable, null); Spacer(Modifier.width(8.dp)); Text("Session")
+                Icon(Icons.Outlined.EventAvailable, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ap_free_session))
             }
             FilledTonalButton(onClick = pause, modifier = squishWeight(breakPress).height(56.dp), interactionSource = breakPress) {
-                Icon(Icons.Outlined.Coffee, null); Spacer(Modifier.width(8.dp)); Text("Break time")
+                Icon(Icons.Outlined.Coffee, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ap_free_break_time))
             }
         }
-        if (!readOnly) Text("Starts with this time range; you can adjust it before saving.", style = MaterialTheme.typography.bodySmall,
+        if (!readOnly) Text(stringResource(R.string.ap_free_hint), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

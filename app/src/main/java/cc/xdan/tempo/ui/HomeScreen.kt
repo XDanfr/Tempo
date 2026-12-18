@@ -1,5 +1,10 @@
 package cc.xdan.tempo.ui
 
+import androidx.compose.ui.res.stringResource
+import cc.xdan.tempo.R
+import cc.xdan.tempo.i18n.weekdayNameRes
+import cc.xdan.tempo.i18n.weekdayShortRes
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -133,9 +138,9 @@ fun HomeScreen(
     }
     val memberNames = remember(snapshot, profileName) {
         buildMap {
-            account?.accountId?.let { put(it, profileName.ifBlank { "You" }) }
+            account?.accountId?.let { put(it, profileName.ifBlank { context.getString(R.string.profile_title) }) }
             snapshot?.friends?.friends.orEmpty().forEach { f ->
-                put(f.accountId, f.profile?.name?.ifBlank { null } ?: f.displayName?.ifBlank { null } ?: f.handle?.let { "@$it" } ?: "Friend")
+                put(f.accountId, f.profile?.name?.ifBlank { null } ?: f.displayName?.ifBlank { null } ?: f.handle?.let { "@$it" } ?: context.getString(R.string.ah_friend))
             }
             snapshot?.groups.orEmpty().forEach { g ->
                 g.members.forEach { m ->
@@ -192,7 +197,7 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        greetingShort(now) + if (profileName.isNotBlank()) ", ${profileName.substringBefore(' ')}" else "",
+                        stringResource(greetingShortRes(now)) + if (profileName.isNotBlank()) ", ${profileName.substringBefore(' ')}" else "",
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -257,12 +262,12 @@ fun HomeScreen(
                     Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         SpinningShapeBadge(Icons.Outlined.EditCalendar)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("Build your timetable", style = MaterialTheme.typography.titleLarge)
-                            Text("Add your ${timetable.sessionWord}s to see what's next, your week and who's free with you.", style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.ah_build_timetable), style = MaterialTheme.typography.titleLarge)
+                            Text(stringResource(R.string.ah_build_timetable_desc, timetable.sessionWord), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
-                if (building) EditorSheet("Build your timetable", { building = false }) { WeekBuilder(timetable, update) }
+                if (building) EditorSheet(stringResource(R.string.ah_build_timetable), { building = false }) { WeekBuilder(timetable, update) }
             }
         }
 
@@ -324,11 +329,11 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text("Favourites", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.ah_favourites), style = MaterialTheme.typography.titleMedium)
                         ExpressiveSurface(onClick = openPeopleTab, shape = CircleShape, color = Color.Transparent) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Icon(Icons.Outlined.StarOutline, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                                Text("Edit favourites", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                Text(stringResource(R.string.ah_edit_favourites), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
@@ -353,9 +358,9 @@ fun HomeScreen(
                             ) {
                                 Icon(Icons.Outlined.StarOutline, null, tint = MaterialTheme.colorScheme.primary)
                                 Column(Modifier.weight(1f)) {
-                                    Text("No favourites yet", style = MaterialTheme.typography.titleSmall)
+                                    Text(stringResource(R.string.ah_no_favourites_yet), style = MaterialTheme.typography.titleSmall)
                                     Text(
-                                        "Star friends in Meet-ups to pin them here.",
+                                        stringResource(R.string.ah_star_friends_hint),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -373,10 +378,10 @@ fun HomeScreen(
                                     }
                                 }
                                 val status = when (cur) {
-                                    is ScheduleBlock.Free -> "Free now"
+                                    is ScheduleBlock.Free -> stringResource(R.string.ah_free_now)
                                     is ScheduleBlock.Lesson -> minuteLabel(cur.time.end)
                                     is ScheduleBlock.Break -> minuteLabel(cur.time.end)
-                                    null -> if (endedForPerson) "Done today" else ov.next?.let { minuteLabel(it.lesson.time.start) } ?: "Off"
+                                    null -> if (endedForPerson) stringResource(R.string.ah_done_today) else ov.next?.let { minuteLabel(it.lesson.time.start) } ?: stringResource(R.string.action_off)
                                 }
                                 val isFree = cur is ScheduleBlock.Free
                                 ExpressiveSurface(
@@ -435,11 +440,11 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("Who's where right now", style = MaterialTheme.typography.titleMedium)
+                    Text(stringResource(R.string.ah_whos_where), style = MaterialTheme.typography.titleMedium)
                     ExpressiveSurface(onClick = { openDropPin(null) }, shape = CircleShape, color = Color.Transparent) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text("Drop pin", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(R.string.ah_drop_pin), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -457,9 +462,9 @@ fun HomeScreen(
                         ) {
                             Icon(Icons.Outlined.NearMe, null, tint = meetupTeal())
                             Column(Modifier.weight(1f)) {
-                                Text("No pins live right now", style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(R.string.ah_no_pins_live), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "Drop a quick spot for coffee or lunch when you're free.",
+                                    stringResource(R.string.ah_drop_pin_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -471,7 +476,7 @@ fun HomeScreen(
                         items(allActivePins, key = { it.pin.id }) { ap ->
                             LiveSpotCard(
                                 activePin = ap,
-                                creatorName = memberNames[ap.creatorId] ?: "Friend",
+                                creatorName = memberNames[ap.creatorId] ?: stringResource(R.string.ah_friend),
                                 onClick = { openThread(ap.threadId) },
                             )
                         }
@@ -509,7 +514,7 @@ fun HomeScreen(
                                 Text(group.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 if (pin != null) {
                                     Text(
-                                        "${pin.pin.name} · ${if (pin.pin.kind == "spot") "Spot" else "${pin.goingIds.size} going"}",
+                                        "${pin.pin.name} · ${if (pin.pin.kind == "spot") stringResource(R.string.ah_spot) else stringResource(R.string.ah_going_count, pin.goingIds.size)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = teal,
                                         maxLines = 1,
@@ -523,7 +528,7 @@ fun HomeScreen(
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 recentMsgs.forEach { msg ->
                                     val isMe = msg.senderId == account?.accountId
-                                    val sender = if (isMe) "You" else memberNames[msg.senderId] ?: "Friend"
+                                    val sender = if (isMe) stringResource(R.string.profile_title) else memberNames[msg.senderId] ?: stringResource(R.string.ah_friend)
                                     Column(
                                         Modifier.fillMaxWidth(),
                                         horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
@@ -569,7 +574,7 @@ fun HomeScreen(
                                                                 overflow = TextOverflow.Ellipsis,
                                                             )
                                                             Text(
-                                                                if (attachedPin.kind == "spot") "· Spot" else "· Meet-up",
+                                                                if (attachedPin.kind == "spot") stringResource(R.string.ah_dot_spot) else stringResource(R.string.ah_dot_meetup),
                                                                 style = MaterialTheme.typography.labelSmall,
                                                                 color = teal,
                                                             )
@@ -615,10 +620,11 @@ fun HomeScreen(
     }
 }
 
-private fun greetingShort(now: LocalDateTime) = when (now.hour) {
-    in 5..11 -> "Morning"
-    in 12..17 -> "Afternoon"
-    else -> "Evening"
+@androidx.annotation.StringRes
+private fun greetingShortRes(now: LocalDateTime) = when (now.hour) {
+    in 5..11 -> R.string.greeting_morning
+    in 12..17 -> R.string.greeting_afternoon
+    else -> R.string.greeting_evening
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
@@ -658,19 +664,19 @@ private fun BentoNowHeroCard(
     val title = when {
         current is ScheduleBlock.Lesson -> current.subject.name
         current is ScheduleBlock.Break -> current.scheduled.name
-        isDayDone -> "Done for today"
-        current is ScheduleBlock.Free -> "Free right now"
-        else -> next?.subject?.name ?: "Nothing scheduled"
+        isDayDone -> stringResource(R.string.home_all_done)
+        current is ScheduleBlock.Free -> stringResource(R.string.ah_free_right_now)
+        else -> next?.subject?.name ?: stringResource(R.string.home_nothing_scheduled)
     }
     val timePill = when {
         currentLessonOrBreak != null -> "${minuteLabel(currentLessonOrBreak.time.start)}–${minuteLabel(currentLessonOrBreak.time.end)}"
         isDayDone -> nextUpcoming?.let { (lesson, starts) ->
-            val dayWord = if (starts.toLocalDate() == today.plusDays(1)) "Tomorrow" else weekdayNames[starts.dayOfWeek.value - 1].take(3)
+            val dayWord = if (starts.toLocalDate() == today.plusDays(1)) stringResource(R.string.ah_tomorrow) else stringResource(weekdayShortRes(starts.dayOfWeek.value))
             "$dayWord · ${minuteLabel(lesson.time.start)}"
         }
-        current is ScheduleBlock.Free -> next?.let { "Next: ${it.subject.name} · ${minuteLabel(it.time.start)}" }
+        current is ScheduleBlock.Free -> next?.let { stringResource(R.string.ah_next_with_time, it.subject.name, minuteLabel(it.time.start)) }
             ?: "${minuteLabel(current.time.start)}–${minuteLabel(current.time.end)}"
-        next != null -> "Next ${minuteLabel(next.time.start)}"
+        next != null -> stringResource(R.string.ah_next_at, minuteLabel(next.time.start))
         else -> null
     }
     val roomPill = when {
@@ -681,10 +687,10 @@ private fun BentoNowHeroCard(
     val leftText = when {
         current != null -> {
             val mins = ((current.time.end * 60 - seconds) / 60).coerceAtLeast(1)
-            "${durationLabel(mins)} left"
+            stringResource(R.string.ah_duration_left, durationLabel(mins))
         }
         isDayDone -> null
-        next != null -> "In ${durationLabel((next.time.start - minute).coerceAtLeast(1))}"
+        next != null -> stringResource(R.string.ah_in_duration, durationLabel((next.time.start - minute).coerceAtLeast(1)))
         else -> null
     }
     val progress = if (current != null && current.time.minutes > 0) {
@@ -771,7 +777,7 @@ private fun BentoNowHeroCard(
                     if (current is ScheduleBlock.Free && friendsFreeCount > 0) {
                         Surface(shape = CircleShape, color = content.copy(alpha = 0.12f), contentColor = content) {
                             Text(
-                                "$friendsFreeCount free too",
+                                stringResource(R.string.ah_count_free_too, friendsFreeCount),
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 maxLines = 1,
@@ -814,11 +820,11 @@ private fun DoneForTodayHeroCard(
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Done for today", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.ah_done_for_today), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     val subtitle = next?.let { (lesson, starts) ->
-                        val whenWord = if (starts.toLocalDate() == today.plusDays(1)) "tomorrow" else weekdayNames[starts.dayOfWeek.value - 1]
-                        "Next: ${lesson.subject.name}, $whenWord at ${minuteLabel(lesson.time.start)}"
-                    } ?: "Nothing else scheduled"
+                        val whenWord = if (starts.toLocalDate() == today.plusDays(1)) stringResource(R.string.ah_tomorrow_lower) else stringResource(weekdayNameRes(starts.dayOfWeek.value))
+                        stringResource(R.string.ah_next_session_when, lesson.subject.name, whenWord, minuteLabel(lesson.time.start))
+                    } ?: stringResource(R.string.ah_nothing_else_scheduled)
                     Text(subtitle, style = MaterialTheme.typography.bodyMedium)
                     if (hasAccount) {
                         Surface(
@@ -833,7 +839,7 @@ private fun DoneForTodayHeroCard(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Text("Meet-ups & chat", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.ah_meetups_and_chat), style = MaterialTheme.typography.labelMedium)
                                 Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(14.dp))
                             }
                         }
@@ -872,9 +878,9 @@ private fun BentoPulseCard(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     when {
-                        freeNames.isNotEmpty() -> "${freeNames.size} free"
-                        hasAccount -> "Meet-ups"
-                        else -> "Friends"
+                        freeNames.isNotEmpty() -> stringResource(R.string.ah_count_free, freeNames.size)
+                        hasAccount -> stringResource(R.string.meetups_title)
+                        else -> stringResource(R.string.friends_title)
                     },
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
@@ -883,10 +889,11 @@ private fun BentoPulseCard(
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         when {
-                            livePinsCount > 0 -> "$livePinsCount pin${if (livePinsCount == 1) "" else "s"} live"
-                            !hasAccount && freeNames.isNotEmpty() -> "Shared frees"
-                            hasAccount -> "Pins & chat"
-                            else -> "Set up"
+                            livePinsCount == 1 -> stringResource(R.string.ah_one_pin_live)
+                            livePinsCount > 1 -> stringResource(R.string.ah_pins_live, livePinsCount)
+                            !hasAccount && freeNames.isNotEmpty() -> stringResource(R.string.ah_shared_frees)
+                            hasAccount -> stringResource(R.string.ah_pins_and_chat)
+                            else -> stringResource(R.string.ah_set_up)
                         },
                         style = MaterialTheme.typography.labelMedium,
                     )
@@ -951,7 +958,7 @@ private fun TodayRhythmCard(
     val upcoming = remember(blocks, minute) {
         blocks.filter { it.time.end > minute }.filter { it is ScheduleBlock.Lesson || it is ScheduleBlock.Free }.take(4)
     }
-    HomeCard("Today's rhythm", "Full timetable", openSchedule) {
+    HomeCard(stringResource(R.string.ah_todays_rhythm), stringResource(R.string.ah_full_timetable), openSchedule) {
         if (upcoming.isEmpty()) {
             Surface(
                 onClick = openSchedule,
@@ -965,11 +972,11 @@ private fun TodayRhythmCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        "Nothing scheduled today",
+                        stringResource(R.string.home_nothing_scheduled),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text("Plan day", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.ah_plan_day), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
             }
         } else {
@@ -1021,13 +1028,13 @@ private fun TodayRhythmCard(
                                 }
                                 Column(Modifier.weight(1f)) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text("${durationLabel(block.time.minutes)} free", style = MaterialTheme.typography.titleSmall)
+                                        Text(stringResource(R.string.ah_duration_free, durationLabel(block.time.minutes)), style = MaterialTheme.typography.titleSmall)
                                         if (overlap.isNotEmpty()) {
-                                            Text("· ${peopleList(overlap)} too", style = MaterialTheme.typography.labelMedium, color = teal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(stringResource(R.string.ah_people_too_dot, localizedPeopleList(overlap)), style = MaterialTheme.typography.labelMedium, color = teal, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                     Text(
-                                        if (onPinFree != null) "${minuteLabel(block.time.start)}–${minuteLabel(block.time.end)} · Tap to pin spot"
+                                        if (onPinFree != null) stringResource(R.string.ah_time_tap_to_pin, minuteLabel(block.time.start), minuteLabel(block.time.end))
                                         else "${minuteLabel(block.time.start)}–${minuteLabel(block.time.end)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1057,14 +1064,14 @@ internal fun WeekRecapCard(timetable: Timetable, today: LocalDate) {
         Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Last week", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { prefs.edit().putString("recapHidden", monday.toString()).apply(); hidden = true }) { Text("Hide") }
+                    Text(stringResource(R.string.ah_last_week), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { prefs.edit().putString("recapHidden", monday.toString()).apply(); hidden = true }) { Text(stringResource(R.string.ah_hide)) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
-                        "${recap.attended}/${recap.scheduled}" to "checked in",
-                        "+${recap.xp}" to "XP",
-                        (recap.bestDay?.let { weekdayNames[it.dayOfWeek.value - 1].take(3) } ?: "–") to "best day",
+                        "${recap.attended}/${recap.scheduled}" to stringResource(R.string.ah_checked_in_lower),
+                        "+${recap.xp}" to stringResource(R.string.ah_xp),
+                        (recap.bestDay?.let { stringResource(weekdayShortRes(it.dayOfWeek.value)) } ?: "–") to stringResource(R.string.ah_best_day),
                     ).forEach { (value, label) ->
                         Surface(Modifier.weight(1f), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = .5f)) {
                             Column(Modifier.padding(12.dp)) {
@@ -1105,12 +1112,12 @@ private fun HomeCard(title: String, action: String?, onAction: (() -> Unit)?, co
 @Composable
 private fun ProgressCard(timetable: Timetable, today: LocalDate, openProfile: () -> Unit) {
     val summary = remember(timetable, today) { Progress.summary(timetable, today) }
-    HomeCard("Your progress", "You", openProfile) {
+    HomeCard(stringResource(R.string.ah_your_progress), stringResource(R.string.profile_title), openProfile) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(
-                Icons.Outlined.LocalFireDepartment to "${summary.streak}-day streak",
-                Icons.Outlined.NearMe to "Level ${summary.level}",
-                Icons.Outlined.Schedule to "+${summary.xpToday} today",
+                Icons.Outlined.LocalFireDepartment to stringResource(R.string.ah_day_streak, summary.streak),
+                Icons.Outlined.NearMe to stringResource(R.string.profile_level, summary.level),
+                Icons.Outlined.Schedule to stringResource(R.string.ah_xp_today_plus, summary.xpToday),
             ).forEach { (icon, label) ->
                 Surface(
                     Modifier.weight(1f),
@@ -1127,7 +1134,7 @@ private fun ProgressCard(timetable: Timetable, today: LocalDate, openProfile: ()
         }
         val fraction by animateFloatAsState(summary.levelXp.toFloat() / summary.levelGoal, TempoMotion.spatial(), label = "level")
         LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), waveSpeed = 0.dp)
-        Text("${summary.levelGoal - summary.levelXp} XP to level ${summary.level + 1}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.ah_xp_to_level, summary.levelGoal - summary.levelXp, summary.level + 1), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -1135,7 +1142,7 @@ private fun ProgressCard(timetable: Timetable, today: LocalDate, openProfile: ()
 private fun AchievementsHomeCard(unlocked: Map<Achievement, Long>, openProfile: () -> Unit) {
     val latest = unlocked.maxByOrNull { it.value }?.key
     val next = Achievement.entries.firstOrNull { it !in unlocked }
-    HomeCard("Achievements · ${unlocked.size} of ${Achievement.entries.size}", "All", openProfile) {
+    HomeCard(stringResource(R.string.ah_achievements_of, unlocked.size, Achievement.entries.size), stringResource(R.string.ah_all), openProfile) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             listOfNotNull(latest?.let { it to true }, next?.let { it to false }).forEach { (achievement, done) ->
                 Surface(
@@ -1146,9 +1153,9 @@ private fun AchievementsHomeCard(unlocked: Map<Achievement, Long>, openProfile: 
                 ) {
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AchievementBadge(achievement, done, size = 44.dp)
-                        Text(if (done) "Latest" else "Up next", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(achievement.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (!done) Text(achievement.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+                        Text(if (done) stringResource(R.string.ah_latest) else stringResource(R.string.home_up_next), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(achievement.titleRes), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (!done) Text(stringResource(achievement.detailRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                     }
                 }
             }
@@ -1172,16 +1179,16 @@ private fun SharedFreesHomeCard(
             sharedFrees(timetable, people, date).firstOrNull()?.let { date to it }
         }
     }
-    HomeCard("Shared frees", if (nextMatch != null) "Week" else "Friends", if (nextMatch != null) openWeek else openPeople) {
+    HomeCard(stringResource(R.string.ah_shared_frees), if (nextMatch != null) stringResource(R.string.action_week) else stringResource(R.string.friends_title), if (nextMatch != null) openWeek else openPeople) {
         if (nextMatch == null) {
             Text(
-                "No overlapping free slots this week with your ${people.size} saved friend${if (people.size == 1) "" else "s"}.",
+                if (people.size == 1) stringResource(R.string.ah_no_shared_frees_one, people.size) else stringResource(R.string.ah_no_shared_frees_many, people.size),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             val (date, free) = nextMatch
-            val dayWord = if (date == today) "Today" else if (date == today.plusDays(1)) "Tomorrow" else weekdayNames[date.dayOfWeek.value - 1]
+            val dayWord = if (date == today) stringResource(R.string.action_today) else if (date == today.plusDays(1)) stringResource(R.string.ah_tomorrow) else stringResource(weekdayNameRes(date.dayOfWeek.value))
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1194,7 +1201,7 @@ private fun SharedFreesHomeCard(
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Text(
-                        "Free with ${peopleList(free.people)}",
+                        stringResource(R.string.ah_free_with, localizedPeopleList(free.people)),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

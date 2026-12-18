@@ -20,6 +20,7 @@ import {
   SpinningShapeBadge,
 } from "../components/Icons";
 import { ModalSheet } from "../components/ModalSheet";
+import { t as tStatic, useI18n } from "../i18n";
 import {
   ChatMessage,
   dmThreadId,
@@ -71,12 +72,13 @@ function formatPinWindow(createdMs: number, expiresMs: number): string {
   const remMin = Math.max(0, Math.round((expiresMs - now) / 60_000));
   const remText =
     remMin >= 60
-      ? `${Math.floor(remMin / 60)}h ${remMin % 60}m left`
-      : `${remMin}m left`;
+      ? tStatic("ws_meetups_rem_hm", { hours: Math.floor(remMin / 60), mins: remMin % 60 })
+      : tStatic("ws_meetups_rem_m", { mins: remMin });
   return `${formatClock(createdMs)}–${formatClock(expiresMs)} · ${remText}`;
 }
 
 export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?: string | null; navigate?: (to: string) => void }) {
+  const { t, tp } = useI18n();
   const { collection, setImmersiveThread, info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
 
@@ -145,7 +147,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       } else if (threadsList.length > 1) {
         setThreadPickOpen(true);
       } else {
-        setError("Add a friend or create a group first to drop a pin.");
+        setError(t("ws_meetups_need_friend_pin"));
       }
     };
     window.addEventListener("tempo:open-drop-pin", onDropPin);
@@ -170,17 +172,14 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
         if (isCancelled?.()) return;
       }
       if (exchange.pinningWarnings.length > 0) {
-        setError(
-          "A contact's encryption key changed unexpectedly, so Tempo paused sharing keys with them. " +
-            "If they reset their account, remove and re-add them to start fresh.",
-        );
+        setError(t("ws_key_change_warning"));
       }
       await refreshOwnGroupEntries(gList, accountId, collection?.profileName);
       if (isCancelled?.()) return;
       setGroups(gList);
-      const names: Record<string, string> = { [accountId]: collection?.profileName || "You" };
+      const names: Record<string, string> = { [accountId]: collection?.profileName || t("nav_you") };
       for (const f of fSnap.friends) {
-        names[f.accountId] = f.profile?.name || f.displayName || "Friend";
+        names[f.accountId] = f.profile?.name || f.displayName || t("ws_friend_fallback");
       }
       for (const g of gList) {
         for (const m of g.members) {
@@ -195,7 +194,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
         ...gList.map((g) => ({
           id: g.id,
           title: g.name,
-          subtitle: "Group thread · E2EE",
+          subtitle: t("ws_group_e2ee"),
           kind: "group" as const,
           memberCount: g.members.length,
           lastMessages: [],
@@ -203,8 +202,8 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
         })),
         ...fSnap.friends.map((f) => ({
           id: dmThreadId(accountId, f.accountId),
-          title: f.profile?.name || f.displayName || "Friend",
-          subtitle: f.handle ? `@${f.handle} · Direct messages · E2EE` : "Direct messages · E2EE",
+          title: f.profile?.name || f.displayName || t("ws_friend_fallback"),
+          subtitle: f.handle ? t("ws_dm_handle_e2ee", { handle: f.handle }) : t("ws_dm_e2ee"),
           kind: "dm" as const,
           memberCount: 2,
           lastMessages: [],
@@ -232,7 +231,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       );
       if (!isCancelled?.()) setThreadsList(enriched);
     } catch (e) {
-      if (!isCancelled?.()) setError(e instanceof Error ? e.message : "Couldn't load threads.");
+      if (!isCancelled?.()) setError(e instanceof Error ? e.message : t("ws_meetups_load_threads_error"));
     }
   };
 
@@ -333,12 +332,12 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
           </SpinningShapeBadge>
           <div>
             <h2 style={{ margin: "0 0 6px", fontSize: 21, fontWeight: 700 }}>
-              {isLocked ? "Unlock your account" : "Meet-ups & friends need an account"}
+              {isLocked ? t("ws_gate_unlock_title") : t("ws_gate_need_account_title")}
             </h2>
             <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, opacity: 0.88 }}>
               {isLocked
-                ? "Sign in again on You to unlock friends, groups and meet-up threads."
-                : "Sign in with a passkey to message friends privately, drop encrypted map pins, and RSVP to meet-ups."}
+                ? t("ws_gate_unlock_desc")
+                : t("ws_meetups_gate_desc")}
             </p>
           </div>
           <button
@@ -354,7 +353,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
             onClick={() => (isLocked ? navigate?.("/you") : setAccountModalOpen(true))}
           >
             <PersonIcon size={17} />
-            <span>{isLocked ? "Open profile" : "Set up account"}</span>
+            <span>{isLocked ? t("ws_gate_open_profile") : t("ws_gate_setup_account")}</span>
           </button>
         </section>
         <AccountFlowModal open={accountModalOpen} onClose={() => setAccountModalOpen(false)} />
@@ -370,14 +369,12 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
     try {
       const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
       if (!key)
-          throw new Error(
-            "Waiting for encryption keys — this fixes itself once you've both opened the latest Tempo.",
-          );
+          throw new Error(t("ws_meetups_waiting_keys"));
       const sent = await sendThreadMessage(activeThreadId, key, { v: 1, type: "text", text: clean });
       setMessages((prev) => [...prev, sent]);
       setComposer("");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not send message.");
+      setError(e instanceof Error ? e.message : t("ws_meetups_send_msg_error"));
     } finally {
       setSending(false);
     }
@@ -387,21 +384,21 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
     setError(null);
     try {
       const key = await resolveThreadKey(accountId, vaultKey, threadId);
-      if (!key) throw new Error("Missing encryption key for this thread.");
+      if (!key) throw new Error(t("ws_meetups_missing_thread_key"));
       const sent = await sendThreadMessage(threadId, key, {
         v: 1,
         type: "pin",
-        text: pin.kind === "spot" ? `I'm at ${pin.name}` : `Meet at ${pin.name}?`,
+        text: pin.kind === "spot" ? t("ws_pin_default_spot", { name: pin.name }) : t("ws_pin_default_meetup", { name: pin.name }),
         pin,
       });
       if (activeThreadId === threadId) {
         setMessages((prev) => [...prev, sent]);
       } else {
-        info(`Dropped pin at ${pin.name}`);
+        info(t("ws_meetups_dropped_pin_toast", { name: pin.name }));
         void loadThreads();
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not send pin.");
+      setError(e instanceof Error ? e.message : t("ws_meetups_send_pin_error"));
     }
   };
 
@@ -410,7 +407,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
     setError(null);
     try {
       const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
-      if (!key) throw new Error("Missing encryption key for this thread.");
+      if (!key) throw new Error(t("ws_meetups_missing_thread_key"));
       const sent = await sendThreadMessage(activeThreadId, key, {
         v: 1,
         type: "rsvp",
@@ -420,7 +417,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       });
       setMessages((prev) => [...prev, sent]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not send RSVP.");
+      setError(e instanceof Error ? e.message : t("ws_meetups_send_rsvp_error"));
     }
   };
 
@@ -429,7 +426,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
     setError(null);
     try {
       const key = await resolveThreadKey(accountId, vaultKey, activeThreadId);
-      if (!key) throw new Error("Missing encryption key for this thread.");
+      if (!key) throw new Error(t("ws_meetups_missing_thread_key"));
       const sent = await sendThreadMessage(activeThreadId, key, {
         v: 1,
         type: "pin_clear",
@@ -438,7 +435,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       });
       setMessages((prev) => [...prev, sent]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not clear pin.");
+      setError(e instanceof Error ? e.message : t("ws_meetups_clear_pin_error"));
     }
   };
 
@@ -448,17 +445,17 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       const ownedShares = await ShareStore.allOwned();
       const firstShare = Object.values(ownedShares)[0] ?? null;
       const res = await createGroup(newGroupName.slice(0, 40), {
-        name: collection?.profileName || "Member",
+        name: collection?.profileName || t("ws_member_fallback"),
         link: firstShare ? { id: firstShare.id, key: firstShare.key } : null,
       });
       setCreateGroupOpen(false);
       setNewGroupName("");
       await navigator.clipboard.writeText(res.inviteUrl).catch(() => undefined);
-      info("Created group & copied invite link");
+      info(t("ws_meetups_created_group_toast"));
       await loadThreads();
       void syncNow(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't create group.");
+      setError(e instanceof Error ? e.message : t("ws_group_create_error"));
     }
   };
 
@@ -485,9 +482,9 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
             <ChatBubbleIcon size={24} />
           </SpinningShapeBadge>
           <div>
-            <strong style={{ fontSize: 18 }}>Select a conversation</strong>
+            <strong style={{ fontSize: 18 }}>{t("ws_meetups_select_conv_title")}</strong>
             <p className="tempo-muted" style={{ margin: "6px 0 0", fontSize: 14, maxWidth: 360 }}>
-              Choose a group or direct thread from the inbox to read messages, drop encrypted pins, and RSVP to meet-ups.
+              {t("ws_meetups_select_conv_desc")}
             </p>
           </div>
           {threadsList.length > 0 && (
@@ -496,7 +493,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
               className="tempo-pill-btn tonal"
               onClick={() => setActiveThreadId(threadsList[0].id)}
             >
-              Open {threadsList[0].title}
+              {t("ws_meetups_open_thread_name", { name: threadsList[0].title })}
             </button>
           )}
         </div>
@@ -515,7 +512,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
             type="button"
             className="tempo-icon-pill tempo-pressable tempo-mobile-only-back"
             style={{ width: 40, height: 40 }}
-            aria-label="Back to Meet-ups"
+            aria-label={t("ws_meetups_back_aria")}
             onClick={() => {
               setActiveThreadId(null);
               void loadThreads();
@@ -531,7 +528,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
                   type="button"
                   className="tempo-icon-pill"
                   style={{ width: 24, height: 24, background: "transparent", color: "var(--md-sys-color-on-surface-variant)" }}
-                  aria-label="Thread info"
+                  aria-label={t("ws_meetups_thread_info_aria")}
                   onClick={() => setThreadInfoOpen(true)}
                 >
                   <InfoIcon size={16} />
@@ -539,7 +536,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
               )}
             </div>
             <div className="tempo-muted" style={{ fontSize: 12 }}>
-              {isDm ? "Direct messages · E2EE" : `${activeThread.memberCount} members · E2EE`}
+              {isDm ? t("ws_dm_e2ee") : t("ws_members_e2ee", { count: activeThread.memberCount })}
             </div>
           </div>
         </header>
@@ -555,8 +552,8 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
           const isGoing = ap.goingIds.includes(accountId);
           const isMaybe = ap.maybeIds.includes(accountId);
           const isCantGo = ap.cantGoIds.includes(accountId);
-          const attendeeNames = ap.goingIds.map((id) => memberNames[id] ?? "Member");
-          const creatorName = memberNames[ap.creatorId] ?? "Member";
+          const attendeeNames = ap.goingIds.map((id) => memberNames[id] ?? t("ws_member_fallback"));
+          const creatorName = memberNames[ap.creatorId] ?? t("ws_member_fallback");
           const mapHref =
             ap.pin.latitude != null && ap.pin.longitude != null
               ? externalMapUrl(ap.pin.latitude, ap.pin.longitude, ap.pin.name)
@@ -566,14 +563,14 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
             <div className="tempo-pin-banner tempo-stagger" style={{ ["--i" as string]: 0 }}>
               {activePins.length > 1 && (
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: 12 }}>
-                  <span className="tempo-muted">{safeDeckIdx + 1} of {activePins.length} pins</span>
+                  <span className="tempo-muted">{t("ws_meetups_pin_deck_count", { index: safeDeckIdx + 1, total: activePins.length })}</span>
                   <button
                     type="button"
                     className="tempo-text-action"
                     style={{ fontSize: 12 }}
                     onClick={() => setPinDeckIdx((i) => (i + 1) % activePins.length)}
                   >
-                    Next →
+                    {t("ws_meetups_next_btn")}
                   </button>
                 </div>
               )}
@@ -588,11 +585,11 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
                       {ap.pin.name}
                     </strong>
                     <span className="tempo-shared-frees-pill" style={{ fontSize: 11, padding: "2px 8px" }}>
-                      {isSpot ? "Spot" : `${ap.goingIds.length} going`}
+                      {isSpot ? t("ws_meetups_badge_spot") : t("ws_meetups_badge_going", { count: ap.goingIds.length })}
                     </span>
                   </div>
                   <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>
-                    {formatPinWindow(ap.createdAt, ap.pin.untilEpochMs ?? ap.createdAt + 3_600_000)} · by {creatorName}
+                    {formatPinWindow(ap.createdAt, ap.pin.untilEpochMs ?? ap.createdAt + 3_600_000)} · {t("ws_meetups_by_creator", { name: creatorName })}
                   </div>
                 </div>
 
@@ -613,7 +610,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
                     rel="noopener noreferrer"
                     className="tempo-icon-pill tempo-pressable"
                     style={{ border: "1px solid var(--md-sys-color-outline)", color: "var(--tempo-meetup-teal, #7DD3DB)", textDecoration: "none" }}
-                    aria-label="Directions"
+                    aria-label={t("ws_directions")}
                   >
                     <DirectionsIcon size={17} />
                   </a>
@@ -622,7 +619,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
                   <button
                     type="button"
                     className="tempo-icon-pill tempo-pressable"
-                    aria-label="Clear pin"
+                    aria-label={t("ws_meetups_clear_pin_aria")}
                     onClick={() => void clearPin(ap.pin.id)}
                   >
                     <CloseIcon size={16} />
@@ -639,7 +636,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
                     onClick={() => void sendRsvp(ap.pin.id, "going")}
                   >
                     {isGoing && <CheckIcon size={14} />}
-                    <span>Going</span>
+                    <span>{t("ws_meetups_rsvp_going")}</span>
                   </button>
                   <button
                     type="button"
@@ -648,7 +645,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
                     onClick={() => void sendRsvp(ap.pin.id, "maybe")}
                   >
                     {isMaybe && <CheckIcon size={14} />}
-                    <span>Maybe</span>
+                    <span>{t("ws_meetups_rsvp_maybe")}</span>
                   </button>
                   <button
                     type="button"
@@ -657,7 +654,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
                     onClick={() => void sendRsvp(ap.pin.id, "cant_go")}
                   >
                     {isCantGo && <CheckIcon size={14} />}
-                    <span>Can&apos;t go</span>
+                    <span>{t("ws_meetups_rsvp_cant_go")}</span>
                   </button>
                 </div>
               )}
@@ -672,15 +669,15 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
               <SpinningShapeBadge size={54} fill="var(--md-sys-color-primary-container)" color="var(--md-sys-color-on-primary-container)">
                 <ChatBubbleIcon size={22} />
               </SpinningShapeBadge>
-              <strong style={{ fontSize: 16 }}>End-to-end encrypted thread</strong>
+              <strong style={{ fontSize: 16 }}>{t("ws_meetups_e2ee_thread_title")}</strong>
               <p className="tempo-muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.45 }}>
-                Messages, locations, and meet-up pins are encrypted on your device before leaving it.
+                {t("ws_meetups_e2ee_thread_desc")}
               </p>
             </div>
           ) : (
             visibleMessages.map((m) => {
               const mine = m.senderId === accountId;
-              const sender = memberNames[m.senderId] ?? "Member";
+              const sender = memberNames[m.senderId] ?? t("ws_member_fallback");
               const ts = formatClock(m.createdAt);
 
               if (m.payload.type === "pin" && m.payload.pin) {
@@ -689,7 +686,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
                   p.latitude != null && p.longitude != null
                     ? externalMapUrl(p.latitude, p.longitude, p.name)
                     : null;
-                const pinTitle = m.payload.text?.trim() || (p.kind === "spot" ? `I'm at ${p.name}` : `Meet at ${p.name}?`);
+                const pinTitle = m.payload.text?.trim() || (p.kind === "spot" ? t("ws_pin_default_spot", { name: p.name }) : t("ws_pin_default_meetup", { name: p.name }));
 
                 return (
                   <div
@@ -747,7 +744,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
                             style={{ textDecoration: "none", justifyContent: "center", width: "100%", height: 36, color: "var(--tempo-meetup-teal, #7DD3DB)" }}
                           >
                             <DirectionsIcon size={16} />
-                            <span>Directions</span>
+                            <span>{t("ws_directions")}</span>
                           </a>
                         )}
                       </div>
@@ -794,7 +791,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
         <div className="tempo-chat-composer">
           <div className="tempo-composer-input-wrap">
             <input
-              placeholder={`Message ${activeThread.title}...`}
+              placeholder={t("ws_meetups_composer_placeholder", { name: activeThread.title })}
               value={composer}
               onChange={(e) => setComposer(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") void sendText(); }}
@@ -803,7 +800,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
               type="button"
               className="tempo-icon-pill"
               style={{ width: 32, height: 32, background: "transparent", color: "var(--tempo-meetup-teal, #7DD3DB)" }}
-              aria-label="Drop pin"
+              aria-label={t("ws_meetups_drop_pin_aria")}
               onClick={() => {
                 setDropPinThreadId(activeThreadId);
                 setMapPickerOpen(true);
@@ -817,7 +814,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
             className="tempo-icon-pill tempo-pressable"
             style={{ width: 44, height: 44 }}
             disabled={sending || !composer.trim()}
-            aria-label="Send message"
+            aria-label={t("ws_meetups_send_msg_aria")}
             onClick={() => void sendText()}
           >
             <SendNavIcon size={18} />
@@ -828,10 +825,10 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
           open={threadInfoOpen}
           onClose={() => setThreadInfoOpen(false)}
           title={activeThread.title}
-          subtitle={`${activeThread.memberCount} members · End-to-end encrypted`}
+          subtitle={t("ws_meetups_thread_info_sub", { count: activeThread.memberCount })}
         >
           <p className="tempo-muted" style={{ margin: 0, fontSize: 14 }}>
-            Messages, meet-up pins, and RSVPs are encrypted on your device before reaching Tempo servers.
+            {t("ws_meetups_thread_info_desc")}
           </p>
           <button
             type="button"
@@ -843,7 +840,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
             }}
           >
             <AddLocationIcon size={17} />
-            <span>Drop meet-up pin</span>
+            <span>{t("ws_meetups_drop_meetup_pin")}</span>
           </button>
         </ModalSheet>
       </div>
@@ -862,10 +859,10 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       {threadsList.length > 0 && (
         <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 0, display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <strong style={{ fontSize: 16 }}>Broadcast your spot</strong>
+            <strong style={{ fontSize: 16 }}>{t("ws_meetups_broadcast_spot")}</strong>
             {ownFreeBlock && (
               <span style={{ fontSize: 12, fontWeight: 700, color: "var(--tempo-meetup-teal, #7DD3DB)" }}>
-                Free {ownFreeBlock.time.end - minute}m
+                {t("ws_meetups_free_mins", { mins: ownFreeBlock.time.end - minute })}
               </span>
             )}
           </div>
@@ -908,7 +905,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
               }}
             >
               <AddLocationIcon size={16} />
-              <span>{savedSpots.length > 0 ? "Custom" : "Drop pin"}</span>
+              <span>{savedSpots.length > 0 ? t("ws_meetups_custom_btn") : t("ws_meetups_drop_pin_aria")}</span>
             </button>
           </div>
         </section>
@@ -917,17 +914,17 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       {/* Active threads */}
       <section className="tempo-stagger" style={{ ["--i" as string]: 1 }}>
         <div className="tempo-section-head">
-          <h2>Active threads</h2>
+          <h2>{t("ws_meetups_active_threads")}</h2>
         </div>
 
         {activeThreadsOnly.length === 0 ? (
           <div className="tempo-dashed-card" style={{ borderRadius: 24, flexDirection: "column", alignItems: "flex-start", gap: 10 }}>
             <div>
-              <strong style={{ fontSize: 15 }}>No active threads yet</strong>
+              <strong style={{ fontSize: 15 }}>{t("ws_meetups_no_active_threads")}</strong>
               <p className="tempo-muted" style={{ margin: "3px 0 0", fontSize: 13 }}>
                 {threadsList.length === 0
-                  ? "Add friends or create a group to start an encrypted thread."
-                  : "Drop a pin or start chatting in a group to bring a thread here."}
+                  ? t("ws_meetups_no_active_desc_empty")
+                  : t("ws_meetups_no_active_desc_has")}
               </p>
             </div>
             <button
@@ -943,40 +940,40 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
                 }
               }}
             >
-              {threadsList.length === 0 ? "Open Friends" : "Drop a pin"}
+              {threadsList.length === 0 ? t("ws_meetups_open_friends_btn") : t("meetups_drop_pin")}
             </button>
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            {activeThreadsOnly.map((t) => (
+            {activeThreadsOnly.map((tItem) => (
               <div
-                key={t.id}
+                key={tItem.id}
                 className="tempo-bento-card"
                 style={{
                   display: "flex",
                   flexDirection: "column",
                   gap: 10,
-                  border: t.activePinsCount > 0 ? "1.5px solid var(--tempo-meetup-teal, #7DD3DB)" : undefined,
+                  border: tItem.activePinsCount > 0 ? "1.5px solid var(--tempo-meetup-teal, #7DD3DB)" : undefined,
                 }}
               >
                 <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
                   <div>
-                    <strong style={{ fontSize: 17 }}>{t.title}</strong>
-                    <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>{t.subtitle}</div>
+                    <strong style={{ fontSize: 17 }}>{tItem.title}</strong>
+                    <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>{tItem.subtitle}</div>
                   </div>
-                  {t.activePinsCount > 0 && (
+                  {tItem.activePinsCount > 0 && (
                     <span className="tempo-shared-frees-pill">
-                      {t.activePinsCount} live pin{t.activePinsCount > 1 ? "s" : ""}
+                      {tp("ws_meetups_live_pin_one", "ws_meetups_live_pin_other", tItem.activePinsCount)}
                     </span>
                   )}
                 </div>
 
-                {t.lastMessages.length > 0 && (
+                {tItem.lastMessages.length > 0 && (
                   <div style={{ borderTop: "1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)", paddingTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-                    {t.lastMessages.map((msg) => {
+                    {tItem.lastMessages.map((msg) => {
                       const mine = msg.senderId === accountId;
-                      const sender = memberNames[msg.senderId] ?? "Member";
-                      const body = msg.payload.type === "pin" ? `📍 ${msg.payload.pin?.name ?? "Pin"}` : msg.payload.text;
+                      const sender = memberNames[msg.senderId] ?? t("ws_member_fallback");
+                      const body = msg.payload.type === "pin" ? `📍 ${msg.payload.pin?.name ?? t("ws_meetups_pin_fallback")}` : msg.payload.text;
                       return (
                         <div
                           key={msg.id}
@@ -1002,10 +999,10 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
                   type="button"
                   className="tempo-pill-btn tempo-pressable"
                   style={{ width: "100%", justifyContent: "center", height: 42 }}
-                  onClick={() => setActiveThreadId(t.id)}
+                  onClick={() => setActiveThreadId(tItem.id)}
                 >
                   <ChatBubbleIcon size={17} />
-                  <span>Open thread</span>
+                  <span>{t("ws_open_thread")}</span>
                 </button>
               </div>
             ))}
@@ -1016,11 +1013,11 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       {/* Your groups */}
       <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 2, display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <strong style={{ fontSize: 16 }}>Your groups</strong>
+          <strong style={{ fontSize: 16 }}>{t("ws_meetups_your_groups")}</strong>
           <button
             type="button"
             className="tempo-icon-pill tempo-pressable"
-            aria-label="New group"
+            aria-label={t("ws_new_group")}
             onClick={() => setCreateGroupOpen(true)}
           >
             <AddIcon size={18} />
@@ -1028,7 +1025,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
         </div>
 
         {groups.length === 0 ? (
-          <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>No groups yet.</p>
+          <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>{t("ws_meetups_no_groups_period")}</p>
         ) : (
           <div className="tempo-settings-list">
             {groups.map((g) => (
@@ -1047,7 +1044,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
                   </span>
                   <div>
                     <div style={{ fontWeight: 700, fontSize: 15 }}>{g.name}</div>
-                    <div className="tempo-muted" style={{ fontSize: 12 }}>{g.members.length} members</div>
+                    <div className="tempo-muted" style={{ fontSize: 12 }}>{t("ws_members_count", { count: g.members.length })}</div>
                   </div>
                 </div>
                 <span>→</span>
@@ -1066,24 +1063,24 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       <ModalSheet
         open={threadPickOpen}
         onClose={() => setThreadPickOpen(false)}
-        title="Drop a pin"
-        subtitle="Choose which thread receives your location spot"
+        title={t("meetups_drop_pin")}
+        subtitle={t("ws_meetups_pick_thread_sub")}
       >
         <div className="tempo-settings-list">
-          {threadsList.map((t) => (
+          {threadsList.map((tItem) => (
             <button
-              key={t.id}
+              key={tItem.id}
               type="button"
               className="tempo-settings-row"
               onClick={() => {
                 setThreadPickOpen(false);
-                setDropPinThreadId(t.id);
+                setDropPinThreadId(tItem.id);
                 setMapPickerOpen(true);
               }}
             >
               <div>
-                <div style={{ fontWeight: 700 }}>{t.title}</div>
-                <div className="tempo-muted" style={{ fontSize: 12 }}>{t.subtitle}</div>
+                <div style={{ fontWeight: 700 }}>{tItem.title}</div>
+                <div className="tempo-muted" style={{ fontSize: 12 }}>{tItem.subtitle}</div>
               </div>
               <span>→</span>
             </button>
@@ -1095,23 +1092,23 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
       <ModalSheet
         open={createGroupOpen}
         onClose={() => setCreateGroupOpen(false)}
-        title="New group"
+        title={t("ws_new_group")}
         footer={
           <>
-            <button type="button" className="tempo-pill-btn outlined" onClick={() => setCreateGroupOpen(false)}>Cancel</button>
+            <button type="button" className="tempo-pill-btn outlined" onClick={() => setCreateGroupOpen(false)}>{t("action_cancel")}</button>
             <button type="button" className="tempo-pill-btn" disabled={!newGroupName.trim()} onClick={() => void handleCreateGroup()}>
-              Create &amp; copy invite
+              {t("ws_create_copy_invite")}
             </button>
           </>
         }
       >
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="meetup-grp-name">Group name</label>
+          <label className="tempo-field-label" htmlFor="meetup-grp-name">{t("ws_group_name_label")}</label>
           <input
             id="meetup-grp-name"
             className="tempo-input"
             maxLength={40}
-            placeholder="e.g. Lunch crew"
+            placeholder={t("ws_meetups_group_placeholder")}
             value={newGroupName}
             onChange={(e) => setNewGroupName(e.target.value)}
           />
@@ -1120,7 +1117,7 @@ export function MeetupsScreen({ initialThreadId, navigate }: { initialThreadId?:
 
       {mapPickerOpen && dropPinThreadId && (
         <ErrorBoundary
-          title="Map picker couldn't load"
+          title={t("ws_meetups_map_error_title")}
           onClose={() => setMapPickerOpen(false)}
         >
           <Suspense fallback={null}>

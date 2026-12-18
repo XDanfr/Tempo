@@ -23,6 +23,7 @@ import { PeriodPlanner } from "../core/schedule";
 import { argbToHex, SUBJECT_COLOURS, subjectForeground } from "../design/theme";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
+import { localizedSubjectWord, useI18n } from "../i18n";
 import { AccountFlowModal } from "../components/AccountFlowModal";
 import { CheckIcon, KeyIcon, SpinningShapeBadge } from "../components/Icons";
 import { ModalSheet } from "../components/ModalSheet";
@@ -35,11 +36,11 @@ const PURPOSE_DEFAULTS: Record<TimetablePurpose, TimeSpan> = {
   PERSONAL: { start: 480, end: 1320 },
 };
 
-const PURPOSE_SUBTITLES: Record<TimetablePurpose, string> = {
-  SCHOOL: "Lessons, periods and breaks",
-  COLLEGE: "Lectures, seminars and free time",
-  WORK: "Shifts, meetings and focus blocks",
-  PERSONAL: "Gym, study, habits and plans",
+const PURPOSE_SUBTITLE_KEYS: Record<TimetablePurpose, "wy_onb_sub_school" | "wy_onb_sub_college" | "wy_onb_sub_work" | "wy_onb_sub_personal"> = {
+  SCHOOL: "wy_onb_sub_school",
+  COLLEGE: "wy_onb_sub_college",
+  WORK: "wy_onb_sub_work",
+  PERSONAL: "wy_onb_sub_personal",
 };
 
 const PURPOSE_SUGGESTIONS: Record<TimetablePurpose, string[]> = {
@@ -53,6 +54,7 @@ const DAY_INITIALS = ["M", "T", "W", "T", "F", "S", "S"];
 const PRESETS: ThemePreset[] = ["FOREST", "OCEAN", "AMBER", "RED", "VIOLET", "ROSE"];
 
 export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
+  const { t } = useI18n();
   const { update, setProgress, setAchievements, importTimetable, showError, collection, setShowTimetables } = useTempoStore();
   const { syncNow } = useAccountStore();
 
@@ -161,7 +163,7 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
       const decoded = decodeTransferBytes(bytes);
       setImportCandidate(decoded);
     } catch (e) {
-      showError(e instanceof Error ? e.message : "Could not read this .tempo.json file.");
+      showError(e instanceof Error ? e.message : t("wy_onb_import_err"));
     }
   };
 
@@ -206,7 +208,7 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
         {showChromeProgress && (
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
             {step > 0 ? (
-              <button type="button" className="tempo-icon-pill tempo-pressable" aria-label="Back" onClick={() => setStep((s) => Math.max(0, s - 1))}>
+              <button type="button" className="tempo-icon-pill tempo-pressable" aria-label={t("action_back")} onClick={() => setStep((s) => Math.max(0, s - 1))}>
                 ←
               </button>
             ) : (
@@ -223,10 +225,10 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
             {/* Animated sample schedule preview */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
               {[
-                { label: "Maths", sub: "09:00 · Room 4B", bg: "#a2dfff", delay: 0 },
-                { label: "Break", sub: "10:30 · 20m", bg: "#ffb6c6", delay: 1 },
-                { label: "Art", sub: "10:50 · Studio", bg: "#ffd59b", delay: 2 },
-                { label: "Music", sub: "13:10 · M02", bg: "#d3bcff", delay: 3 },
+                { label: t("wy_onb_preview_maths"), sub: t("wy_onb_preview_maths_sub"), bg: "#a2dfff", delay: 0 },
+                { label: t("wy_onb_preview_break"), sub: t("wy_onb_preview_break_sub"), bg: "#ffb6c6", delay: 1 },
+                { label: t("wy_onb_preview_art"), sub: t("wy_onb_preview_art_sub"), bg: "#ffd59b", delay: 2 },
+                { label: t("wy_onb_preview_music"), sub: t("wy_onb_preview_music_sub"), bg: "#d3bcff", delay: 3 },
               ].map((b) => (
                 <div
                   key={b.label}
@@ -247,10 +249,10 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
 
             <div>
               <h1 className="tempo-hero-title" style={{ margin: "0 0 6px", fontSize: 32 }}>
-                Your week, in view.
+                {t("wy_onb_welcome_title")}
               </h1>
               <p className="tempo-muted" style={{ margin: 0, lineHeight: 1.5 }}>
-                Keep your schedule offline, compare free periods, and share encrypted meet-ups.
+                {t("wy_onb_welcome_desc")}
               </p>
             </div>
 
@@ -262,7 +264,7 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                 onClick={() => setAccountModalOpen(true)}
               >
                 <KeyIcon size={17} />
-                <span>Sign in</span>
+                <span>{t("wy_you_sign_in")}</span>
               </button>
               <button
                 type="button"
@@ -270,7 +272,7 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                 style={{ width: "100%", height: 50, justifyContent: "center" }}
                 onClick={() => setAccountModalOpen(true)}
               >
-                <span>Create account</span>
+                <span>{t("wy_you_create_account")}</span>
               </button>
               <button
                 type="button"
@@ -278,28 +280,33 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                 style={{ width: "100%", height: 50, justifyContent: "center" }}
                 onClick={() => setStep(1)}
               >
-                <span>Continue without an account</span>
+                <span>{t("wy_onb_continue_no_account")}</span>
               </button>
               {canSwitchExisting && (
                 <button type="button" className="tempo-text-action" style={{ alignSelf: "center" }} onClick={() => setShowTimetables(true)}>
-                  Switch existing timetable
+                  {t("wy_onb_switch_existing")}
                 </button>
               )}
             </div>
 
             <p className="tempo-muted" style={{ margin: 0, fontSize: 12, textAlign: "center" }}>
-              Passkeys keep your cloud vault end-to-end encrypted without passwords.
+              {t("wy_onb_passkey_note")}
             </p>
           </div>
         )}
 
         {currentStepId === "purpose" && (
           <>
-            <h1 className="tempo-hero-title">What is this timetable for?</h1>
-            <p className="tempo-muted" style={{ margin: 0 }}>Tailors wording and default hours—you can change anything later.</p>
+            <h1 className="tempo-hero-title">{t("wy_onb_purpose_title")}</h1>
+            <p className="tempo-muted" style={{ margin: 0 }}>{t("wy_onb_purpose_desc")}</p>
             <div className="tempo-settings-list">
               {(["SCHOOL", "COLLEGE", "WORK", "PERSONAL"] as TimetablePurpose[]).map((p) => {
                 const selected = purpose === p;
+                const purposeLabel =
+                  p === "SCHOOL" ? t("purpose_school") :
+                  p === "COLLEGE" ? t("purpose_college") :
+                  p === "WORK" ? t("purpose_work") :
+                  t("purpose_personal");
                 return (
                   <button
                     key={p}
@@ -309,9 +316,9 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                     style={selected ? { borderColor: "var(--md-sys-color-primary)", borderWidth: 2 } : undefined}
                   >
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: 16 }}>{PURPOSE_META[p].label}</div>
+                      <div style={{ fontWeight: 700, fontSize: 16 }}>{purposeLabel}</div>
                       <div className="tempo-muted" style={{ fontSize: 13 }}>
-                        {PURPOSE_SUBTITLES[p]} · {minuteLabel(PURPOSE_DEFAULTS[p].start)}–{minuteLabel(PURPOSE_DEFAULTS[p].end)}
+                        {t(PURPOSE_SUBTITLE_KEYS[p])} · {minuteLabel(PURPOSE_DEFAULTS[p].start)}–{minuteLabel(PURPOSE_DEFAULTS[p].end)}
                       </div>
                     </div>
                     {selected && (
@@ -328,7 +335,7 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                 style={{ alignSelf: "flex-start" }}
                 onClick={() => fileInputRef.current?.click()}
               >
-                Import a Tempo timetable instead
+                {t("wy_onb_import_instead")}
               </button>
             )}
             <input
@@ -346,13 +353,13 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
 
         {currentStepId === "days" && (
           <>
-            <h1 className="tempo-hero-title">Your week &amp; hours</h1>
+            <h1 className="tempo-hero-title">{t("wy_onb_days_title")}</h1>
             <div className="tempo-field">
-              <label className="tempo-field-label" htmlFor="onb-name">Timetable name</label>
+              <label className="tempo-field-label" htmlFor="onb-name">{t("wy_onb_timetable_name")}</label>
               <input id="onb-name" className="tempo-input" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="tempo-field">
-              <span className="tempo-field-label">Active days</span>
+              <span className="tempo-field-label">{t("wy_onb_active_days")}</span>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 6 }}>
                 {DAY_INITIALS.map((lbl, idx) => {
                   const dayNum = idx + 1;
@@ -381,20 +388,20 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               <div className="tempo-field">
-                <label className="tempo-field-label" htmlFor="onb-start">Day starts</label>
+                <label className="tempo-field-label" htmlFor="onb-start">{t("wy_onb_day_starts")}</label>
                 <input id="onb-start" type="time" className="tempo-input" value={startStr} onChange={(e) => setStartStr(e.target.value)} />
               </div>
               <div className="tempo-field">
-                <label className="tempo-field-label" htmlFor="onb-end">Day ends</label>
+                <label className="tempo-field-label" htmlFor="onb-end">{t("wy_onb_day_ends")}</label>
                 <input id="onb-end" type="time" className="tempo-input" value={endStr} onChange={(e) => setEndStr(e.target.value)} />
               </div>
             </div>
 
             <div className="tempo-field">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span className="tempo-field-label">Cycle length</span>
+                <span className="tempo-field-label">{t("wy_onb_cycle_length")}</span>
                 <span className="tempo-muted" style={{ fontSize: 12 }}>
-                  {cycleWeeks === 1 ? "Single repeating week" : `${cycleWeeks}-week rotation`}
+                  {cycleWeeks === 1 ? t("wy_onb_single_repeating") : t("wy_onb_week_rotation", { count: cycleWeeks })}
                 </span>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
@@ -410,7 +417,7 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                   <input
                     type="date"
                     className="tempo-input"
-                    aria-label="A date in week 1"
+                    aria-label={t("wy_onb_week1_date_aria")}
                     value={anchorDate}
                     onChange={(e) => e.target.value && setAnchorDate(e.target.value)}
                   />
@@ -422,9 +429,9 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
 
         {currentStepId === "periods" && (
           <>
-            <h1 className="tempo-hero-title">Periods &amp; breaks</h1>
+            <h1 className="tempo-hero-title">{t("wy_onb_periods_title")}</h1>
             <div className="tempo-field">
-              <span className="tempo-field-label">Periods per day</span>
+              <span className="tempo-field-label">{t("wy_onb_periods_per_day")}</span>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(6, 1fr)", gap: 6 }}>
                 {[3, 4, 5, 6, 7, 8].map((n) => (
                   <button
@@ -441,22 +448,22 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8 }}>
               <div className="tempo-field">
-                <label className="tempo-field-label" htmlFor="onb-break">Break (m)</label>
+                <label className="tempo-field-label" htmlFor="onb-break">{t("wy_onb_break_m")}</label>
                 <input id="onb-break" type="number" min={0} max={90} className="tempo-input" value={breakMin} onChange={(e) => setBreakMin(Math.max(0, Number(e.target.value) || 0))} />
               </div>
               <div className="tempo-field">
-                <label className="tempo-field-label" htmlFor="onb-lunch">Lunch (m)</label>
+                <label className="tempo-field-label" htmlFor="onb-lunch">{t("wy_onb_lunch_m")}</label>
                 <input id="onb-lunch" type="number" min={0} max={120} className="tempo-input" value={lunchMin} onChange={(e) => setLunchMin(Math.max(0, Number(e.target.value) || 0))} />
               </div>
               <div className="tempo-field">
-                <label className="tempo-field-label" htmlFor="onb-change">Changeover (m)</label>
+                <label className="tempo-field-label" htmlFor="onb-change">{t("wy_onb_changeover_m")}</label>
                 <input id="onb-change" type="number" min={0} max={45} className="tempo-input" value={changeoverMin} onChange={(e) => setChangeoverMin(Math.max(0, Number(e.target.value) || 0))} />
               </div>
             </div>
 
             {suggestedPlan && suggestedPlan.periods.length > 0 && (
               <div className="tempo-settings-row" style={{ cursor: "default", flexDirection: "column", alignItems: "stretch", gap: 6 }}>
-                <strong style={{ fontSize: 13 }}>Suggested day</strong>
+                <strong style={{ fontSize: 13 }}>{t("wy_onb_suggested_day")}</strong>
                 {suggestedPlan.periods.map((p) => (
                   <div key={p.id} style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
                     <span>{p.name}</span>
@@ -470,8 +477,8 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
 
         {currentStepId === "subjects" && (
           <>
-            <h1 className="tempo-hero-title">Pick your {PURPOSE_META[purpose].subjectWord}s</h1>
-            <p className="tempo-muted" style={{ margin: 0 }}>Tap suggestions or add your own.</p>
+            <h1 className="tempo-hero-title">{t("wy_onb_pick_subjects", { word: localizedSubjectWord(PURPOSE_META[purpose].subjectWord) })}</h1>
+            <p className="tempo-muted" style={{ margin: 0 }}>{t("wy_onb_pick_subjects_desc")}</p>
             <div className="tempo-chip-row">
               {PURPOSE_SUGGESTIONS[purpose].map((label) => {
                 const selected = subjects.some((s) => s.name.toLowerCase() === label.toLowerCase());
@@ -490,12 +497,12 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
             <div style={{ display: "flex", gap: 8 }}>
               <input
                 className="tempo-input"
-                placeholder={`Add custom ${PURPOSE_META[purpose].subjectWord}…`}
+                placeholder={t("wy_onb_custom_placeholder", { word: localizedSubjectWord(PURPOSE_META[purpose].subjectWord) })}
                 value={customSubject}
                 onChange={(e) => setCustomSubject(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") addCustom(); }}
               />
-              <button type="button" className="tempo-pill-btn tonal" onClick={addCustom}>Add</button>
+              <button type="button" className="tempo-pill-btn tonal" onClick={addCustom}>{t("action_add")}</button>
             </div>
             {subjects.length > 0 && (
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -509,7 +516,7 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                       className="tempo-settings-row"
                       style={{ background: bg, color: fg, borderColor: "transparent", padding: "10px 14px", borderRadius: 20 }}
                       onClick={() => setSubjects((prev) => prev.filter((x) => x.id !== s.id))}
-                      title="Tap to remove"
+                      title={t("wy_onb_tap_remove")}
                     >
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 700 }}>
                         <SubjectIconSvg icon={s.icon} size={17} />
@@ -526,27 +533,37 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
 
         {currentStepId === "theme" && (
           <>
-            <h1 className="tempo-hero-title">Make it yours</h1>
+            <h1 className="tempo-hero-title">{t("library_hero_title")}</h1>
             <div className="tempo-field">
-              <span className="tempo-field-label">Theme colour</span>
+              <span className="tempo-field-label">{t("wy_onb_theme_colour")}</span>
               <div className="tempo-chip-row">
-                {PRESETS.map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    className={`tempo-choice-chip ${preset === p ? "is-selected" : ""}`}
-                    onClick={() => {
-                      setPreset(p);
-                      void update(null, (t) => ({ ...t, appearance: { ...t.appearance, preset: p } }));
-                    }}
-                  >
-                    {p[0] + p.slice(1).toLowerCase()}
-                  </button>
-                ))}
+                {PRESETS.map((p) => {
+                  const label =
+                    p === "FOREST" ? t("theme_preset_forest") :
+                    p === "OCEAN" ? t("theme_preset_ocean") :
+                    p === "AMBER" ? t("theme_preset_amber") :
+                    p === "RED" ? t("theme_preset_red") :
+                    p === "VIOLET" ? t("theme_preset_violet") :
+                    p === "ROSE" ? t("theme_preset_rose") :
+                    p[0] + p.slice(1).toLowerCase();
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      className={`tempo-choice-chip ${preset === p ? "is-selected" : ""}`}
+                      onClick={() => {
+                        setPreset(p);
+                        void update(null, (t) => ({ ...t, appearance: { ...t.appearance, preset: p } }));
+                      }}
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
             <div className="tempo-field">
-              <span className="tempo-field-label">Brightness</span>
+              <span className="tempo-field-label">{t("appearance_brightness")}</span>
               <div className="tempo-segmented">
                 {(["SYSTEM", "LIGHT", "DARK"] as ThemeMode[]).map((m) => (
                   <button
@@ -558,13 +575,13 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                       void update(null, (t) => ({ ...t, appearance: { ...t.appearance, mode: m } }));
                     }}
                   >
-                    {m[0] + m.slice(1).toLowerCase()}
+                    {m === "SYSTEM" ? t("theme_mode_system") : m === "LIGHT" ? t("theme_mode_light") : t("theme_mode_dark")}
                   </button>
                 ))}
               </div>
             </div>
             <div className="tempo-field">
-              <span className="tempo-field-label">Subject blocks</span>
+              <span className="tempo-field-label">{t("appearance_subject_blocks")}</span>
               <div className="tempo-segmented">
                 {(["FILLED", "OUTLINED"] as BlockStyle[]).map((st) => (
                   <button
@@ -576,17 +593,17 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                       void update(null, (t) => ({ ...t, appearance: { ...t.appearance, blockStyle: st } }));
                     }}
                   >
-                    {st === "FILLED" ? "Filled" : "Outlines"}
+                    {st === "FILLED" ? t("appearance_filled") : t("wy_onb_outlines")}
                   </button>
                 ))}
               </div>
             </div>
             <div className="tempo-field">
-              <span className="tempo-field-label">Motion</span>
+              <span className="tempo-field-label">{t("wy_onb_motion")}</span>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
                 {([
-                  ["EXPRESSIVE", "Expressive", "Bouncy springs & playful shapes"],
-                  ["CALM", "Calm", "Crisp motion & quieter surfaces"],
+                  ["EXPRESSIVE", t("feel_expressive"), t("feel_expressive_desc")],
+                  ["CALM", t("feel_calm"), t("feel_calm_desc")],
                 ] as const).map(([val, title, desc]) => (
                   <button
                     key={val}
@@ -616,7 +633,7 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                 onClick={() => setShowIcons((v) => !v)}
               >
                 {showIcons && <CheckIcon size={14} />}
-                <span>Show icons</span>
+                <span>{t("wy_onb_show_icons")}</span>
               </button>
               <button
                 type="button"
@@ -624,7 +641,7 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                 onClick={() => setShowLocations((v) => !v)}
               >
                 {showLocations && <CheckIcon size={14} />}
-                <span>Show locations</span>
+                <span>{t("appearance_show_locations")}</span>
               </button>
             </div>
           </>
@@ -632,12 +649,12 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
 
         {currentStepId === "progress" && (
           <>
-            <h1 className="tempo-hero-title">Progress &amp; celebrations</h1>
+            <h1 className="tempo-hero-title">{t("wy_you_progress_celebrations")}</h1>
             <div className="tempo-settings-list">
               {([
-                ["OFF", "Keep it simple", "Clean timetable without streaks or badges"],
-                ["CELEBRATIONS", "Celebrations", "End-of-day confetti and milestone notes"],
-                ["STREAKS", "Celebrations, streaks and XP", "Check in to sessions, build streaks and earn XP"],
+                ["OFF", t("wy_onb_keep_simple"), t("wy_onb_keep_simple_desc")],
+                ["CELEBRATIONS", t("progress_celebrations"), t("wy_onb_celebrations_desc")],
+                ["STREAKS", t("wy_onb_streaks_title"), t("wy_onb_streaks_desc")],
               ] as const).map(([val, title, desc]) => (
                 <button
                   key={val}
@@ -661,8 +678,8 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
               onClick={() => setAchievementsOn((v) => !v)}
             >
               <div>
-                <div style={{ fontWeight: 700 }}>Achievements</div>
-                <div className="tempo-muted" style={{ fontSize: 12 }}>Permanent milestones discovered across Tempo</div>
+                <div style={{ fontWeight: 700 }}>{t("profile_achievements")}</div>
+                <div className="tempo-muted" style={{ fontSize: 12 }}>{t("wy_onb_achievements_desc")}</div>
               </div>
               <span className={`tempo-switch ${achievementsOn ? "is-on" : ""}`}>
                 <span className="tempo-switch-thumb" />
@@ -680,10 +697,16 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
             >
               <CheckIcon size={34} />
             </SpinningShapeBadge>
-            <h1 className="tempo-hero-title" style={{ margin: 0 }}>You&apos;re all set</h1>
+            <h1 className="tempo-hero-title" style={{ margin: 0 }}>{t("wy_onb_done_title")}</h1>
             <p className="tempo-muted" style={{ margin: 0, lineHeight: 1.5 }}>
-              <strong>{name || "My timetable"}</strong> · {subjects.length} {PURPOSE_META[purpose].subjectWord}s · {activeDays.length} days · {startStr}–{endStr}
-              {cycleWeeks > 1 ? ` · ${cycleWeeks}-week cycle` : ""}
+              <strong>{name || t("wy_onb_default_timetable_name")}</strong> · {t("wy_onb_done_summary", {
+                subjects: subjects.length,
+                word: localizedSubjectWord(PURPOSE_META[purpose].subjectWord),
+                days: activeDays.length,
+                start: startStr,
+                end: endStr,
+              })}
+              {cycleWeeks > 1 ? ` · ${t("settings_cycle_weeks", { count: cycleWeeks })}` : ""}
             </p>
           </div>
         )}
@@ -692,27 +715,27 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
           <div style={{ display: "flex", justifyContent: "space-between", paddingTop: 6 }}>
             {scoped && step === 0 ? (
               <button type="button" className="tempo-pill-btn outlined" onClick={() => void skipSetup()}>
-                Skip setup
+                {t("wy_onb_skip_setup")}
               </button>
             ) : (
               <button type="button" className="tempo-pill-btn outlined" onClick={() => setStep((s) => Math.max(0, s - 1))}>
-                Back
+                {t("action_back")}
               </button>
             )}
             {currentStepId === "done" ? (
               <button type="button" className="tempo-pill-btn" onClick={() => void finishOnboarding()}>
-                Open my schedule
+                {t("wy_onb_open_schedule")}
               </button>
             ) : (
               <button type="button" className="tempo-pill-btn" onClick={() => setStep((s) => Math.min(steps.length - 1, s + 1))}>
-                Continue
+                {t("wy_onb_continue")}
               </button>
             )}
           </div>
         )}
         {scoped && canSwitchExisting && (
           <button type="button" className="tempo-text-action" style={{ alignSelf: "center" }} onClick={() => setShowTimetables(true)}>
-            Switch existing timetable
+            {t("wy_onb_switch_existing")}
           </button>
         )}
       </div>
@@ -734,12 +757,18 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
       <ModalSheet
         open={importCandidate !== null}
         onClose={() => setImportCandidate(null)}
-        title="Import timetable"
-        subtitle={importCandidate ? `${importCandidate.name} · ${importCandidate.subjects.length} subjects · ${importCandidate.sessions.length} sessions` : undefined}
+        title={t("wy_onb_import_title")}
+        subtitle={importCandidate
+          ? t("wy_onb_import_subtitle", {
+              name: importCandidate.name,
+              subjects: importCandidate.subjects.length,
+              sessions: importCandidate.sessions.length,
+            })
+          : undefined}
         footer={
           importCandidate && (
             <>
-              <button type="button" className="tempo-pill-btn outlined" onClick={() => setImportCandidate(null)}>Cancel</button>
+              <button type="button" className="tempo-pill-btn outlined" onClick={() => setImportCandidate(null)}>{t("action_cancel")}</button>
               <button
                 type="button"
                 className="tempo-pill-btn"
@@ -749,14 +778,14 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
                   void importTimetable(candidate, collection?.activeId ?? null);
                 }}
               >
-                Use this timetable
+                {t("wy_onb_use_timetable")}
               </button>
             </>
           )
         }
       >
         <p style={{ margin: 0 }}>
-          Import <strong>{importCandidate?.name}</strong> and jump straight into Tempo?
+          {t("wy_onb_import_confirm", { name: importCandidate?.name ?? "" })}
         </p>
       </ModalSheet>
     </div>

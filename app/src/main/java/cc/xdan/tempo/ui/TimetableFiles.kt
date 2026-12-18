@@ -7,7 +7,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.TempoState
 import cc.xdan.tempo.TempoViewModel
 
@@ -23,23 +25,23 @@ fun timetableFileActions(model: TempoViewModel, state: TempoState): TimetableFil
         val target = state.collection?.timetables?.firstOrNull { it.id == preview.targetId }?.timetable
         var confirmReplace by remember(preview) { mutableStateOf(false) }
         if (confirmReplace) AlertDialog(onDismissRequest = { confirmReplace = false },
-            title = { Text("Replace ${target?.name ?: "this timetable"}?") },
-            text = { Text("Its subjects, sessions, breaks, hours and appearance will be replaced by ${timetable.name}. Export it first if you want to keep a copy.") },
-            confirmButton = { TextButton(onClick = { model.acceptImport(true) }) { Text("Replace timetable") } },
-            dismissButton = { TextButton(onClick = { confirmReplace = false }) { Text("Keep current") } })
+            title = { Text(stringResource(R.string.import_replace_title, target?.name ?: stringResource(R.string.import_this_timetable))) },
+            text = { Text(stringResource(R.string.import_replace_body, timetable.name)) },
+            confirmButton = { TextButton(onClick = { model.acceptImport(true) }) { Text(stringResource(R.string.import_replace_confirm)) } },
+            dismissButton = { TextButton(onClick = { confirmReplace = false }) { Text(stringResource(R.string.import_keep_current)) } })
         else AlertDialog(onDismissRequest = model::dismissImport,
-            title = { Text("Import ${timetable.name}") },
+            title = { Text(stringResource(R.string.import_title, timetable.name)) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("${countLabel(timetable.subjects.size, "subject")} · ${countLabel(timetable.sessions.size, "session")} · ${countLabel(timetable.breaks.size, "break")}")
-                Text("Includes colours, icons, notes, day hours, periods and appearance.")
-                Text("${timetable.cycle.weeks}-week cycle · ${timetable.holidays.size} holidays · ${timetable.exceptions.size} dated exceptions")
-                Button(onClick = { model.acceptImport(false) }, modifier = Modifier.fillMaxWidth()) { Text("Add as a new timetable") }
+                Text(stringResource(R.string.import_summary_counts, timetable.subjects.size, timetable.sessions.size, timetable.breaks.size))
+                Text(stringResource(R.string.import_includes))
+                Text(stringResource(R.string.import_summary_meta, timetable.cycle.weeks, timetable.holidays.size, timetable.exceptions.size))
+                Button(onClick = { model.acceptImport(false) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.import_add_new)) }
                 if (target != null) OutlinedButton(onClick = {
                     if (!target.onboarded && target.subjects.isEmpty() && target.sessions.isEmpty() && target.breaks.isEmpty()) model.acceptImport(true)
                     else confirmReplace = true
-                }, modifier = Modifier.fillMaxWidth()) { Text(if (!target.onboarded) "Use for this setup" else "Replace ${target.name}") }
+                }, modifier = Modifier.fillMaxWidth()) { Text(if (!target.onboarded) stringResource(R.string.import_use_setup) else stringResource(R.string.import_replace_named, target.name)) }
             } },
-            confirmButton = { TextButton(onClick = model::dismissImport) { Text("Cancel") } })
+            confirmButton = { TextButton(onClick = model::dismissImport) { Text(stringResource(R.string.action_cancel)) } })
     }
     return TimetableFileActions(
         import = { if (!state.fileBusy) { model.beginImport(); open.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) } },

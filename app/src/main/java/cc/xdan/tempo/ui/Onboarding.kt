@@ -23,8 +23,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
@@ -33,11 +35,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.rememberTempoHaptics
 import cc.xdan.tempo.design.subjectColours
 import cc.xdan.tempo.design.subjectForeground
 import cc.xdan.tempo.design.subjectOutline
+import cc.xdan.tempo.i18n.labelRes
+import cc.xdan.tempo.i18n.weekdayNameRes
+import cc.xdan.tempo.i18n.weekdayShortRes
 import cc.xdan.tempo.model.*
 import cc.xdan.tempo.schedule.removeSubject
 import kotlinx.coroutines.CancellationException
@@ -60,10 +66,24 @@ private fun defaultHours(p: TimetablePurpose?) = when (p) {
 }
 
 private fun suggestions(p: TimetablePurpose?) = when (p) {
-    TimetablePurpose.SCHOOL -> listOf("Maths", "English", "Science", "History", "Geography", "Art", "Music", "PE", "Computing", "French", "Spanish", "Drama")
-    TimetablePurpose.COLLEGE -> listOf("Lecture", "Seminar", "Lab", "Tutorial", "Computer Science", "Physics", "Psychology", "Business", "Media", "Study")
-    TimetablePurpose.WORK -> listOf("Shift", "Meeting", "Focus time", "Training", "Commute", "Lunch with team", "Admin", "Calls")
-    TimetablePurpose.PERSONAL, null -> listOf("Gym", "Run", "Reading", "Music practice", "Cooking", "Study", "Family", "Walk")
+    TimetablePurpose.SCHOOL -> listOf(
+        R.string.ap_sug_maths, R.string.ap_sug_english, R.string.ap_sug_science, R.string.ap_sug_history,
+        R.string.ap_sug_geography, R.string.ap_sug_art, R.string.ap_sug_music, R.string.ap_sug_pe,
+        R.string.ap_sug_computing, R.string.ap_sug_french, R.string.ap_sug_spanish, R.string.ap_sug_drama,
+    )
+    TimetablePurpose.COLLEGE -> listOf(
+        R.string.ap_sug_lecture, R.string.ap_sug_seminar, R.string.ap_sug_lab, R.string.ap_sug_tutorial,
+        R.string.ap_sug_cs, R.string.ap_sug_physics, R.string.ap_sug_psychology, R.string.ap_sug_business,
+        R.string.ap_sug_media, R.string.ap_sug_study,
+    )
+    TimetablePurpose.WORK -> listOf(
+        R.string.ap_sug_shift, R.string.ap_sug_meeting, R.string.ap_sug_focus_time, R.string.ap_sug_training,
+        R.string.ap_sug_commute, R.string.ap_sug_lunch_team, R.string.ap_sug_admin, R.string.ap_sug_calls,
+    )
+    TimetablePurpose.PERSONAL, null -> listOf(
+        R.string.ap_sug_gym, R.string.ap_sug_run, R.string.ap_sug_reading, R.string.ap_sug_music_practice,
+        R.string.ap_sug_cooking, R.string.ap_sug_study, R.string.ap_sug_family, R.string.ap_sug_walk,
+    )
 }
 
 /** Steps shown for this purpose: work and personal timetables skip periods. */
@@ -154,102 +174,104 @@ fun Onboarding(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit,
                 when (shown) {
                     Step.WELCOME -> Welcome(importTimetable, manageTimetables, ::next)
                     Step.PURPOSE -> {
-                        Question("What's this timetable for?", "Tempo uses this to pick sensible defaults and words. You can change it later.")
+                        Question(stringResource(R.string.ap_onb_purpose_title), stringResource(R.string.ap_onb_purpose_desc))
+                        val context = LocalContext.current
                         TimetablePurpose.entries.forEach { purpose ->
-                            OptionCard(icon(purpose), purpose.label, when (purpose) {
-                                TimetablePurpose.SCHOOL -> "Lessons, periods and breaks"
-                                TimetablePurpose.COLLEGE -> "Lectures, seminars and rooms"
-                                TimetablePurpose.WORK -> "Shifts, meetings and focus time"
-                                TimetablePurpose.PERSONAL -> "Routines, hobbies and plans"
+                            OptionCard(icon(purpose), stringResource(purpose.labelRes()), when (purpose) {
+                                TimetablePurpose.SCHOOL -> stringResource(R.string.ap_onb_purpose_school_desc)
+                                TimetablePurpose.COLLEGE -> stringResource(R.string.ap_onb_purpose_college_desc)
+                                TimetablePurpose.WORK -> stringResource(R.string.ap_onb_purpose_work_desc)
+                                TimetablePurpose.PERSONAL -> stringResource(R.string.ap_onb_purpose_personal_desc)
                             }, timetable.purpose == purpose) {
                                 val hours = defaultHours(purpose)
                                 val sameName = name == timetable.name && (name == "My timetable" || TimetablePurpose.entries.any { it.label == name || it.name.lowercase().replaceFirstChar(Char::titlecase) == name })
-                                if (sameName) name = when (purpose) { TimetablePurpose.COLLEGE -> "College"; else -> purpose.name.lowercase().replaceFirstChar(Char::titlecase) }
+                                if (sameName) name = when (purpose) { TimetablePurpose.COLLEGE -> context.getString(R.string.ap_onb_default_college); else -> purpose.name.lowercase().replaceFirstChar(Char::titlecase) }
                                 days = (if (purpose == TimetablePurpose.PERSONAL) 1..7 else 1..5).joinToString(",")
                                 start = minuteLabel(hours.start); end = minuteLabel(hours.end)
                                 update { it.copy(purpose = purpose, periods = if (purpose == TimetablePurpose.WORK || purpose == TimetablePurpose.PERSONAL) emptyList() else it.periods) }
                             }
                         }
                         // Importing lives here rather than on the first screen, so the account choice comes first.
-                        TextButton(onClick = importTimetable) { Icon(Icons.Outlined.FileOpen, null); Spacer(Modifier.width(8.dp)); Text("Import a Tempo timetable instead") }
+                        TextButton(onClick = importTimetable) { Icon(Icons.Outlined.FileOpen, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ap_onb_import_instead)) }
                     }
                     Step.DAYS -> {
-                        Question("Name it and pick your days", "Each day's hours can be adjusted later.")
-                        OutlinedTextField(name, { name = it }, label = { Text("Timetable name") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                        Question(stringResource(R.string.ap_onb_days_title), stringResource(R.string.ap_onb_days_desc))
+                        OutlinedTextField(name, { name = it }, label = { Text(stringResource(R.string.ap_onb_timetable_name)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            weekdayNames.forEachIndexed { i, day ->
-                                val on = i + 1 in selectedDays
-                                DayToggle(day.take(1), day, on, Modifier.weight(1f)) {
-                                    days = (if (on) selectedDays - (i + 1) else selectedDays + (i + 1)).sorted().joinToString(",")
+                            (1..7).forEach { d ->
+                                val dayName = stringResource(weekdayNameRes(d))
+                                val on = d in selectedDays
+                                DayToggle(dayName.take(1), dayName, on, Modifier.weight(1f)) {
+                                    days = (if (on) selectedDays - d else selectedDays + d).sorted().joinToString(",")
                                 }
                             }
                         }
-                        if (selectedDays.isEmpty()) Text("Choose at least one day.", color = MaterialTheme.colorScheme.error)
+                        if (selectedDays.isEmpty()) Text(stringResource(R.string.ap_onb_choose_one_day), color = MaterialTheme.colorScheme.error)
                     }
                     Step.HOURS -> {
-                        Question("When does your day run?", "Free time is worked out inside these hours.")
+                        Question(stringResource(R.string.ap_onb_hours_title), stringResource(R.string.ap_onb_hours_desc))
                         TimeFields(start, end, { start = it }, { end = it })
                         Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).hapticToggleable(alternate, role = Role.Switch) { alternate = it }
                             .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("My weeks alternate", style = MaterialTheme.typography.titleMedium)
-                                Text("For A/B weeks or longer cycles", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.ap_onb_weeks_alternate), style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(R.string.ap_onb_weeks_alternate_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Switch(alternate, null)
                         }
                         AnimatedVisibility(alternate, enter = expandVertically(TempoMotion.spatial()) + fadeIn(), exit = shrinkVertically(TempoMotion.spatial()) + fadeOut()) {
                             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 CycleWeekFields(weeks, { weeks = it })
-                                DateField("A date in week 1", anchor) { anchor = it }
-                                if (!cycleValid) Text("Choose a valid date and ${maxOf(2, highestWeek)}–52 weeks.", color = MaterialTheme.colorScheme.error)
+                                DateField(stringResource(R.string.ap_onb_date_in_week_1), anchor) { anchor = it }
+                                if (!cycleValid) Text(stringResource(R.string.ap_onb_cycle_invalid, maxOf(2, highestWeek)), color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
                     Step.PERIODS -> {
-                        Question("How many periods in a day?", "Tempo will suggest times that fit your day.")
+                        Question(stringResource(R.string.ap_onb_periods_title), stringResource(R.string.ap_onb_periods_desc))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             (3..8).forEach { count ->
-                                NumberToggle(count.toString(), count == periodCount, if (count == 4) "Suggested" else null, Modifier.weight(1f)) { periodCount = count }
+                                NumberToggle(count.toString(), count == periodCount, if (count == 4) stringResource(R.string.ap_onb_suggested) else null, Modifier.weight(1f)) { periodCount = count }
                             }
                         }
-                        Text("Breaks between periods", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
-                        BreakLengthRow("Break", Icons.Outlined.Coffee, breakLength, listOf(15, 20, 30), 20) { breakLength = it }
-                        BreakLengthRow("Lunch", Icons.Outlined.Restaurant, lunchLength, listOf(30, 45, 50, 60), 50) { lunchLength = it }
-                        BreakLengthRow("Changeover", Icons.Outlined.SwapHoriz, changeoverLength, listOf(5, 10, 15), 10) { changeoverLength = it }
-                        if (plan == null) Text("These don't fit in your day. Try fewer periods or shorter breaks.", color = MaterialTheme.colorScheme.error)
+                        Text(stringResource(R.string.ap_onb_breaks_between), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
+                        BreakLengthRow(stringResource(R.string.ap_break_kind_break), Icons.Outlined.Coffee, breakLength, listOf(15, 20, 30), 20) { breakLength = it }
+                        BreakLengthRow(stringResource(R.string.ap_break_kind_lunch), Icons.Outlined.Restaurant, lunchLength, listOf(30, 45, 50, 60), 50) { lunchLength = it }
+                        BreakLengthRow(stringResource(R.string.ap_break_kind_changeover), Icons.Outlined.SwapHoriz, changeoverLength, listOf(5, 10, 15), 10) { changeoverLength = it }
+                        if (plan == null) Text(stringResource(R.string.ap_onb_plan_no_fit), color = MaterialTheme.colorScheme.error)
                         else PlanPreview(plan)
                     }
                     Step.PERIOD_TIMES -> {
-                        Question("Your period times", "Tap any period to rename it, change its times, or add a room and colour.")
+                        Question(stringResource(R.string.ap_onb_period_times_title), stringResource(R.string.ap_onb_period_times_desc))
                         PeriodSetup(timetable, update)
                     }
                     Step.SUBJECTS -> SubjectStep(timetable, update, { selectedSubject = it; subjectEditor = true })
                     Step.WEEK -> {
-                        Question("Fill in your week", if (timetable.periods.isNotEmpty()) "Pick a day, then choose what's on in each period. You can always change it later."
-                            else "Pick a day and add what's on. You can always change it later.")
+                        Question(stringResource(R.string.ap_onb_week_title), if (timetable.periods.isNotEmpty()) stringResource(R.string.ap_onb_week_desc_periods)
+                            else stringResource(R.string.ap_onb_week_desc_open))
                         WeekBuilder(timetable, update)
                     }
                     Step.THEME -> {
-                        Question("Make it yours", "Pick colours. This is your week with them.")
+                        Question(stringResource(R.string.ap_onb_theme_title), stringResource(R.string.ap_onb_theme_desc))
                         WeekPreview(timetable)
                         AppearanceControls(timetable.appearance) { appearance -> update { it.copy(appearance = appearance) } }
                     }
                     Step.PROGRESS -> {
-                        Question("Celebrate your progress?", "Optional, and you can change it any time in Settings.")
-                        OptionCard(Icons.Outlined.DoNotDisturbOn, "Keep it simple", "Just your timetable", progress == ProgressMode.OFF) {
+                        Question(stringResource(R.string.ap_onb_progress_title), stringResource(R.string.ap_onb_progress_desc))
+                        OptionCard(Icons.Outlined.DoNotDisturbOn, stringResource(R.string.ap_onb_progress_simple), stringResource(R.string.ap_onb_progress_simple_desc), progress == ProgressMode.OFF) {
                             setProgress(ProgressMode.OFF) }
-                        OptionCard(Icons.Outlined.Celebration, "Celebrations", "Confetti when your day is done, and milestones", progress == ProgressMode.CELEBRATIONS) {
+                        OptionCard(Icons.Outlined.Celebration, stringResource(R.string.progress_celebrations), stringResource(R.string.ap_onb_progress_celebrations_desc), progress == ProgressMode.CELEBRATIONS) {
                             setProgress(ProgressMode.CELEBRATIONS) }
-                        OptionCard(Icons.Outlined.LocalFireDepartment, "Celebrations, streaks and XP",
-                            "Check in to ${timetable.sessionWord}s to earn XP and keep a gentle streak. Days off never break it.", progress == ProgressMode.STREAKS) {
+                        OptionCard(Icons.Outlined.LocalFireDepartment, stringResource(R.string.ap_onb_progress_streaks),
+                            stringResource(R.string.ap_onb_progress_streaks_desc, timetable.sessionWord), progress == ProgressMode.STREAKS) {
                             setProgress(ProgressMode.STREAKS) }
                         AnimatedVisibility(progress != ProgressMode.OFF) {
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).hapticToggleable(achievements, role = Role.Switch, onValueChange = setAchievements)
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.EmojiEvents, null); Spacer(Modifier.width(12.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text("Achievements", style = MaterialTheme.typography.titleMedium)
-                                    Text("A notice when you discover something new in Tempo", style = MaterialTheme.typography.bodySmall,
+                                    Text(stringResource(R.string.profile_achievements), style = MaterialTheme.typography.titleMedium)
+                                    Text(stringResource(R.string.ap_onb_achievements_desc), style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Switch(achievements, null)
@@ -261,11 +283,11 @@ fun Onboarding(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit,
             }
         }
         val label = when (step) {
-            Step.WELCOME -> "Get started"
-            Step.SUBJECTS -> if (timetable.subjects.isEmpty()) "Skip for now" else "Continue"
-            Step.WEEK -> if (timetable.sessions.isEmpty()) "Do this later" else "Continue"
-            Step.DONE -> "Open my schedule"
-            else -> "Continue"
+            Step.WELCOME -> stringResource(R.string.ap_onb_cta_get_started)
+            Step.SUBJECTS -> if (timetable.subjects.isEmpty()) stringResource(R.string.ap_onb_cta_skip) else stringResource(R.string.ap_onb_cta_continue)
+            Step.WEEK -> if (timetable.sessions.isEmpty()) stringResource(R.string.ap_onb_cta_later) else stringResource(R.string.ap_onb_cta_continue)
+            Step.DONE -> stringResource(R.string.ap_onb_cta_open)
+            else -> stringResource(R.string.ap_onb_cta_continue)
         }
         // The welcome screen has its own three choices instead of one button.
         if (step != Step.WELCOME) Button(enabled = canContinue, onClick = {
@@ -283,7 +305,7 @@ fun Onboarding(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit,
 private fun SetupTopBar(index: Int, count: Int, back: () -> Unit) {
     val progress by animateFloatAsState((index + 1f) / count, TempoMotion.spatial(), label = "setup progress")
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 24.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+        IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back)) }
         LinearProgressIndicator(progress = { progress }, modifier = Modifier.weight(1f).height(6.dp), strokeCap = androidx.compose.ui.graphics.StrokeCap.Round)
     }
 }
@@ -334,8 +356,12 @@ private fun DayToggle(letter: String, name: String, on: Boolean, modifier: Modif
 private fun Welcome(importTimetable: () -> Unit, manageTimetables: (() -> Unit)?, next: () -> Unit) {
     Spacer(Modifier.height(24.dp))
     // A small stack of sample blocks springs into place, previewing what Tempo makes.
-    val sample = listOf(Triple("Maths", 0xFFA2DFFF, Icons.Outlined.Calculate), Triple("Break", 0xFFFFB6C6, Icons.Outlined.Coffee),
-        Triple("Art", 0xFFFFD59B, Icons.Outlined.Palette), Triple("Music", 0xFFD3BCFF, Icons.Outlined.MusicNote))
+    val sample = listOf(
+        Triple(stringResource(R.string.ap_sug_maths), 0xFFA2DFFF, Icons.Outlined.Calculate),
+        Triple(stringResource(R.string.ap_break_kind_break), 0xFFFFB6C6, Icons.Outlined.Coffee),
+        Triple(stringResource(R.string.ap_sug_art), 0xFFFFD59B, Icons.Outlined.Palette),
+        Triple(stringResource(R.string.ap_sug_music), 0xFFD3BCFF, Icons.Outlined.MusicNote),
+    )
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(120); shown = true }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -352,8 +378,8 @@ private fun Welcome(importTimetable: () -> Unit, manageTimetables: (() -> Unit)?
         }
     }
     Spacer(Modifier.height(16.dp))
-    Text("Your week, in view.", style = MaterialTheme.typography.displaySmall)
-    Text("A timetable for school, college, work or anything that fills your days.",
+    Text(stringResource(R.string.ap_onb_welcome_title), style = MaterialTheme.typography.displaySmall)
+    Text(stringResource(R.string.ap_onb_welcome_desc),
         style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     // Three ways in: sign in (brings saved timetables back and skips setup), create an account, or carry on without one.
     val account = rememberAccountFlow("") { next() }
@@ -361,31 +387,31 @@ private fun Welcome(importTimetable: () -> Unit, manageTimetables: (() -> Unit)?
     if (account.busy) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(48.dp)) }
     else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Button(onClick = account::signInAccount, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            Icon(Icons.Outlined.Key, null); Spacer(Modifier.width(8.dp)); Text("Sign in", style = MaterialTheme.typography.titleMedium)
+            Icon(Icons.Outlined.Key, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ap_account_sign_in), style = MaterialTheme.typography.titleMedium)
         }
         FilledTonalButton(onClick = account::createAccount, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            Text("Create account", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ap_account_create), style = MaterialTheme.typography.titleMedium)
         }
         OutlinedButton(onClick = next, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            Text("Continue without an account", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ap_onb_continue_no_account), style = MaterialTheme.typography.titleMedium)
         }
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Outlined.Fingerprint, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("No password: one tap with your fingerprint, face or screen lock. An account saves your timetables and is optional.",
+            Text(stringResource(R.string.ap_onb_no_password_hint),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
-    manageTimetables?.let { TextButton(onClick = it) { Text("Choose another timetable") } }
+    manageTimetables?.let { TextButton(onClick = it) { Text(stringResource(R.string.ap_onb_choose_other)) } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SubjectStep(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit, edit: (Subject?) -> Unit) {
     val word = timetable.subjectWord
-    Question("What fills your week?", "Tap to add ${word}s. Colours and icons are picked for you and can be changed.")
+    Question(stringResource(R.string.ap_onb_subjects_title), stringResource(R.string.ap_onb_subjects_desc, word))
     val taken = timetable.subjects.map { it.name.lowercase() }.toSet()
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        suggestions(timetable.purpose).filter { it.lowercase() !in taken }.forEach { suggestion ->
+        suggestions(timetable.purpose).map { stringResource(it) }.filter { it.lowercase() !in taken }.forEach { suggestion ->
             AssistChipWithHaptic(suggestion) {
                 update { t ->
                     val colour = subjectColours[t.subjects.size % subjectColours.size].argb
@@ -393,7 +419,7 @@ private fun SubjectStep(timetable: Timetable, update: ((Timetable) -> Timetable)
                 }
             }
         }
-        AssistChipWithHaptic("Your own…", Icons.Outlined.Add) { edit(null) }
+        AssistChipWithHaptic(stringResource(R.string.ap_onb_your_own), Icons.Outlined.Add) { edit(null) }
     }
     timetable.subjects.forEach { subject ->
         val fill = Color(subject.colour).compositeOver(MaterialTheme.colorScheme.surface)
@@ -405,7 +431,7 @@ private fun SubjectStep(timetable: Timetable, update: ((Timetable) -> Timetable)
                     Text(subject.name, style = MaterialTheme.typography.titleMedium)
                     if (subject.location.isNotBlank()) Text(subject.location, style = MaterialTheme.typography.bodySmall)
                 }
-                Icon(Icons.Outlined.Edit, "Edit ${subject.name}", Modifier.size(20.dp))
+                Icon(Icons.Outlined.Edit, stringResource(R.string.library_edit_item, subject.name), Modifier.size(20.dp))
             }
         }
     }
@@ -419,13 +445,15 @@ private fun AssistChipWithHaptic(label: String, icon: ImageVector? = null, onCli
 /** The person's own subjects laid out as a mini week, recoloured live as they pick a theme. */
 @Composable
 private fun WeekPreview(timetable: Timetable) {
-    val subjects = timetable.subjects.ifEmpty { listOf(Subject("a", "Your first", 0xFFA2DFFF), Subject("b", "Another", 0xFFFFD59B)) }
+    val firstLabel = stringResource(R.string.ap_onb_preview_first)
+    val anotherLabel = stringResource(R.string.ap_onb_preview_another)
+    val subjects = timetable.subjects.ifEmpty { listOf(Subject("a", firstLabel, 0xFFA2DFFF), Subject("b", anotherLabel, 0xFFFFD59B)) }
     val days = timetable.days.map { it.day }.ifEmpty { (1..5).toList() }.take(5)
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             days.forEachIndexed { column, day ->
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(weekdayNames[day - 1].take(1), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(weekdayNameRes(day)).take(1), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     (0 until 3).forEach { row ->
                         val subject = subjects[(column + row * 2) % subjects.size]
                         Box(Modifier.fillMaxWidth().height(if ((column + row) % 3 == 0) 34.dp else 24.dp).clip(RoundedCornerShape(8.dp))
@@ -446,13 +474,16 @@ private fun Finished(timetable: Timetable) {
     val rotation by animateFloatAsState(if (shown) 0f else -90f, TempoMotion.spatial(), label = "done rotation")
     Column(Modifier.fillMaxWidth().padding(top = 64.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
         SetupDoneBadge(Modifier.size(120.dp).graphicsLayer { scaleX = scale; scaleY = scale; rotationZ = rotation })
-        Text("You're all set", style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
+        Text(stringResource(R.string.ap_onb_done_title), style = MaterialTheme.typography.displaySmall, textAlign = TextAlign.Center)
         val dayText = timetable.days.map { it.day }.sorted().let { list ->
-            if (list == (1..5).toList()) "Mon–Fri" else if (list == (1..7).toList()) "Every day" else list.joinToString(", ") { weekdayNames[it - 1].take(3) } }
+            if (list == (1..5).toList()) stringResource(R.string.ap_onb_mon_fri)
+            else if (list == (1..7).toList()) stringResource(R.string.ap_onb_every_day)
+            else list.map { stringResource(weekdayShortRes(it)) }.joinToString(", ")
+        }
         val hours = timetable.days.firstOrNull()?.time?.let { "${minuteLabel(it.start)}–${minuteLabel(it.end)}" } ?: ""
         Text(listOfNotNull(timetable.subjects.takeIf { it.isNotEmpty() }?.let { countLabel(it.size, timetable.subjectWord) }, dayText, hours).joinToString(" · "),
             style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-        Text("Add your first ${timetable.sessionWord} from Schedule whenever you're ready.", style = MaterialTheme.typography.bodyLarge,
+        Text(stringResource(R.string.ap_onb_done_desc, timetable.sessionWord), style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
     }
 }
@@ -502,16 +533,16 @@ private fun BreakLengthRow(label: String, icon: ImageVector, value: Int?, option
                     var text by rememberSaveable { mutableStateOf(value?.toString() ?: "") }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         options.forEach { minutes ->
-                            FilterChip(!custom && value == minutes, { custom = false; change(minutes) }, label = { Text("$minutes min") })
+                            FilterChip(!custom && value == minutes, { custom = false; change(minutes) }, label = { Text(stringResource(R.string.ap_onb_minutes_short, minutes)) })
                         }
-                        FilterChip(custom, { custom = true; text = value?.toString() ?: ""; text.toIntOrNull()?.let(change) }, label = { Text("Custom") })
+                        FilterChip(custom, { custom = true; text = value?.toString() ?: ""; text.toIntOrNull()?.let(change) }, label = { Text(stringResource(R.string.library_colour_custom)) })
                     }
                     AnimatedVisibility(custom, enter = expandVertically(TempoMotion.spatial()) + fadeIn(), exit = shrinkVertically(TempoMotion.spatial()) + fadeOut()) {
                         OutlinedTextField(text, { input -> text = input.filter(Char::isDigit).take(3); text.toIntOrNull()?.takeIf { it in 1..240 }?.let(change) },
-                            label = { Text("Minutes") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            label = { Text(stringResource(R.string.ap_onb_minutes_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number, imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                             isError = text.toIntOrNull()?.let { it !in 1..240 } ?: true,
-                            supportingText = { if (text.toIntOrNull()?.let { it in 1..240 } != true) Text("Enter 1–240 minutes") })
+                            supportingText = { if (text.toIntOrNull()?.let { it in 1..240 } != true) Text(stringResource(R.string.ap_onb_minutes_range)) })
                     }
                 }
             }
@@ -524,7 +555,7 @@ private fun PlanPreview(plan: cc.xdan.tempo.schedule.PeriodPlanner.Plan) {
     val rows = (plan.periods.map { Triple(it.name, it.time, null as BreakKind?) } + plan.breaks.map { Triple(it.name, it.time, it.kind) }).sortedBy { it.second.start }
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp).animateContentSize(TempoMotion.spatial()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Suggested day", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ap_onb_suggested_day), style = MaterialTheme.typography.titleMedium)
             rows.forEach { (name, time, kind) ->
                 val colour = kind?.let(::breakColour)
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))

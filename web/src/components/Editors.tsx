@@ -23,10 +23,19 @@ import {
   splitSession,
 } from "../core/schedule";
 import { SUBJECT_COLOURS } from "../design/theme";
+import { localizedSessionWord, t as translateGlobal, useI18n } from "../i18n";
 import { CalendarIcon, FriendAvatarStack, SendNavIcon } from "./Icons";
 import { ModalSheet } from "./ModalSheet";
 
-const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAY_NAME_KEYS = [
+  "weekday_short_mon",
+  "weekday_short_tue",
+  "weekday_short_wed",
+  "weekday_short_thu",
+  "weekday_short_fri",
+  "weekday_short_sat",
+  "weekday_short_sun",
+] as const;
 
 export interface SessionWarnings {
   overlap: string | null;
@@ -97,9 +106,9 @@ export function resolveSessionWarnings(params: {
   const hit = existingBlocks.find((b) => b.time.start < end && start < b.time.end);
   const overlap = hit
     ? hit.kind === "lesson"
-      ? `Overlaps ${hit.subject.name} (${minuteLabel(hit.time.start)}–${minuteLabel(hit.time.end)})`
+      ? translateGlobal("wy_ed_overlaps", { name: hit.subject.name, start: minuteLabel(hit.time.start), end: minuteLabel(hit.time.end) })
       : hit.kind === "break"
-        ? `Overlaps ${hit.scheduled.name} (${minuteLabel(hit.time.start)}–${minuteLabel(hit.time.end)})`
+        ? translateGlobal("wy_ed_overlaps", { name: hit.scheduled.name, start: minuteLabel(hit.time.start), end: minuteLabel(hit.time.end) })
         : null
     : null;
   return { overlap, outOfHours };
@@ -124,6 +133,7 @@ export function SessionEditor({
   onClose,
   onUpdate,
 }: SessionEditorProps) {
+  const { t } = useI18n();
   const hasException = timetable.exceptions.some((e) => e.date === targetDateIso);
   const [datedOnly, setDatedOnly] = useState(hasException);
   const [subjectId, setSubjectId] = useState(session?.subjectId ?? timetable.subjects[0]?.id ?? "");
@@ -167,7 +177,7 @@ export function SessionEditor({
     setError(null);
   }, [open, session, targetDateIso, initialSpan, timetable]);
 
-  const word = sessionWord(timetable);
+  const word = localizedSessionWord(sessionWord(timetable));
 
   // Live conflict & out-of-hours warnings matching SessionEditor.kt
   const warnings = useMemo(
@@ -188,7 +198,7 @@ export function SessionEditor({
   const handleQuickAddSubject = () => {
     const subj = createDraftSubject(newSubjName, timetable.subjects.length);
     if (!subj) return;
-    onUpdate(`Added ${subj.name}`, (t) => ({ ...t, subjects: [...t.subjects, subj] }));
+    onUpdate(t("wy_ed_added", { name: subj.name }), (t) => ({ ...t, subjects: [...t.subjects, subj] }));
     setSubjectId(subj.id);
     setNewSubjName("");
     setAddingSubject(false);
@@ -198,13 +208,13 @@ export function SessionEditor({
     const start = parseMinute(startStr);
     const end = parseMinute(endStr);
     if (start === null || end === null || end <= start) {
-      setError("End time must be after start time.");
+      setError(t("wy_ed_err_time_order"));
       return;
     }
     const draftSubject = addingSubject ? createDraftSubject(newSubjName, timetable.subjects.length) : null;
     const effectiveSubjectId = draftSubject?.id ?? subjectId;
     if (!effectiveSubjectId) {
-      setError("Choose or create a subject first.");
+      setError(t("wy_ed_err_no_subject"));
       return;
     }
     const dated = datedOnly ? targetDateIso : null;
@@ -223,7 +233,7 @@ export function SessionEditor({
       cycleWeek,
     );
     const subjName = draftSubject?.name ?? timetable.subjects.find((s) => s.id === effectiveSubjectId)?.name ?? word;
-    onUpdate(`${session ? "Updated" : "Added"} ${subjName}`, (t) => {
+    onUpdate(session ? t("wy_ed_updated", { name: subjName }) : t("wy_ed_added", { name: subjName }), (t) => {
       const withSubject = draftSubject ? { ...t, subjects: [...t.subjects, draftSubject] } : t;
       const updated = editSessions(withSubject, dated, (list) => [
         ...list.filter((s) => s.id !== nextSession.id),
@@ -245,13 +255,13 @@ export function SessionEditor({
     const end = parseMinute(endStr);
     const splitAt = parseMinute(splitAtStr);
     if (start === null || end === null || splitAt === null || splitAt <= start + 4 || splitAt >= end - 4) {
-      setError("Split time must sit at least 5 minutes inside start and end.");
+      setError(t("wy_ed_err_split_time"));
       return;
     }
     const dated = datedOnly ? targetDateIso : null;
     const normalized = normalizeSessionForScope({ ...session, time: { start, end } }, dated, day, cycleWeek);
     const parts = splitSession(normalized, splitAt, crypto.randomUUID());
-    onUpdate(`Split ${word}`, (t) => {
+    onUpdate(t("wy_ed_split", { name: word }), (t) => {
       const updated = editSessions(t, dated, (list) => [...list.filter((s) => s.id !== session.id), ...parts]);
       return dated ? updated : ensureDayEnabled(updated, normalized.day, normalized.time);
     });
@@ -262,7 +272,7 @@ export function SessionEditor({
     if (!session) return;
     const dated = datedOnly ? targetDateIso : null;
     const copy = normalizeSessionForScope({ ...session, id: crypto.randomUUID() }, dated, day, cycleWeek);
-    onUpdate(`Duplicated ${word}`, (t) => {
+    onUpdate(t("wy_ed_duplicated", { name: word }), (t) => {
       const updated = editSessions(t, dated, (list) => [...list, copy]);
       return dated ? updated : ensureDayEnabled(updated, copy.day, copy.time);
     });
@@ -272,7 +282,7 @@ export function SessionEditor({
   const handleDelete = () => {
     if (!session) return;
     const dated = datedOnly ? targetDateIso : null;
-    onUpdate(`Deleted ${word}`, (t) =>
+    onUpdate(t("wy_ed_deleted", { name: word }), (t) =>
       editSessions(t, dated, (list) => list.filter((s) => s.id !== session.id)),
     );
     onClose();
@@ -282,16 +292,16 @@ export function SessionEditor({
     <ModalSheet
       open={open}
       onClose={onClose}
-      title={session ? `Edit ${word}` : `Add ${word}`}
+      title={session ? t("wy_ed_edit_session", { word }) : t("wy_ed_add_session", { word })}
       footer={
         <>
           {session && (
             <button type="button" className="tempo-pill-btn danger" onClick={handleDelete} style={{ marginRight: "auto" }}>
-              Delete
+              {t("action_delete")}
             </button>
           )}
-          <button type="button" className="tempo-pill-btn outlined" onClick={onClose}>Cancel</button>
-          <button type="button" className="tempo-pill-btn" onClick={handleSave}>Save</button>
+          <button type="button" className="tempo-pill-btn outlined" onClick={onClose}>{t("action_cancel")}</button>
+          <button type="button" className="tempo-pill-btn" onClick={handleSave}>{t("action_save")}</button>
         </>
       }
     >
@@ -303,19 +313,19 @@ export function SessionEditor({
 
       {(warnings.overlap || warnings.outOfHours) && (
         <div style={{ padding: "8px 12px", borderRadius: 12, background: "var(--md-sys-color-tertiary-container)", color: "var(--md-sys-color-on-tertiary-container)", fontSize: 12 }}>
-          {warnings.overlap ?? "Outside your usual day hours — saving will extend active hours."}
+          {warnings.overlap ?? t("wy_ed_out_of_hours")}
         </div>
       )}
 
       {/* Dated Scope Control */}
       <div className="tempo-field">
-        <span className="tempo-field-label">Applies to</span>
+        <span className="tempo-field-label">{t("wy_ed_applies_to")}</span>
         <div className="tempo-segmented">
           <button type="button" disabled={hasException} className={`tempo-segmented-btn ${!datedOnly ? "is-active" : ""}`} onClick={() => setDatedOnly(false)}>
-            Every week
+            {t("wy_ed_every_week")}
           </button>
           <button type="button" className={`tempo-segmented-btn ${datedOnly ? "is-active" : ""}`} onClick={() => setDatedOnly(true)}>
-            Only {displayDate(targetDateIso)}
+            {t("wy_ed_only_date", { date: displayDate(targetDateIso) })}
           </button>
         </div>
       </div>
@@ -323,21 +333,21 @@ export function SessionEditor({
       {/* Subject */}
       <div className="tempo-field">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <label className="tempo-field-label" htmlFor="ed-subj">Subject</label>
+          <label className="tempo-field-label" htmlFor="ed-subj">{t("wy_ed_subject")}</label>
           <button type="button" className="tempo-choice-chip" style={{ padding: "3px 10px", fontSize: 12 }} onClick={() => setAddingSubject((v) => !v)}>
-            {addingSubject ? "Choose existing" : "+ New subject"}
+            {addingSubject ? t("wy_ed_choose_existing") : t("wy_ed_new_subject")}
           </button>
         </div>
         {addingSubject ? (
           <div style={{ display: "flex", gap: 8 }}>
             <input
               className="tempo-input"
-              placeholder="Subject name…"
+              placeholder={t("wy_ed_subject_placeholder")}
               value={newSubjName}
               onChange={(e) => setNewSubjName(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") handleQuickAddSubject(); }}
             />
-            <button type="button" className="tempo-pill-btn tonal" onClick={handleQuickAddSubject}>Add</button>
+            <button type="button" className="tempo-pill-btn tonal" onClick={handleQuickAddSubject}>{t("action_add")}</button>
           </div>
         ) : (
           <select id="ed-subj" className="tempo-select" value={subjectId} onChange={(e) => setSubjectId(e.target.value)}>
@@ -351,7 +361,7 @@ export function SessionEditor({
       {/* Period snap chips (fills default room if blank) */}
       {timetable.periods.length > 0 && (
         <div className="tempo-field">
-          <span className="tempo-field-label">Snap to period</span>
+          <span className="tempo-field-label">{t("wy_ed_snap_period")}</span>
           <div className="tempo-chip-row">
             {timetable.periods.map((p) => (
               <button
@@ -373,16 +383,16 @@ export function SessionEditor({
 
       {!datedOnly && (
         <div className="tempo-field">
-          <span className="tempo-field-label">Day</span>
+          <span className="tempo-field-label">{t("wy_ed_day")}</span>
           <div className="tempo-chip-row">
-            {DAY_NAMES.map((lbl, idx) => (
+            {DAY_NAME_KEYS.map((key, idx) => (
               <button
-                key={lbl}
+                key={key}
                 type="button"
                 className={`tempo-choice-chip ${day === idx + 1 ? "is-selected" : ""}`}
                 onClick={() => setDay(idx + 1)}
               >
-                {lbl}
+                {t(key)}
               </button>
             ))}
           </div>
@@ -391,18 +401,18 @@ export function SessionEditor({
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="ed-start">Start</label>
+          <label className="tempo-field-label" htmlFor="ed-start">{t("wy_ed_start")}</label>
           <input id="ed-start" type="time" className="tempo-input" value={startStr} onChange={(e) => setStartStr(e.target.value)} />
         </div>
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="ed-end">End</label>
+          <label className="tempo-field-label" htmlFor="ed-end">{t("wy_ed_end")}</label>
           <input id="ed-end" type="time" className="tempo-input" value={endStr} onChange={(e) => setEndStr(e.target.value)} />
         </div>
       </div>
 
       {!datedOnly && timetable.cycle.weeks > 1 && (
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="ed-week">Cycle week</label>
+          <label className="tempo-field-label" htmlFor="ed-week">{t("wy_ed_cycle_week")}</label>
           <select
             id="ed-week"
             className="tempo-select"
@@ -412,22 +422,22 @@ export function SessionEditor({
               setCycleWeek(v === 0 ? null : v);
             }}
           >
-            <option value={0}>Every week</option>
+            <option value={0}>{t("wy_ed_every_week")}</option>
             {Array.from({ length: timetable.cycle.weeks }, (_, i) => i + 1).map((w) => (
-              <option key={w} value={w}>Week {w}</option>
+              <option key={w} value={w}>{t("wy_ed_week_n", { week: w })}</option>
             ))}
           </select>
         </div>
       )}
 
       <div className="tempo-field">
-        <label className="tempo-field-label" htmlFor="ed-loc">Room / location</label>
-        <input id="ed-loc" className="tempo-input" placeholder="Optional override…" value={location} onChange={(e) => setLocation(e.target.value)} />
+        <label className="tempo-field-label" htmlFor="ed-loc">{t("wy_ed_location")}</label>
+        <input id="ed-loc" className="tempo-input" placeholder={t("wy_ed_location_placeholder")} value={location} onChange={(e) => setLocation(e.target.value)} />
       </div>
 
       <div className="tempo-field">
-        <label className="tempo-field-label" htmlFor="ed-notes">Notes</label>
-        <textarea id="ed-notes" rows={2} className="tempo-textarea" placeholder="Homework, kit, reminders…" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        <label className="tempo-field-label" htmlFor="ed-notes">{t("wy_ed_notes")}</label>
+        <textarea id="ed-notes" rows={2} className="tempo-textarea" placeholder={t("wy_ed_notes_placeholder")} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </div>
 
       {session && (
@@ -435,13 +445,13 @@ export function SessionEditor({
           <input
             type="time"
             className="tempo-input"
-            aria-label="Split at"
+            aria-label={t("wy_ed_split_at_aria")}
             style={{ width: "auto", padding: "6px 10px" }}
             value={splitAtStr}
             onChange={(e) => setSplitAtStr(e.target.value)}
           />
-          <button type="button" className="tempo-choice-chip" onClick={handleSplit}>Split at time</button>
-          <button type="button" className="tempo-choice-chip" onClick={handleDuplicate}>Duplicate</button>
+          <button type="button" className="tempo-choice-chip" onClick={handleSplit}>{t("wy_ed_split_at_btn")}</button>
+          <button type="button" className="tempo-choice-chip" onClick={handleDuplicate}>{t("action_duplicate")}</button>
         </div>
       )}
     </ModalSheet>
@@ -467,9 +477,10 @@ export function BreakEditor({
   onClose,
   onUpdate,
 }: BreakEditorProps) {
+  const { t } = useI18n();
   const hasException = timetable.exceptions.some((e) => e.date === targetDateIso);
   const [datedOnly, setDatedOnly] = useState(hasException);
-  const [name, setName] = useState(brk?.name ?? "Break");
+  const [name, setName] = useState(brk?.name ?? t("wy_ed_break_default"));
   const [kind, setKind] = useState<BreakKind>(brk?.kind ?? "BREAK");
   const [days, setDays] = useState<number[]>(brk?.days ?? [isoDayOfWeek(targetDateIso)]);
   const [startStr, setStartStr] = useState(minuteLabel(brk?.time.start ?? initialSpan?.start ?? 630));
@@ -483,23 +494,23 @@ export function BreakEditor({
     wasOpenRef.current = open;
     if (!justOpened) return;
     setDatedOnly(timetable.exceptions.some((e) => e.date === targetDateIso));
-    setName(brk?.name ?? "Break");
+    setName(brk?.name ?? t("wy_ed_break_default"));
     setKind(brk?.kind ?? "BREAK");
     setDays(brk?.days ?? [isoDayOfWeek(targetDateIso)]);
     setStartStr(minuteLabel(brk?.time.start ?? initialSpan?.start ?? 630));
     setEndStr(minuteLabel(brk?.time.end ?? initialSpan?.end ?? 645));
     setCycleWeek(brk?.cycleWeek ?? null);
     setError(null);
-  }, [open, brk, targetDateIso, initialSpan, timetable]);
+  }, [open, brk, targetDateIso, initialSpan, timetable, t]);
 
   const handleSave = () => {
     const start = parseMinute(startStr);
     const end = parseMinute(endStr);
     if (start === null || end === null || end <= start) {
-      setError("End time must be after start time.");
+      setError(t("wy_ed_err_time_order"));
       return;
     }
-    const cleanName = name.trim() || "Break";
+    const cleanName = name.trim() || t("wy_ed_break_default");
     const dated = datedOnly ? targetDateIso : null;
     const nextBreak: ScheduledBreak = {
       id: brk?.id ?? crypto.randomUUID(),
@@ -509,7 +520,7 @@ export function BreakEditor({
       time: { start, end },
       cycleWeek: dated ? null : cycleWeek,
     };
-    onUpdate(`${brk ? "Updated" : "Added"} ${cleanName}`, (t) =>
+    onUpdate(brk ? t("wy_ed_updated", { name: cleanName }) : t("wy_ed_added", { name: cleanName }), (t) =>
       editBreaks(t, dated, (list) => [...list.filter((b) => b.id !== nextBreak.id), nextBreak]),
     );
     onClose();
@@ -518,27 +529,33 @@ export function BreakEditor({
   const handleDelete = () => {
     if (!brk) return;
     const dated = datedOnly ? targetDateIso : null;
-    onUpdate(`Deleted ${brk.name}`, (t) =>
+    onUpdate(t("wy_ed_deleted", { name: brk.name }), (t) =>
       editBreaks(t, dated, (list) => list.filter((b) => b.id !== brk.id)),
     );
     onClose();
   };
 
+  const breakKindLabel = (k: BreakKind) =>
+    k === "BREAK" ? t("wy_ed_break_kind_break") :
+    k === "LUNCH" ? t("wy_ed_break_kind_lunch") :
+    k === "CHANGEOVER" ? t("wy_ed_break_kind_changeover") :
+    t("wy_ed_break_kind_custom");
+
   return (
     <ModalSheet
       open={open}
       onClose={onClose}
-      title={brk ? "Edit break time" : "Add break time"}
-      subtitle="Breaks are separate from frees and appear in your day timeline."
+      title={brk ? t("wy_ed_edit_break") : t("wy_ed_add_break")}
+      subtitle={t("wy_ed_break_subtitle")}
       footer={
         <>
           {brk && (
             <button type="button" className="tempo-pill-btn danger" onClick={handleDelete} style={{ marginRight: "auto" }}>
-              Delete
+              {t("action_delete")}
             </button>
           )}
-          <button type="button" className="tempo-pill-btn outlined" onClick={onClose}>Cancel</button>
-          <button type="button" className="tempo-pill-btn" onClick={handleSave}>Save</button>
+          <button type="button" className="tempo-pill-btn outlined" onClick={onClose}>{t("action_cancel")}</button>
+          <button type="button" className="tempo-pill-btn" onClick={handleSave}>{t("action_save")}</button>
         </>
       }
     >
@@ -549,24 +566,24 @@ export function BreakEditor({
       )}
 
       <div className="tempo-field">
-        <span className="tempo-field-label">Applies to</span>
+        <span className="tempo-field-label">{t("wy_ed_applies_to")}</span>
         <div className="tempo-segmented">
           <button type="button" disabled={hasException} className={`tempo-segmented-btn ${!datedOnly ? "is-active" : ""}`} onClick={() => setDatedOnly(false)}>
-            Every week
+            {t("wy_ed_every_week")}
           </button>
           <button type="button" className={`tempo-segmented-btn ${datedOnly ? "is-active" : ""}`} onClick={() => setDatedOnly(true)}>
-            Only {displayDate(targetDateIso)}
+            {t("wy_ed_only_date", { date: displayDate(targetDateIso) })}
           </button>
         </div>
       </div>
 
       <div className="tempo-field">
-        <label className="tempo-field-label" htmlFor="brk-name">Name</label>
+        <label className="tempo-field-label" htmlFor="brk-name">{t("library_name")}</label>
         <input id="brk-name" className="tempo-input" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
 
       <div className="tempo-field">
-        <span className="tempo-field-label">Kind</span>
+        <span className="tempo-field-label">{t("wy_ed_kind")}</span>
         <div className="tempo-chip-row">
           {(["BREAK", "LUNCH", "CHANGEOVER", "CUSTOM"] as BreakKind[]).map((k) => (
             <button
@@ -575,10 +592,10 @@ export function BreakEditor({
               className={`tempo-choice-chip ${kind === k ? "is-selected" : ""}`}
               onClick={() => {
                 setKind(k);
-                if (!brk) setName(k === "CUSTOM" ? "Break" : k[0] + k.slice(1).toLowerCase());
+                if (!brk) setName(k === "CUSTOM" ? t("wy_ed_break_default") : breakKindLabel(k));
               }}
             >
-              {k[0] + k.slice(1).toLowerCase()}
+              {breakKindLabel(k)}
             </button>
           ))}
         </div>
@@ -586,14 +603,14 @@ export function BreakEditor({
 
       {!datedOnly && (
         <div className="tempo-field">
-          <span className="tempo-field-label">Days</span>
+          <span className="tempo-field-label">{t("wy_ed_days")}</span>
           <div className="tempo-chip-row">
-            {DAY_NAMES.map((lbl, idx) => {
+            {DAY_NAME_KEYS.map((key, idx) => {
               const d = idx + 1;
               const sel = days.includes(d);
               return (
                 <button
-                  key={lbl}
+                  key={key}
                   type="button"
                   className={`tempo-choice-chip ${sel ? "is-selected" : ""}`}
                   onClick={() =>
@@ -606,7 +623,7 @@ export function BreakEditor({
                     )
                   }
                 >
-                  {lbl}
+                  {t(key)}
                 </button>
               );
             })}
@@ -616,7 +633,7 @@ export function BreakEditor({
 
       {!datedOnly && timetable.cycle.weeks > 1 && (
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="brk-week">Cycle week</label>
+          <label className="tempo-field-label" htmlFor="brk-week">{t("wy_ed_cycle_week")}</label>
           <select
             id="brk-week"
             className="tempo-select"
@@ -626,9 +643,9 @@ export function BreakEditor({
               setCycleWeek(v === 0 ? null : v);
             }}
           >
-            <option value={0}>Every week</option>
+            <option value={0}>{t("wy_ed_every_week")}</option>
             {Array.from({ length: timetable.cycle.weeks }, (_, i) => i + 1).map((w) => (
-              <option key={w} value={w}>Week {w}</option>
+              <option key={w} value={w}>{t("wy_ed_week_n", { week: w })}</option>
             ))}
           </select>
         </div>
@@ -636,11 +653,11 @@ export function BreakEditor({
 
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="brk-start">Start</label>
+          <label className="tempo-field-label" htmlFor="brk-start">{t("wy_ed_start")}</label>
           <input id="brk-start" type="time" className="tempo-input" value={startStr} onChange={(e) => setStartStr(e.target.value)} />
         </div>
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="brk-end">End</label>
+          <label className="tempo-field-label" htmlFor="brk-end">{t("wy_ed_end")}</label>
           <input id="brk-end" type="time" className="tempo-input" value={endStr} onChange={(e) => setEndStr(e.target.value)} />
         </div>
       </div>
@@ -671,27 +688,28 @@ export function FreeSlotSheet({
   onAddSession,
   onAddBreak,
 }: FreeSlotSheetProps) {
+  const { t } = useI18n();
   if (!span) return null;
   const dur = span.end - span.start;
   const durText = dur < 60 ? `${dur}m` : dur % 60 === 0 ? `${Math.floor(dur / 60)}h` : `${Math.floor(dur / 60)}h ${dur % 60}m`;
   const overlapping = sharedFrees(timetable, people, dateIso).filter(
     (sf) => sf.time.start < span.end && span.start < sf.time.end,
   );
-  const rawWord = sessionWord(timetable);
+  const rawWord = localizedSessionWord(sessionWord(timetable));
   const capWord = rawWord[0].toUpperCase() + rawWord.slice(1);
 
   return (
     <ModalSheet
       open={open}
       onClose={onClose}
-      title={`${durText} free`}
+      title={t("wy_ed_free_title", { duration: durText })}
       subtitle={`${displayDate(dateIso)} · ${minuteLabel(span.start)}–${minuteLabel(span.end)}`}
       footer={
         !readOnly && (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, width: "100%" }}>
             <button type="button" className="tempo-pill-btn tonal" style={{ justifyContent: "center", height: 48 }} onClick={() => { onClose(); onAddBreak(span); }}>
               <SendNavIcon size={16} />
-              <span>Break time</span>
+              <span>{t("wy_ed_break_time")}</span>
             </button>
             <button type="button" className="tempo-pill-btn" style={{ justifyContent: "center", height: 48 }} onClick={() => { onClose(); onAddSession(span); }}>
               <CalendarIcon size={16} />
@@ -703,7 +721,7 @@ export function FreeSlotSheet({
     >
       {overlapping.length > 0 ? (
         <div style={{ padding: 14, borderRadius: 20, background: "var(--md-sys-color-surface-container-high)", display: "flex", flexDirection: "column", gap: 8 }}>
-          <strong style={{ fontSize: 14 }}>Also free during this gap</strong>
+          <strong style={{ fontSize: 14 }}>{t("wy_ed_also_free")}</strong>
           {overlapping.map((sf) => (
             <div key={`${sf.time.start}-${sf.time.end}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
               <FriendAvatarStack names={sf.people} suffixText={sf.people.join(", ")} />
@@ -718,8 +736,8 @@ export function FreeSlotSheet({
       ) : (
         <p className="tempo-muted" style={{ margin: 0 }}>
           {readOnly
-            ? "This is a view-only timetable."
-            : `Fill this ${durText} gap with a ${rawWord} or scheduled break.`}
+            ? t("wy_ed_read_only_hint")
+            : t("wy_ed_fill_gap_hint", { duration: durText, word: rawWord })}
         </p>
       )}
     </ModalSheet>

@@ -36,8 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.ui.EditorSheet
 import cc.xdan.tempo.ui.IconButton
 import cc.xdan.tempo.ui.Surface
@@ -71,9 +73,9 @@ fun SavedFavouritesSheet(
     var renamingSpot by remember { mutableStateOf<MapPlace?>(null) }
     var renameDraft by remember { mutableStateOf("") }
 
-    EditorSheet("Saved favourites", onDismiss) {
+    EditorSheet(stringResource(R.string.as_saved_favourites), onDismiss) {
         Text(
-            "Tap a spot icon to change it, or use arrows to reorder",
+            stringResource(R.string.as_saved_favourites_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -84,7 +86,7 @@ fun SavedFavouritesSheet(
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
                 Text(
-                    "No saved spots yet. Star a result on the map to keep it one tap away.",
+                    stringResource(R.string.as_no_saved_spots_yet),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -116,14 +118,14 @@ fun SavedFavouritesSheet(
                                 enabled = index > 0,
                                 modifier = Modifier.size(24.dp),
                             ) {
-                                Icon(Icons.Outlined.ArrowUpward, "Move up", Modifier.size(15.dp))
+                                Icon(Icons.Outlined.ArrowUpward, stringResource(R.string.as_move_up), Modifier.size(15.dp))
                             }
                             IconButton(
                                 onClick = { onSpotsChanged(SavedSpotsStore.move(context, spot.id, 1)) },
                                 enabled = index < spots.lastIndex,
                                 modifier = Modifier.size(24.dp),
                             ) {
-                                Icon(Icons.Outlined.ArrowDownward, "Move down", Modifier.size(15.dp))
+                                Icon(Icons.Outlined.ArrowDownward, stringResource(R.string.as_move_down), Modifier.size(15.dp))
                             }
                         }
 
@@ -135,7 +137,7 @@ fun SavedFavouritesSheet(
                             modifier = Modifier.size(44.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(icon.vector, "Change icon for ${spot.name}", tint = tint)
+                                Icon(icon.vector, stringResource(R.string.as_change_icon_for, spot.name), tint = tint)
                             }
                         }
 
@@ -162,7 +164,7 @@ fun SavedFavouritesSheet(
                             onClick = { renamingSpot = spot; renameDraft = spot.name },
                             modifier = Modifier.size(34.dp),
                         ) {
-                            Icon(Icons.Outlined.Edit, "Rename ${spot.name}", Modifier.size(18.dp))
+                            Icon(Icons.Outlined.Edit, stringResource(R.string.as_rename_name, spot.name), Modifier.size(18.dp))
                         }
                         IconButton(
                             onClick = { onSpotsChanged(SavedSpotsStore.remove(context, spot.id)) },
@@ -170,7 +172,7 @@ fun SavedFavouritesSheet(
                         ) {
                             Icon(
                                 Icons.Outlined.Delete,
-                                "Remove ${spot.name}",
+                                stringResource(R.string.as_remove_name, spot.name),
                                 Modifier.size(18.dp),
                                 tint = MaterialTheme.colorScheme.error,
                             )
@@ -187,7 +189,7 @@ fun SavedFavouritesSheet(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    "Icon for ${spot.name}",
+                                    stringResource(R.string.as_icon_for, spot.name),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -227,20 +229,20 @@ fun SavedFavouritesSheet(
         ) {
             Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Add spot from map")
+            Text(stringResource(R.string.as_add_spot_from_map))
         }
     }
 
     renamingSpot?.let { target ->
         AlertDialog(
             onDismissRequest = { renamingSpot = null },
-            title = { Text("Rename spot") },
+            title = { Text(stringResource(R.string.as_rename_spot)) },
             text = {
                 OutlinedTextField(
                     value = renameDraft,
                     onValueChange = { renameDraft = it.take(48) },
                     singleLine = true,
-                    label = { Text("Name") },
+                    label = { Text(stringResource(R.string.library_name)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             },
@@ -251,10 +253,10 @@ fun SavedFavouritesSheet(
                         onSpotsChanged(SavedSpotsStore.rename(context, target.id, renameDraft))
                         renamingSpot = null
                     },
-                ) { Text("Save") }
+                ) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { renamingSpot = null }) { Text("Cancel") }
+                TextButton(onClick = { renamingSpot = null }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }

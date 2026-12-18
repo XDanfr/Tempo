@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { addDaysIso, collectionOwnAppearance, displayDate, isoDayOfWeek, minuteLabel, todayIsoLocal } from "../core/model";
 import { compareTimetablesDate, scheduleLanes, ScheduleResolver } from "../core/schedule";
 import { argbToHex, breakAccentArgb, subjectForeground, subjectOutline } from "../design/theme";
+import { useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
 import { ModalSheet } from "../components/ModalSheet";
 import { SubjectIconSvg } from "../components/SubjectIconSvg";
@@ -9,6 +10,7 @@ import { SubjectIconSvg } from "../components/SubjectIconSvg";
 const WEEKDAYS_INITIAL = ["M", "T", "W", "T", "F", "S", "S"];
 
 export function ComparisonScreen({ navigate: _navigate }: { navigate: (to: string) => void }) {
+  const { t } = useI18n();
   const { collection } = useTempoStore();
   const tables = collection?.timetables ?? [];
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
@@ -115,18 +117,18 @@ export function ComparisonScreen({ navigate: _navigate }: { navigate: (to: strin
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
         <div>
           <p className="tempo-muted" style={{ margin: 0, fontSize: 14 }}>
-            {displayDate(dateIso)} · {sharedFrees.length > 0 ? `${totalSharedMinutes} min shared free` : "No shared free intervals"}
+            {displayDate(dateIso)} · {sharedFrees.length > 0 ? t("ws_compare_shared_free_min", { mins: totalSharedMinutes }) : t("ws_compare_no_shared_free")}
           </p>
         </div>
         <button type="button" className="tempo-pill-btn tonal" onClick={() => setChooseOpen(true)}>
-          Choose ({chosen.length})
+          {t("ws_compare_choose_count", { count: chosen.length })}
         </button>
       </div>
 
       {/* 7-day Mon-Sun bar + date stepper */}
       <div className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-          <button type="button" className="tempo-icon-pill" aria-label="Previous day" onClick={() => setDateIso(addDaysIso(dateIso, -1))}>
+          <button type="button" className="tempo-icon-pill" aria-label={t("ws_compare_prev_day")} onClick={() => setDateIso(addDaysIso(dateIso, -1))}>
             ‹
           </button>
           <div className="tempo-week-strip" style={{ flex: 1 }}>
@@ -145,7 +147,7 @@ export function ComparisonScreen({ navigate: _navigate }: { navigate: (to: strin
               );
             })}
           </div>
-          <button type="button" className="tempo-icon-pill" aria-label="Next day" onClick={() => setDateIso(addDaysIso(dateIso, 1))}>
+          <button type="button" className="tempo-icon-pill" aria-label={t("ws_compare_next_day")} onClick={() => setDateIso(addDaysIso(dateIso, 1))}>
             ›
           </button>
         </div>
@@ -160,10 +162,10 @@ export function ComparisonScreen({ navigate: _navigate }: { navigate: (to: strin
           />
           <div className="tempo-segmented">
             <button type="button" className={`tempo-segmented-btn ${mode === "side-by-side" ? "is-active" : ""}`} onClick={() => setMode("side-by-side")}>
-              Side-by-side
+              {t("ws_compare_mode_side")}
             </button>
             <button type="button" className={`tempo-segmented-btn ${mode === "together" ? "is-active" : ""}`} onClick={() => setMode("together")}>
-              Together
+              {t("ws_compare_mode_together")}
             </button>
           </div>
         </div>
@@ -171,16 +173,16 @@ export function ComparisonScreen({ navigate: _navigate }: { navigate: (to: strin
 
       {chosen.length < 2 ? (
         <div className="tempo-bento-card">
-          <strong>Select at least 2 timetables</strong>
+          <strong>{t("ws_compare_need_two_title")}</strong>
           <p className="tempo-muted" style={{ margin: "4px 0 0" }}>
-            Tap Choose above to compare schedules and spot shared free time.
+            {t("ws_compare_need_two_desc")}
           </p>
         </div>
       ) : mode === "together" ? (
         <div className="tempo-timeline">
           {togetherAgenda.length === 0 ? (
             <div className="tempo-bento-card">
-              <p className="tempo-muted" style={{ margin: 0 }}>Nothing scheduled on this date across selected timetables.</p>
+              <p className="tempo-muted" style={{ margin: 0 }}>{t("ws_compare_nothing_scheduled")}</p>
             </div>
           ) : (
             togetherAgenda.map((item, idx) =>
@@ -198,7 +200,7 @@ export function ComparisonScreen({ navigate: _navigate }: { navigate: (to: strin
                     fontWeight: 700,
                   }}
                 >
-                  <span>Free together</span>
+                  <span>{t("ws_compare_free_together")}</span>
                   <span>{minuteLabel(item.start)}–{minuteLabel(item.end)} ({item.end - item.start}m)</span>
                 </div>
               ) : (
@@ -346,7 +348,7 @@ export function ComparisonScreen({ navigate: _navigate }: { navigate: (to: strin
         </div>
       )}
 
-      <ModalSheet open={chooseOpen} onClose={() => setChooseOpen(false)} title="Choose timetables">
+      <ModalSheet open={chooseOpen} onClose={() => setChooseOpen(false)} title={t("ws_compare_choose_title")}>
         <div className="tempo-settings-list">
           {tables.map((t) => {
             const sel = selectedIds.includes(t.id);

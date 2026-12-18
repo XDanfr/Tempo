@@ -13,16 +13,22 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
+import cc.xdan.tempo.i18n.LocaleStore
+import cc.xdan.tempo.i18n.labelRes
+import cc.xdan.tempo.i18n.languageOptionLabel
+import cc.xdan.tempo.i18n.weekdayNameRes
+import cc.xdan.tempo.i18n.weekdayShortRes
 import cc.xdan.tempo.model.*
 
 enum class SettingsPage(val label: String) {
-    APPEARANCE("Appearance"), CELEBRATIONS("Progress"), UPDATES("Updates"),
+    APPEARANCE("Appearance"), CELEBRATIONS("Progress"), LANGUAGE("Language"), UPDATES("Updates"),
     SCHEDULE("Dates and weeks"), HOURS("Day hours"), PERIODS("Periods")
 }
-
-private fun ProgressMode.label() = when (this) { ProgressMode.OFF -> "Off"; ProgressMode.CELEBRATIONS -> "Celebrations"; ProgressMode.STREAKS -> "Streaks and XP" }
 
 /**
  * Settings as a list of pages: app-wide settings first, then the open timetable's own. Timetables
@@ -34,6 +40,8 @@ fun SettingsScreen(timetable: Timetable, update: ((Timetable) -> Timetable) -> U
     appearance: Appearance = timetable.appearance, setAppearance: (Appearance) -> Unit = { a -> update { it.copy(appearance = a) } }, editable: Boolean = true,
     initialPage: SettingsPage? = null,
     onPageChange: (SettingsPage?) -> Unit = {}) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val selectedLanguageTag = remember { LocaleStore.getSelectedTag(context) }
     var editingDay by remember { mutableStateOf<DayHours?>(null) }
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(initialPage) }
     LaunchedEffect(page) { onPageChange(page) }
@@ -43,21 +51,24 @@ fun SettingsScreen(timetable: Timetable, update: ((Timetable) -> Timetable) -> U
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 12.dp)) {
         if (currentPage == null) {
             item {
-                SettingsHeader("App")
-                SettingsRow(Icons.Outlined.Palette, "Appearance", appearance.selectedPreset.label()) { page = SettingsPage.APPEARANCE }
-                SettingsRow(Icons.Outlined.Celebration, "Progress", progress.label()) { page = SettingsPage.CELEBRATIONS }
-                SettingsRow(Icons.Outlined.SystemUpdate, "Updates") { page = SettingsPage.UPDATES }
+                SettingsHeader(stringResource(R.string.settings_section_app))
+                SettingsRow(Icons.Outlined.Palette, stringResource(R.string.settings_appearance), stringResource(appearance.selectedPreset.labelRes())) { page = SettingsPage.APPEARANCE }
+                SettingsRow(Icons.Outlined.Celebration, stringResource(R.string.settings_progress), stringResource(progress.labelRes())) { page = SettingsPage.CELEBRATIONS }
+                SettingsRow(Icons.Outlined.Translate, stringResource(R.string.settings_language), languageOptionLabel(selectedLanguageTag)) { page = SettingsPage.LANGUAGE }
+                SettingsRow(Icons.Outlined.SystemUpdate, stringResource(R.string.settings_updates)) { page = SettingsPage.UPDATES }
             }
             if (editable) item {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 SettingsHeader(timetable.name)
-                ListItem(headlineContent = { Text("Timetable for") }, leadingContent = { Icon(Icons.Outlined.Category, null) },
+                ListItem(headlineContent = { Text(stringResource(R.string.settings_timetable_for)) }, leadingContent = { Icon(Icons.Outlined.Category, null) },
                     colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent), modifier = Modifier.padding(horizontal = 4.dp))
                 FlowChoice(timetable.purpose) { purpose -> update { it.copy(purpose = purpose) } }
-                SettingsRow(Icons.Outlined.CalendarMonth, "Dates and weeks", if (timetable.cycle.weeks > 1) "${timetable.cycle.weeks}-week cycle" else null) { page = SettingsPage.SCHEDULE }
-                SettingsRow(Icons.Outlined.Schedule, "Day hours", timetable.days.sortedBy { it.day }.let { days ->
-                    if (days.isEmpty()) "Off" else days.joinToString(" ") { weekdayNames[it.day - 1].take(3) } }) { page = SettingsPage.HOURS }
-                SettingsRow(Icons.Outlined.ViewAgenda, "Periods", if (timetable.periods.isEmpty()) "Off" else countLabel(timetable.periods.size, "period")) { page = SettingsPage.PERIODS }
+                SettingsRow(Icons.Outlined.CalendarMonth, stringResource(R.string.settings_schedule), if (timetable.cycle.weeks > 1) stringResource(R.string.settings_cycle_weeks, timetable.cycle.weeks) else null) { page = SettingsPage.SCHEDULE }
+                val hoursSummary = timetable.days.sortedBy { it.day }.let { days ->
+                    if (days.isEmpty()) stringResource(R.string.action_off) else days.joinToString(" ") { context.getString(weekdayShortRes(it.day)) }
+                }
+                SettingsRow(Icons.Outlined.Schedule, stringResource(R.string.settings_hours), hoursSummary) { page = SettingsPage.HOURS }
+                SettingsRow(Icons.Outlined.ViewAgenda, stringResource(R.string.settings_periods), if (timetable.periods.isEmpty()) stringResource(R.string.action_off) else pluralStringResource(R.plurals.count_periods, timetable.periods.size, timetable.periods.size)) { page = SettingsPage.PERIODS }
             }
             item { HorizontalDivider(Modifier.padding(vertical = 8.dp)); Box(Modifier.padding(horizontal = 20.dp)) { AboutTempo() } }
         }
@@ -67,18 +78,39 @@ fun SettingsScreen(timetable: Timetable, update: ((Timetable) -> Timetable) -> U
             SettingsPage.CELEBRATIONS -> item {
                 ProgressMode.entries.forEach { mode ->
                     SettingsRow(when (mode) { ProgressMode.OFF -> Icons.Outlined.DoNotDisturbOn; ProgressMode.CELEBRATIONS -> Icons.Outlined.Celebration; ProgressMode.STREAKS -> Icons.Outlined.LocalFireDepartment },
-                        mode.label(), chevron = false, trailing = { RadioButton(progress == mode, null) }) { setProgress(mode) }
+                        stringResource(mode.labelRes()), chevron = false, trailing = { RadioButton(progress == mode, null) }) { setProgress(mode) }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                SettingsRow(Icons.Outlined.EmojiEvents, "Achievement notices", chevron = false, enabled = progress != ProgressMode.OFF,
+                SettingsRow(Icons.Outlined.EmojiEvents, stringResource(R.string.settings_achievement_notices), chevron = false, enabled = progress != ProgressMode.OFF,
                     trailing = { Switch(achievements && progress != ProgressMode.OFF, null, enabled = progress != ProgressMode.OFF) }) { setAchievements(!achievements) }
+            }
+            SettingsPage.LANGUAGE -> item {
+                Text(
+                    stringResource(R.string.language_description),
+                    Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                LocaleStore.supportedOptions.forEach { option ->
+                    val label = languageOptionLabel(option.tag)
+                    SettingsRow(
+                        icon = if (option.tag.isEmpty()) Icons.Outlined.Language else Icons.Outlined.Translate,
+                        title = label,
+                        chevron = false,
+                        trailing = { RadioButton(selectedLanguageTag == option.tag, null) },
+                    ) {
+                        if (selectedLanguageTag != option.tag) {
+                            LocaleStore.setSelectedTag(context, option.tag)
+                        }
+                    }
+                }
             }
             SettingsPage.UPDATES -> item { Box(padded) { UpdateControls(openUpdate) } }
             SettingsPage.SCHEDULE -> item { DatedScheduleSettings(timetable, update) }
             SettingsPage.HOURS -> item {
                 (1..7).forEach { day ->
                     val hours = timetable.days.firstOrNull { it.day == day }
-                    SettingsRow(null, weekdayNames[day - 1], hours?.let { "${minuteLabel(it.time.start)}–${minuteLabel(it.time.end)}" } ?: "Off", chevron = false,
+                    SettingsRow(null, stringResource(weekdayNameRes(day)), hours?.let { "${minuteLabel(it.time.start)}–${minuteLabel(it.time.end)}" } ?: stringResource(R.string.action_off), chevron = false,
                         trailing = { Row(Modifier.height(32.dp), verticalAlignment = Alignment.CenterVertically) {
                             // The divider separates the tappable hours from the on/off switch.
                             VerticalDivider(Modifier.padding(end = 16.dp))
@@ -122,7 +154,7 @@ fun SettingsRow(icon: ImageVector?, title: String, value: String? = null, enable
 private fun FlowChoice(selected: TimetablePurpose?, choose: (TimetablePurpose) -> Unit) {
     FlowRow(Modifier.padding(start = 60.dp, end = 20.dp, bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TimetablePurpose.entries.forEach { purpose ->
-            FilterChip(selected == purpose, { choose(purpose) }, label = { Text(purpose.label) })
+            FilterChip(selected == purpose, { choose(purpose) }, label = { Text(stringResource(purpose.labelRes())) })
         }
     }
 }
@@ -132,7 +164,7 @@ private fun HoursEditor(hours: DayHours, dismiss: () -> Unit, save: (DayHours) -
     var start by rememberSaveable { mutableStateOf(minuteLabel(hours.time.start)) }
     var end by rememberSaveable { mutableStateOf(minuteLabel(hours.time.end)) }
     val time = validSpan(start, end)
-    EditorSheet("${weekdayNames[hours.day - 1]} hours", dismiss, confirm = { time?.let { save(hours.copy(time = it)) } }, enabled = time != null, compact = true) {
+    EditorSheet(stringResource(R.string.settings_day_hours_title, stringResource(weekdayNameRes(hours.day))), dismiss, confirm = { time?.let { save(hours.copy(time = it)) } }, enabled = time != null, compact = true) {
         TimeFields(start, end, { start = it }, { end = it })
     }
 }

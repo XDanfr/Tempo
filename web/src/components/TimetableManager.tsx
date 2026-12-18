@@ -5,6 +5,7 @@ import { decryptShare, parseShareLink } from "../core/crypto";
 import { activeTimetable, currentMinuteLocal, Timetable, todayIsoLocal } from "../core/model";
 import { overview } from "../core/schedule";
 import { fetchShareCiphertext, ShareStore } from "../services/shareSync";
+import { useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
 import { avatarPastelColour, CheckIcon, LinkIcon, PersonIcon } from "./Icons";
 import { ModalSheet } from "./ModalSheet";
@@ -17,6 +18,7 @@ interface TimetableManagerProps {
 }
 
 export function TimetableManager({ open, onClose, navigate }: TimetableManagerProps) {
+  const { t } = useI18n();
   const {
     collection,
     select,
@@ -62,9 +64,9 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
       a.click();
       URL.revokeObjectURL(url);
       recordAchievementEvent("SAFE_KEEPING");
-      info(`Exported ${active.name}`);
+      info(t("wh_exported_name", { name: active.name }));
     } catch (e) {
-      showError(e instanceof Error ? e.message : "Could not export timetable.");
+      showError(e instanceof Error ? e.message : t("wh_export_error"));
     }
   };
 
@@ -74,14 +76,14 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
       const bytes = new Uint8Array(await file.arrayBuffer());
       setImportPreview(decodeTransferBytes(bytes));
     } catch (e) {
-      showError(e instanceof Error ? e.message : "Could not import this .tempo.json file.");
+      showError(e instanceof Error ? e.message : t("wh_import_error"));
     }
   };
 
   const handleAddFromLink = async () => {
     const parsed = parseShareLink(linkInput.trim());
     if (!parsed) {
-      showError("Paste a complete Tempo share link including #k=…");
+      showError(t("wh_paste_complete_link"));
       return;
     }
     setLinkBusy(true);
@@ -101,9 +103,9 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
       if (saved) await ShareStore.follow(saved.id, parsed, 0);
       setLinkModalOpen(false);
       setLinkInput("");
-      info(`Added ${table.person}'s timetable`);
+      info(t("wh_added_person_timetable", { name: table.person ?? table.name }));
     } catch (e) {
-      showError(e instanceof Error ? e.message : "Could not open share link.");
+      showError(e instanceof Error ? e.message : t("wh_open_link_error"));
     } finally {
       setLinkBusy(false);
     }
@@ -114,8 +116,8 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
       <ModalSheet
         open={open}
         onClose={() => { setConfirmDeleteId(null); onClose(); }}
-        title="Your timetables"
-        subtitle="Switch, create, share, or import schedules"
+        title={t("wh_your_timetables")}
+        subtitle={t("wh_your_timetables_subtitle")}
         footer={
           <>
             <button
@@ -126,17 +128,17 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                 navigate("/friends");
               }}
             >
-              Share with friends &amp; groups
+              {t("wh_share_with_friends")}
             </button>
             <button type="button" className="tempo-pill-btn outlined" onClick={() => setLinkModalOpen(true)}>
               <LinkIcon size={15} />
-              <span>Add from link</span>
+              <span>{t("wh_add_from_link")}</span>
             </button>
             <button type="button" className="tempo-pill-btn outlined" onClick={() => fileRef.current?.click()}>
-              Import file
+              {t("wh_import_file")}
             </button>
             <button type="button" className="tempo-pill-btn outlined" onClick={handleExport}>
-              Export file
+              {t("wh_export_file")}
             </button>
             {collection.timetables.length >= 2 && (
               <button
@@ -147,7 +149,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                   navigate("/compare");
                 }}
               >
-                Compare
+                {t("wh_compare")}
               </button>
             )}
           </>
@@ -167,7 +169,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
         <div style={{ display: "flex", gap: 8 }}>
           <input
             className="tempo-input"
-            placeholder="New timetable name…"
+            placeholder={t("wh_new_timetable_placeholder")}
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             onKeyDown={(e) => {
@@ -186,7 +188,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
               setNewName("");
             }}
           >
-            New
+            {t("wh_new")}
           </button>
         </div>
 
@@ -219,12 +221,12 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                           setRenamingId(null);
                         }}
                       >
-                        Save
+                        {t("action_save")}
                       </button>
                     </div>
                   ) : personEditId === entry.id ? (
                     <div style={{ display: "flex", gap: 6, flex: 1 }}>
-                      <input className="tempo-input" placeholder="Person's name…" value={personName} onChange={(e) => setPersonName(e.target.value)} />
+                      <input className="tempo-input" placeholder={t("wh_person_name_placeholder")} value={personName} onChange={(e) => setPersonName(e.target.value)} />
                       <button
                         type="button"
                         className="tempo-pill-btn"
@@ -233,7 +235,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                           setPersonEditId(null);
                         }}
                       >
-                        Save
+                        {t("action_save")}
                       </button>
                     </div>
                   ) : (
@@ -260,7 +262,10 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                       <div>
                         <div style={{ fontWeight: 700 }}>{entry.timetable.name}</div>
                         <div style={{ fontSize: 12, opacity: 0.78 }}>
-                          {entry.timetable.subjects.length} subjects · {entry.timetable.sessions.length} sessions
+                          {t("wh_subjects_sessions_count", {
+                            subjects: entry.timetable.subjects.length,
+                            sessions: entry.timetable.sessions.length,
+                          })}
                         </div>
                       </div>
                     </button>
@@ -268,16 +273,16 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
 
                   <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                     <button type="button" className="tempo-choice-chip" onClick={() => setShareTarget({ id: entry.id, timetable: entry.timetable })}>
-                      Share link…
+                      {t("wh_share_link_ellipsis")}
                     </button>
                     <button type="button" className="tempo-choice-chip" onClick={() => { setRenamingId(entry.id); setRenameText(entry.timetable.name); }}>
-                      Rename
+                      {t("action_rename")}
                     </button>
                     <button type="button" className="tempo-choice-chip" onClick={() => { setPersonEditId(entry.id); setPersonName(""); }}>
-                      Someone else&apos;s…
+                      {t("wh_someone_elses")}
                     </button>
                     <button type="button" className="tempo-choice-chip" onClick={() => void duplicate(entry.id)}>
-                      Duplicate
+                      {t("action_duplicate")}
                     </button>
                     {ownTables.length > 1 && (
                       confirmDeleteId === entry.id ? (
@@ -290,7 +295,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                             setConfirmDeleteId(null);
                           }}
                         >
-                          Confirm delete
+                          {t("library_confirm_delete")}
                         </button>
                       ) : (
                         <button
@@ -299,7 +304,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                           style={{ color: "var(--md-sys-color-error)" }}
                           onClick={() => setConfirmDeleteId(entry.id)}
                         >
-                          Delete
+                          {t("action_delete")}
                         </button>
                       )
                     )}
@@ -312,19 +317,19 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
 
         {peopleTables.length > 0 && (
           <>
-            <div className="tempo-field-label" style={{ marginTop: 4 }}>Friends&apos; timetables</div>
+            <div className="tempo-field-label" style={{ marginTop: 4 }}>{t("wh_friends_timetables")}</div>
             <div className="tempo-settings-list">
               {peopleTables.map((entry) => {
                 const name = entry.timetable.person || entry.timetable.name;
                 const ov = overview(entry.timetable, todayIso, minute);
                 const liveText =
                   ov.current?.kind === "lesson"
-                    ? `In ${ov.current.subject.name}`
+                    ? t("wh_in_subject", { name: ov.current.subject.name })
                     : ov.current?.kind === "break"
-                      ? `On ${ov.current.scheduled.name}`
+                      ? t("wh_on_break", { name: ov.current.scheduled.name })
                       : ov.current?.kind === "free"
-                        ? "Free right now"
-                        : "View-only";
+                        ? t("wh_free_right_now")
+                        : t("wh_view_only");
 
                 return (
                   <div key={entry.id} className="tempo-settings-row" style={{ cursor: "default" }}>
@@ -363,7 +368,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                       className="tempo-choice-chip"
                       onClick={() => void setTimetablePerson(entry.id, null)}
                     >
-                      Mark as mine
+                      {t("wh_mark_as_mine")}
                     </button>
                     <button
                       type="button"
@@ -371,7 +376,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                       style={{ color: "var(--md-sys-color-error)" }}
                       onClick={() => void remove(entry.id)}
                     >
-                      Remove
+                      {t("wh_remove")}
                     </button>
                   </div>
                 );
@@ -384,19 +389,19 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
       <ModalSheet
         open={linkModalOpen}
         onClose={() => setLinkModalOpen(false)}
-        title="Add from link"
-        subtitle="Paste a Tempo share URL (including #k=…)"
+        title={t("wh_add_from_link")}
+        subtitle={t("wh_add_from_link_subtitle")}
         footer={
           <>
-            <button type="button" className="tempo-pill-btn outlined" onClick={() => setLinkModalOpen(false)}>Cancel</button>
+            <button type="button" className="tempo-pill-btn outlined" onClick={() => setLinkModalOpen(false)}>{t("action_cancel")}</button>
             <button type="button" className="tempo-pill-btn" disabled={linkBusy || !linkInput.trim()} onClick={() => void handleAddFromLink()}>
-              {linkBusy ? "Adding…" : "Add timetable"}
+              {linkBusy ? t("wh_adding") : t("wh_add_timetable")}
             </button>
           </>
         }
       >
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="add-link-input">Share link</label>
+          <label className="tempo-field-label" htmlFor="add-link-input">{t("wh_share_link_label")}</label>
           <input
             id="add-link-input"
             className="tempo-input"
@@ -410,8 +415,16 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
       <ModalSheet
         open={importPreview !== null}
         onClose={() => setImportPreview(null)}
-        title="Import preview"
-        subtitle={importPreview ? `${importPreview.name} · ${importPreview.subjects.length} subjects · ${importPreview.sessions.length} sessions` : undefined}
+        title={t("wh_import_preview")}
+        subtitle={
+          importPreview
+            ? t("wh_import_preview_subtitle", {
+                name: importPreview.name,
+                subjects: importPreview.subjects.length,
+                sessions: importPreview.sessions.length,
+              })
+            : undefined
+        }
         footer={
           importPreview && (
             <>
@@ -425,7 +438,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                   onClose();
                 }}
               >
-                Replace active
+                {t("wh_replace_active")}
               </button>
               <button
                 type="button"
@@ -437,15 +450,15 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                   onClose();
                 }}
               >
-                Import as new
+                {t("wh_import_as_new")}
               </button>
             </>
           )
         }
       >
         <p style={{ margin: 0 }}>
-          Validated <strong>{importPreview?.name}</strong>. Choose whether to add it as a separate timetable or replace{" "}
-          <strong>{active.name}</strong>.
+          {t("wh_import_preview_body_1")} <strong>{importPreview?.name}</strong>.{" "}
+          {t("wh_import_preview_body_2")} <strong>{active.name}</strong>.
         </p>
       </ModalSheet>
 

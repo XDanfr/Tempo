@@ -9,7 +9,10 @@ import cc.xdan.tempo.model.*
 import cc.xdan.tempo.schedule.ScheduleResolver
 import cc.xdan.tempo.schedule.splitSession
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
+import cc.xdan.tempo.i18n.weekdayNameRes
 import java.util.UUID
 
 @Composable
@@ -18,9 +21,9 @@ fun SessionEditor(timetable: Timetable, existing: Session?, initialDay: Int, ini
     initialCycleWeek: Int = 1, dated: Boolean = false, onSplit: (List<Session>) -> Unit = {}, scopeControls: (@Composable () -> Unit)? = null) {
     var addingSubject by remember { mutableStateOf(false) }
     if (timetable.subjects.isEmpty()) {
-        EditorSheet("Your first session", onDismiss) {
-            Text("Add a subject or work activity, then schedule it here.")
-            Button(onClick = { addingSubject = true }) { Text("Add subject / activity") }
+        EditorSheet(stringResource(R.string.ap_session_first_title), onDismiss) {
+            Text(stringResource(R.string.ap_session_first_body))
+            Button(onClick = { addingSubject = true }) { Text(stringResource(R.string.ap_session_add_subject_activity)) }
         }
         if (addingSubject) SubjectEditor(null, 0, { addingSubject = false }, { onAddSubject(it); addingSubject = false }, {})
         return
@@ -32,8 +35,8 @@ fun SessionEditor(timetable: Timetable, existing: Session?, initialDay: Int, ini
     if (quick) {
         val quickDay = initialDay
         val quickWeek = if (dated || timetable.cycle.weeks <= 1) null else initialCycleWeek
-        EditorSheet("Add a ${timetable.sessionWord} on ${weekdayNames[quickDay - 1]}", onDismiss) {
-            Text("Pick what it is. It goes in the next free slot, and you can tap it to change the time or room.",
+        EditorSheet(stringResource(R.string.ap_session_quick_title, timetable.sessionWord, stringResource(weekdayNameRes(quickDay))), onDismiss) {
+            Text(stringResource(R.string.ap_session_quick_body),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             @OptIn(ExperimentalLayoutApi::class)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -48,10 +51,10 @@ fun SessionEditor(timetable: Timetable, existing: Session?, initialDay: Int, ini
                         }
                     }
                 }
-                AssistChip(onClick = { addingSubject = true }, label = { Text("New") }, leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.Add, null) },
+                AssistChip(onClick = { addingSubject = true }, label = { Text(stringResource(R.string.ap_common_new)) }, leadingIcon = { Icon(androidx.compose.material.icons.Icons.Outlined.Add, null) },
                     modifier = Modifier.height(44.dp))
             }
-            TextButton(onClick = { quick = false }) { Text("Set time and details instead") }
+            TextButton(onClick = { quick = false }) { Text(stringResource(R.string.ap_session_set_time_details)) }
         }
         if (addingSubject) SubjectEditor(null, 0, { addingSubject = false }, { onAddSubject(it); addingSubject = false }, {})
         return
@@ -69,35 +72,39 @@ fun SessionEditor(timetable: Timetable, existing: Session?, initialDay: Int, ini
     val overlapsSession = candidate != null && ScheduleResolver.conflicts(timetable.sessions.filterNot { it.id == id } + candidate).any { it.first.id == id || it.second.id == id }
     val overlapsBreak = time != null && timetable.breaks.any { day in it.days && (week == 0 || it.cycleWeek == null || week == it.cycleWeek) && time.start < it.time.end && it.time.start < time.end }
     val initial = remember { candidate }
-    EditorSheet(if (existing == null) "Add ${timetable.sessionWord}" else "Edit ${timetable.sessionWord}", onDismiss,
+    val dayLabels = (1..7).associateWith { stringResource(weekdayNameRes(it)) }
+    val everyWeekLabel = stringResource(R.string.ap_common_every_week)
+    val weekLabels = (1..timetable.cycle.weeks).associateWith { stringResource(R.string.ap_common_week_n, it) }
+    val customTimesLabel = stringResource(R.string.ap_session_custom_times)
+    EditorSheet(if (existing == null) stringResource(R.string.ap_session_add_word, timetable.sessionWord) else stringResource(R.string.ap_session_edit_word, timetable.sessionWord), onDismiss,
         confirm = { candidate?.let(onSave) }, enabled = candidate != null, dirty = candidate != initial) {
         scopeControls?.invoke()
-        SubjectPickerField("Subject / activity", subject, timetable.subjects) { subject = it }
+        SubjectPickerField(stringResource(R.string.ap_session_subject_activity), subject, timetable.subjects) { subject = it }
         if (dated) {
-            if (scopeControls == null) Text("Only this date. Recurring weeks stay unchanged.")
+            if (scopeControls == null) Text(stringResource(R.string.ap_session_only_this_date))
         } else {
-            ChoiceField("Day", day, (1..7).toList(), { weekdayNames[it - 1] }, { day = it })
-            if (timetable.cycle.weeks > 1) ChoiceField("Cycle week", week, (0..timetable.cycle.weeks).toList(), { if (it == 0) "Every week" else "Week $it" }, { week = it })
+            ChoiceField(stringResource(R.string.ap_common_day), day, (1..7).toList(), { dayLabels.getValue(it) }, { day = it })
+            if (timetable.cycle.weeks > 1) ChoiceField(stringResource(R.string.ap_common_cycle_week), week, (0..timetable.cycle.weeks).toList(), { if (it == 0) everyWeekLabel else weekLabels.getValue(it) }, { week = it })
         }
         if (timetable.periods.isNotEmpty()) {
             val selected = timetable.periods.firstOrNull { it.time == time }?.id ?: "custom"
-            ChoiceField("Usual period", selected, listOf("custom") + timetable.periods.map { it.id }, { key ->
-                timetable.periods.firstOrNull { it.id == key }?.let { "${it.name} · ${minuteLabel(it.time.start)}–${minuteLabel(it.time.end)}" } ?: "Custom times"
+            ChoiceField(stringResource(R.string.ap_session_usual_period), selected, listOf("custom") + timetable.periods.map { it.id }, { key ->
+                timetable.periods.firstOrNull { it.id == key }?.let { "${it.name} · ${minuteLabel(it.time.start)}–${minuteLabel(it.time.end)}" } ?: customTimesLabel
             }, { key -> timetable.periods.firstOrNull { it.id == key }?.let { start = minuteLabel(it.time.start); end = minuteLabel(it.time.end); if (location.isBlank() && it.location.isNotBlank()) location = it.location } })
         }
         TimeFields(start, end, { start = it }, { end = it })
-        if (overlapsSession || overlapsBreak) Text("Overlaps another session or break. Keep it if intentional.", color = MaterialTheme.colorScheme.error)
+        if (overlapsSession || overlapsBreak) Text(stringResource(R.string.ap_session_overlap_warning), color = MaterialTheme.colorScheme.error)
         val hours = timetable.days.firstOrNull { it.day == day }?.time
-        if (time != null && (hours == null || time.start < hours.start || time.end > hours.end)) Text("Outside the configured day hours; this session will still appear.", style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(location, { location = it }, label = { Text("Room / location override") }, placeholder = { Text(timetable.subjects.first { it.id == subject }.location) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+        if (time != null && (hours == null || time.start < hours.start || time.end > hours.end)) Text(stringResource(R.string.ap_session_outside_hours), style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(location, { location = it }, label = { Text(stringResource(R.string.ap_session_location_override)) }, placeholder = { Text(timetable.subjects.first { it.id == subject }.location) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(notes, { notes = it }, label = { Text(stringResource(R.string.ap_session_notes)) }, minLines = 2, modifier = Modifier.fillMaxWidth())
         if (existing != null) {
-            OutlinedButton(onClick = { candidate?.let { onSave(it.copy(id = UUID.randomUUID().toString())) } }, enabled = candidate != null) { Text("Duplicate session") }
-            TimeField("Split at", splitAt, { splitAt = it })
+            OutlinedButton(onClick = { candidate?.let { onSave(it.copy(id = UUID.randomUUID().toString())) } }, enabled = candidate != null) { Text(stringResource(R.string.ap_session_duplicate)) }
+            TimeField(stringResource(R.string.ap_session_split_at), splitAt, { splitAt = it })
             val minute = parseMinute(splitAt)
             OutlinedButton(onClick = { candidate?.let { onSplit(splitSession(it, minute!!, UUID.randomUUID().toString())) } },
-                enabled = candidate != null && minute != null && minute > candidate.time.start && minute < candidate.time.end) { Text("Split session") }
-            DeleteButton("Delete session", { onDelete(id) })
+                enabled = candidate != null && minute != null && minute > candidate.time.start && minute < candidate.time.end) { Text(stringResource(R.string.ap_session_split)) }
+            DeleteButton(stringResource(R.string.ap_session_delete), { onDelete(id) })
         }
     }
 }

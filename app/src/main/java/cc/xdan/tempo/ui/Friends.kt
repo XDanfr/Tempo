@@ -11,9 +11,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.account.*
 import cc.xdan.tempo.data.ShareCrypto
 import cc.xdan.tempo.data.ShareOptions
@@ -65,19 +67,19 @@ fun FriendsCard(account: SignedIn, collection: TimetableCollection?, profileName
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.padding(top = 8.dp)) {
         Column(Modifier.fillMaxWidth().padding(vertical = 14.dp)) {
             Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Friends", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.friends_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (busy) LoadingIndicator(Modifier.size(28.dp))
             }
             error?.let { Text(it, Modifier.padding(horizontal = 18.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             friends?.incoming?.forEach { request ->
-                val name = request.profile?.name?.ifBlank { null } ?: "Someone"
-                ListItem(headlineContent = { Text(name) }, supportingContent = { Text("Wants to be friends") },
+                val name = request.profile?.name?.ifBlank { null } ?: stringResource(R.string.as_someone)
+                ListItem(headlineContent = { Text(name) }, supportingContent = { Text(stringResource(R.string.as_wants_friends)) },
                     leadingContent = { PersonAvatar(name) },
                     trailingContent = { Row {
                         TextButton(onClick = { act {
                             Accounts.removeFriend(account, request.accountId)
                             KeyExchange.clearKeyExchangeStateForPeer(context, account, request.accountId)
-                        } }) { Text("Decline") }
+                        } }) { Text(stringResource(R.string.as_decline)) }
                         FilledTonalButton(onClick = { act {
                             // Fill gaps only: never overwrite an existing key.
                             if (!FriendStore.keys(context).containsKey(request.accountId)) {
@@ -96,20 +98,20 @@ fun FriendsCard(account: SignedIn, collection: TimetableCollection?, profileName
                                 context, account, request.accountId, request.identityPub, force = true,
                             )
                             runCatching { CloudSync.sync(context) }
-                        } }) { Text("Accept") }
+                        } }) { Text(stringResource(R.string.as_accept)) }
                     } },
                     colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent))
             }
             friends?.friends?.forEach { friend ->
-                val name = friend.profile?.name?.ifBlank { null } ?: "Friend"
+                val name = friend.profile?.name?.ifBlank { null } ?: stringResource(R.string.as_friend)
                 ListItem(headlineContent = { Text(name) },
-                    supportingContent = { Text(friend.profile?.let { p -> "Level ${p.level} · ${p.achievements} achievements" + if (p.link != null) " · shares a timetable" else "" } ?: "Profile not shared yet") },
+                    supportingContent = { Text(friend.profile?.let { p -> if (p.link != null) stringResource(R.string.as_level_achievements_shares, p.level, p.achievements) else stringResource(R.string.as_level_achievements, p.level, p.achievements) } ?: stringResource(R.string.as_profile_not_shared)) },
                     leadingContent = { PersonAvatar(name) },
-                    trailingContent = { IconButton(onClick = { removing = friend }) { Icon(Icons.Outlined.PersonRemove, "Remove $name") } },
+                    trailingContent = { IconButton(onClick = { removing = friend }) { Icon(Icons.Outlined.PersonRemove, stringResource(R.string.as_remove_name, name)) } },
                     colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent))
             }
             if (friends != null && friends!!.friends.isEmpty() && friends!!.incoming.isEmpty())
-                Text("Invite friends to see each other's level and shared frees, without sending links around.",
+                Text(stringResource(R.string.as_friends_card_empty),
                     Modifier.padding(horizontal = 18.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             // Your timetable for friends: the open one if it's yours, otherwise your first.
             val mine = collection?.timetables?.filter { it.timetable.person == null && it.timetable.onboarded }.orEmpty()
@@ -119,31 +121,31 @@ fun FriendsCard(account: SignedIn, collection: TimetableCollection?, profileName
                 else { FriendStore.setSharedTimetable(context, null); sharedId = null; profileChanged() }
             }.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Friends see my timetable", style = MaterialTheme.typography.bodyLarge)
-                    Text((mine.firstOrNull { it.id == sharedId } ?: candidate).timetable.name + " · without rooms or notes", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.as_friends_see_timetable), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.as_without_rooms_notes, (mine.firstOrNull { it.id == sharedId } ?: candidate).timetable.name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(sharedId != null, null)
             }
             Button(onClick = { act {
                 val link = Accounts.invite(account)
                 context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TEXT, "Be my friend on Tempo: $link"), "Invite a friend"))
+                    .putExtra(Intent.EXTRA_TEXT, context.getString(R.string.as_invite_friend_text, link)), context.getString(R.string.as_invite_friend)))
             } }, modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 4.dp)) {
-                Icon(Icons.Outlined.PersonAdd, null); Spacer(Modifier.width(8.dp)); Text("Invite a friend")
+                Icon(Icons.Outlined.PersonAdd, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.as_invite_friend))
             }
         }
     }
     removing?.let { friend ->
-        val name = friend.profile?.name?.ifBlank { null } ?: "this friend"
-        EditorSheet("Remove $name?", { removing = null }) {
-            Text("You'll stop seeing each other's profile, and their shared timetable is removed from this phone.")
+        val name = friend.profile?.name?.ifBlank { null } ?: stringResource(R.string.as_this_friend)
+        EditorSheet(stringResource(R.string.as_remove_name_title, name), { removing = null }) {
+            Text(stringResource(R.string.as_remove_friend_desc))
             Button(onClick = { removing = null; act {
                 Accounts.removeFriend(account, friend.accountId)
                 FriendStore.forget(context, friend.accountId)
                 // Clear key-exchange markers/pin so re-adding them later
                 // re-deposits keys instead of being marker-suppressed.
                 KeyExchange.clearKeyExchangeStateForPeer(context, account, friend.accountId)
-            } }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) { Text("Remove") }
+            } }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError)) { Text(stringResource(R.string.as_remove)) }
         }
     }
 }
@@ -165,15 +167,15 @@ fun FriendInviteSheet(inviteId: String, theirKey: String, dismiss: () -> Unit) {
     var sent by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
-    EditorSheet("Friend invite", dismiss) {
+    EditorSheet(stringResource(R.string.as_friend_invite_title), dismiss) {
         val account = flow.account
         when {
             sent -> {
-                Text("Request sent. You'll see each other's profile once they accept.")
-                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                Text(stringResource(R.string.as_request_sent_desc))
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_done)) }
             }
             account?.vaultKey == null -> {
-                Text("Sign in to your Tempo account to add a friend. No password: one tap with your fingerprint, face or screen lock.")
+                Text(stringResource(R.string.as_sign_in_to_add_friend))
                 (flow.error ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (flow.busy) LoadingIndicator(Modifier.size(36.dp))
                 else {
@@ -185,18 +187,18 @@ fun FriendInviteSheet(inviteId: String, theirKey: String, dismiss: () -> Unit) {
                             modifier = squishWeight(signInPress, base = 1f),
                             interactionSource = signInPress,
                             contentPadding = PaddingValues(horizontal = 12.dp),
-                        ) { Text("Sign in", maxLines = 1, softWrap = false) }
+                        ) { Text(stringResource(R.string.as_sign_in), maxLines = 1, softWrap = false) }
                         OutlinedButton(
                             onClick = flow::createAccount,
                             modifier = squishWeight(createPress, base = 1.55f),
                             interactionSource = createPress,
                             contentPadding = PaddingValues(horizontal = 12.dp),
-                        ) { Text("Create account", maxLines = 1, softWrap = false) }
+                        ) { Text(stringResource(R.string.as_create_account), maxLines = 1, softWrap = false) }
                     }
                 }
             }
             else -> {
-                Text("Send a friend request? Once they accept, you'll see each other's level and any timetable you choose to share.")
+                Text(stringResource(R.string.as_send_request_prompt))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (busy) LoadingIndicator(Modifier.size(36.dp))
                 else Button(onClick = {
@@ -211,7 +213,7 @@ fun FriendInviteSheet(inviteId: String, theirKey: String, dismiss: () -> Unit) {
                             sent = true
                         } catch (e: Exception) { error = e.message } finally { busy = false }
                     }
-                }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PersonAdd, null); Spacer(Modifier.width(8.dp)); Text("Send request") }
+                }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PersonAdd, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.as_send_request)) }
             }
         }
     }
@@ -221,6 +223,7 @@ fun FriendInviteSheet(inviteId: String, theirKey: String, dismiss: () -> Unit) {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun HandleFriendSheet(handle: String, dismiss: () -> Unit) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val flow = rememberAccountFlow("")
     var profile by remember { mutableStateOf<Accounts.HandleProfile?>(null) }
@@ -236,7 +239,7 @@ fun HandleFriendSheet(handle: String, dismiss: () -> Unit) {
         runCatching { Accounts.lookupHandle(account, handle) }
             .onSuccess { res ->
                 profile = res
-                if (res == null) error = "No Tempo account found for @$handle."
+                if (res == null) error = context.getString(R.string.as_no_account_for_handle, handle)
             }
             .onFailure { error = it.message }
         loading = false
@@ -244,11 +247,11 @@ fun HandleFriendSheet(handle: String, dismiss: () -> Unit) {
     EditorSheet("@$handle", dismiss) {
         when {
             sent -> {
-                Text("Request sent to @$handle. You'll see each other's profile once they accept.")
-                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                Text(stringResource(R.string.as_request_sent_to_handle, handle))
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_done)) }
             }
             account?.vaultKey == null -> {
-                Text("Sign in to your Tempo account to add @$handle as a friend.")
+                Text(stringResource(R.string.as_sign_in_to_add_handle, handle))
                 (flow.error ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (flow.busy) LoadingIndicator(Modifier.size(36.dp))
                 else {
@@ -260,32 +263,32 @@ fun HandleFriendSheet(handle: String, dismiss: () -> Unit) {
                             modifier = squishWeight(signInPress, base = 1f),
                             interactionSource = signInPress,
                             contentPadding = PaddingValues(horizontal = 12.dp),
-                        ) { Text("Sign in", maxLines = 1, softWrap = false) }
+                        ) { Text(stringResource(R.string.as_sign_in), maxLines = 1, softWrap = false) }
                         OutlinedButton(
                             onClick = flow::createAccount,
                             modifier = squishWeight(createPress, base = 1.55f),
                             interactionSource = createPress,
                             contentPadding = PaddingValues(horizontal = 12.dp),
-                        ) { Text("Create account", maxLines = 1, softWrap = false) }
+                        ) { Text(stringResource(R.string.as_create_account), maxLines = 1, softWrap = false) }
                     }
                 }
             }
             loading -> LoadingIndicator(Modifier.size(36.dp))
             profile?.isSelf == true -> {
-                Text("That's your own Tempo handle.")
-                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                Text(stringResource(R.string.as_own_handle))
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_done)) }
             }
             profile?.isFriend == true -> {
-                Text("You and ${profile?.displayName ?: "@$handle"} are already friends.")
-                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                Text(stringResource(R.string.as_already_friends_with, profile?.displayName ?: "@$handle"))
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_done)) }
             }
             profile?.outgoingRequest == true -> {
-                Text("You've already sent a friend request to @$handle.")
-                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                Text(stringResource(R.string.as_already_requested_handle, handle))
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_done)) }
             }
             profile != null -> {
                 val target = profile!!
-                Text("Send a friend request to ${target.displayName} (@${target.handle})?")
+                Text(stringResource(R.string.as_send_request_to_handle, target.displayName, target.handle))
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (busy) LoadingIndicator(Modifier.size(36.dp))
                 else Button(onClick = {
@@ -296,11 +299,11 @@ fun HandleFriendSheet(handle: String, dismiss: () -> Unit) {
                             sent = true
                         } catch (e: Exception) { error = e.message } finally { busy = false }
                     }
-                }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PersonAdd, null); Spacer(Modifier.width(8.dp)); Text("Send request") }
+                }, modifier = Modifier.fillMaxWidth()) { Icon(Icons.Outlined.PersonAdd, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.as_send_request)) }
             }
             else -> {
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
-                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_close)) }
             }
         }
     }

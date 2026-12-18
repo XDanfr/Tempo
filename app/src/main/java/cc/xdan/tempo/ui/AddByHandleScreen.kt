@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +65,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cc.xdan.tempo.R
 import cc.xdan.tempo.account.Accounts
 import cc.xdan.tempo.account.SignedIn
 import cc.xdan.tempo.account.SocialSnapshot
@@ -109,7 +111,7 @@ fun AddByHandleDialog(
         val clean = Accounts.normalizeHandle(raw)
         if (!HANDLE_PATTERN.matches(clean)) {
             match = null
-            lookupError = if (clean.isEmpty()) null else "Enter 3–24 lowercase letters, numbers, or underscores."
+            lookupError = if (clean.isEmpty()) null else context.getString(R.string.as_handle_validation)
             return
         }
         searching = true
@@ -117,7 +119,7 @@ fun AddByHandleDialog(
         runCatching { Accounts.lookupHandle(account, clean) }
             .onSuccess { res ->
                 match = res
-                if (res == null) lookupError = "No account found for @$clean"
+                if (res == null) lookupError = context.getString(R.string.as_no_account_short, clean)
             }
             .onFailure { err ->
                 match = null
@@ -148,7 +150,7 @@ fun AddByHandleDialog(
                     val updated = target.copy(outgoingRequest = true)
                     match = updated
                     if (previewing?.accountId == target.accountId) previewing = updated
-                    sentNotice = "Friend request sent to @${target.handle}"
+                    sentNotice = context.getString(R.string.as_request_sent_handle_short, target.handle)
                     onRequestSent()
                 }
                 .onFailure { err -> lookupError = err.message }
@@ -175,10 +177,10 @@ fun AddByHandleDialog(
                 containerColor = MaterialTheme.colorScheme.surface,
                 topBar = {
                     TopAppBar(
-                        title = { Text("Add by handle", style = MaterialTheme.typography.headlineSmall) },
+                        title = { Text(stringResource(R.string.as_add_by_handle), style = MaterialTheme.typography.headlineSmall) },
                         navigationIcon = {
                             IconButton(onClick = onDismiss) {
-                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                             }
                         },
                         actions = {
@@ -189,7 +191,7 @@ fun AddByHandleDialog(
                                 modifier = Modifier.padding(end = 12.dp),
                             ) {
                             Text(
-                                myHandle?.let { "@$it" } ?: "Set handle",
+                                myHandle?.let { "@$it" } ?: stringResource(R.string.as_set_handle),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (myHandle != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -220,7 +222,7 @@ fun AddByHandleDialog(
                                 Box(Modifier.weight(1f)) {
                                     if (query.isEmpty()) {
                                         Text(
-                                            "Type a friend's handle",
+                                            stringResource(R.string.as_type_friend_handle),
                                             style = MaterialTheme.typography.bodyLarge,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -247,14 +249,14 @@ fun AddByHandleDialog(
                                         modifier = Modifier.size(30.dp),
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Outlined.Close, "Clear", Modifier.size(16.dp))
+                                            Icon(Icons.Outlined.Close, stringResource(R.string.action_clear), Modifier.size(16.dp))
                                         }
                                     }
                                 }
                             }
                         }
                         Text(
-                            "Enter an exact Tempo handle to preview and send a friend request.",
+                            stringResource(R.string.as_enter_exact_handle_hint),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 4.dp),
@@ -298,7 +300,7 @@ fun AddByHandleDialog(
                 match?.let { m ->
                     item(key = "match") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Match", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.as_match), style = MaterialTheme.typography.titleMedium)
                             Surface(
                                 onClick = { previewing = m },
                                 shape = RoundedCornerShape(24.dp),
@@ -320,12 +322,12 @@ fun AddByHandleDialog(
                                         Text("@${m.handle}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     when {
-                                        m.isSelf -> Text("You", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        m.isSelf -> Text(stringResource(R.string.as_you), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                         m.isFriend -> M3Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                                            Text("Friends", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                                            Text(stringResource(R.string.friends_title), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                                         }
                                         m.outgoingRequest -> M3Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                                            Text("Requested", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
+                                            Text(stringResource(R.string.as_requested), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp))
                                         }
                                         else -> Button(
                                             onClick = { sendFriendRequest(m) },
@@ -333,7 +335,7 @@ fun AddByHandleDialog(
                                             shape = CircleShape,
                                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                         ) {
-                                            Text("Add friend", style = MaterialTheme.typography.labelLarge)
+                                            Text(stringResource(R.string.friends_add), style = MaterialTheme.typography.labelLarge)
                                         }
                                     }
                                 }
@@ -345,7 +347,7 @@ fun AddByHandleDialog(
                 if (groupSuggestions.isNotEmpty()) {
                     item(key = "inGroups") {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("In your groups", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.as_in_your_groups), style = MaterialTheme.typography.titleMedium)
                             M3Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                                 Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     groupSuggestions.take(4).forEach { (memberName, groupName) ->
@@ -358,7 +360,7 @@ fun AddByHandleDialog(
                                                 PersonAvatar(memberName)
                                                 Column(Modifier.weight(1f)) {
                                                     Text(memberName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                    Text("In $groupName", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    Text(stringResource(R.string.as_in_subject, groupName), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 }
                                                 Surface(
                                                     onClick = { onDismiss(); onShareInviteLink() },
@@ -366,7 +368,7 @@ fun AddByHandleDialog(
                                                     color = MaterialTheme.colorScheme.primaryContainer,
                                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                                 ) {
-                                                    Text("Invite", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                                                    Text(stringResource(R.string.as_invite), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                                                 }
                                             }
                                         }
@@ -386,12 +388,12 @@ fun AddByHandleDialog(
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
-                                    if (myHandle != null) "Share your handle" else "Claim your @handle",
+                                    if (myHandle != null) stringResource(R.string.as_share_your_handle) else stringResource(R.string.as_claim_your_handle),
                                     style = MaterialTheme.typography.titleMedium,
                                 )
                                 Text(
                                     if (myHandle != null) "tempo.xdan.cc/@$myHandle"
-                                    else "Pick a handle so friends can find you without a link",
+                                    else stringResource(R.string.as_pick_handle_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -399,9 +401,10 @@ fun AddByHandleDialog(
                             if (myHandle != null) {
                                 Surface(
                                     onClick = {
+                                        val handle = myHandle ?: return@Surface
                                         val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        clip?.setPrimaryClip(ClipData.newPlainText("Tempo friend link", "https://tempo.xdan.cc/@$myHandle"))
-                                        sentNotice = "Copied tempo.xdan.cc/@$myHandle"
+                                        clip?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.as_clip_label_friend_link), "https://tempo.xdan.cc/@$handle"))
+                                        sentNotice = context.getString(R.string.as_copied_handle_url, handle)
                                     },
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -412,12 +415,12 @@ fun AddByHandleDialog(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                                        Text("Copy", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                        Text(stringResource(R.string.timetable_copy), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
                             } else {
                                 FilledTonalButton(onClick = { editingHandle = true }, shape = CircleShape) {
-                                    Text("Set handle")
+                                    Text(stringResource(R.string.as_set_handle))
                                 }
                             }
                         }
@@ -432,7 +435,7 @@ fun AddByHandleDialog(
                     ) {
                         Icon(Icons.Outlined.Link, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Share invite link instead")
+                        Text(stringResource(R.string.as_share_invite_instead))
                     }
                 }
             }
@@ -461,7 +464,7 @@ fun AddByHandleDialog(
                 onSaved = { saved ->
                     myHandle = saved
                     editingHandle = false
-                    sentNotice = "Handle saved: @$saved"
+                    sentNotice = context.getString(R.string.as_handle_saved, saved)
                 },
                 onDismiss = { editingHandle = false },
             )
@@ -496,7 +499,7 @@ fun NonFriendProfilePreviewDialog(
                     title = {},
                     navigationIcon = {
                         IconButton(onClick = onDismiss) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                         }
                     },
                 )
@@ -534,7 +537,7 @@ fun NonFriendProfilePreviewDialog(
                         ) {
                             Icon(Icons.Outlined.Lock, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(
-                                "Timetables, free windows, and meet-up pins stay private until you're friends.",
+                                stringResource(R.string.as_non_friend_privacy_hint),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -555,10 +558,10 @@ fun NonFriendProfilePreviewDialog(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         when {
-                            profile.isSelf -> "That's you"
-                            profile.isFriend -> "Already friends"
-                            profile.outgoingRequest -> "Friend request sent"
-                            else -> "Add friend"
+                            profile.isSelf -> stringResource(R.string.as_thats_you)
+                            profile.isFriend -> stringResource(R.string.as_already_friends)
+                            profile.outgoingRequest -> stringResource(R.string.as_friend_request_sent)
+                            else -> stringResource(R.string.friends_add)
                         },
                     )
                 }
@@ -609,12 +612,12 @@ fun PickHandleDialog(
                     title = {},
                     navigationIcon = {
                         IconButton(enabled = !busy, onClick = onDismiss) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                         }
                     },
                     actions = {
                         Text(
-                            "Account",
+                            stringResource(R.string.as_account),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(end = 16.dp),
@@ -630,12 +633,12 @@ fun PickHandleDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(
-                            if (currentHandle == null) "Pick your Tempo handle" else "Change your Tempo handle",
+                            if (currentHandle == null) stringResource(R.string.as_pick_tempo_handle) else stringResource(R.string.as_change_tempo_handle),
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            "Friends can find you by @handle without a link.",
+                            stringResource(R.string.as_find_by_handle_desc),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -654,7 +657,7 @@ fun PickHandleDialog(
                                 contentColor = MaterialTheme.colorScheme.onSecondary,
                             )
                             Column(Modifier.weight(1f)) {
-                                Text(displayName.ifBlank { "Tempo user" }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(displayName.ifBlank { stringResource(R.string.as_tempo_user) }, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
                                     if (clean.isNotEmpty()) "@$clean" else "@your_handle",
                                     style = MaterialTheme.typography.titleSmall,
@@ -670,25 +673,25 @@ fun PickHandleDialog(
                             onValueChange = { draft = it.filter { ch -> ch != ' ' }.take(25); error = null },
                             singleLine = true,
                             prefix = { Text("@") },
-                            label = { Text("Handle") },
+                            label = { Text(stringResource(R.string.as_handle)) },
                             trailingIcon = if (valid) {
-                                { Icon(Icons.Outlined.CheckCircle, "Valid", tint = MaterialTheme.colorScheme.primary) }
+                                { Icon(Icons.Outlined.CheckCircle, stringResource(R.string.as_valid), tint = MaterialTheme.colorScheme.primary) }
                             } else null,
                             modifier = Modifier.fillMaxWidth(),
                         )
                         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
-                                error ?: if (valid) "@$clean looks good" else "3–24 chars",
+                                error ?: if (valid) stringResource(R.string.as_handle_looks_good, clean) else stringResource(R.string.as_handle_chars_range),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = if (error != null) MaterialTheme.colorScheme.error else if (valid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            Text("Letters, numbers & _", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.as_handle_allowed_chars), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
 
                     if (suggestions.isNotEmpty()) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Suggestions", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.as_suggestions), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 suggestions.forEach { s ->
                                     Surface(
@@ -722,10 +725,10 @@ fun PickHandleDialog(
                         shape = CircleShape,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(if (clean.isNotEmpty()) "Claim @$clean" else "Save handle")
+                        Text(if (clean.isNotEmpty()) stringResource(R.string.as_claim_handle, clean) else stringResource(R.string.as_save_handle))
                     }
                     Text(
-                        "Non-friends only see your display name and handle.",
+                        stringResource(R.string.as_non_friend_handle_note),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,

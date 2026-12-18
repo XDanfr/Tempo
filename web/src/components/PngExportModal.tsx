@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { displayDate, minuteLabel, ThemeMode, ThemePreset, Timetable } from "../core/model";
 import { ImagePrivacy, scheduleImagePlan } from "../core/schedule";
 import { argbToHex, presetColorScheme, subjectForeground, subjectOutline } from "../design/theme";
+import { TranslationKey, useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
 import { ModalSheet } from "./ModalSheet";
 
@@ -13,8 +14,23 @@ interface PngExportModalProps {
 }
 
 const PRESETS: ThemePreset[] = ["FOREST", "OCEAN", "AMBER", "RED", "VIOLET", "ROSE"];
+const PRESET_KEYS: Record<ThemePreset, TranslationKey> = {
+  FOREST: "theme_preset_forest",
+  OCEAN: "theme_preset_ocean",
+  AMBER: "theme_preset_amber",
+  MATERIAL_YOU: "theme_preset_material_you",
+  RED: "theme_preset_red",
+  VIOLET: "theme_preset_violet",
+  ROSE: "theme_preset_rose",
+};
+const MODE_KEYS: Record<ThemeMode, TranslationKey> = {
+  SYSTEM: "theme_mode_system",
+  LIGHT: "theme_mode_light",
+  DARK: "theme_mode_dark",
+};
 
 export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportModalProps) {
+  const { t } = useI18n();
   const { info } = useTempoStore();
   const [exportDate, setExportDate] = useState(dateIso);
   const [week, setWeek] = useState(false);
@@ -77,7 +93,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
     ctx.fillText(plan.title, pad, pad + 34);
     ctx.fillStyle = scheme.onSurfaceVariant;
     ctx.font = `500 ${Math.round(width * 0.018)}px Outfit, system-ui, sans-serif`;
-    ctx.fillText(week ? `Week of ${displayDate(plan.days[0].date)}` : displayDate(exportDate), pad, pad + 60);
+    ctx.fillText(week ? t("export_week_of", { date: displayDate(plan.days[0].date) }) : displayDate(exportDate), pad, pad + 60);
 
     let y = pad + headerH;
     const contentW = width - pad * 2;
@@ -95,7 +111,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
       if (day.rows.length === 0) {
         ctx.fillStyle = scheme.onSurfaceVariant;
         ctx.font = `500 ${Math.round(width * 0.017)}px Outfit, system-ui, sans-serif`;
-        ctx.fillText("Nothing scheduled", pad, y + 28);
+        ctx.fillText(t("home_nothing_scheduled"), pad, y + 28);
         y += rowH + rowGap;
       } else {
         for (const row of day.rows) {
@@ -156,7 +172,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
     a.download = `${plan.title.replace(/[^\p{L}\p{N} ._-]/gu, "_") || "Tempo"}.png`;
     a.click();
     URL.revokeObjectURL(url);
-    info("Saved PNG image");
+    info(t("export_saved"));
     onClose();
   };
 
@@ -185,23 +201,23 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
     <ModalSheet
       open={open}
       onClose={onClose}
-      title="Export timetable image"
-      subtitle={dimensions ? `${dimensions.w} × ${dimensions.h} px · Rendered locally` : "Rendered locally on your device"}
+      title={t("export_modal_title")}
+      subtitle={dimensions ? t("export_modal_subtitle_dims", { width: dimensions.w, height: dimensions.h }) : t("export_modal_subtitle")}
       maxWidth={600}
       footer={
         <>
-          <button type="button" className="tempo-pill-btn outlined" onClick={onClose}>Close</button>
-          <button type="button" className="tempo-pill-btn tonal" onClick={downloadPng}>Download PNG</button>
+          <button type="button" className="tempo-pill-btn outlined" onClick={onClose}>{t("action_close")}</button>
+          <button type="button" className="tempo-pill-btn tonal" onClick={downloadPng}>{t("export_download_png")}</button>
           {typeof navigator !== "undefined" && "share" in navigator && (
-            <button type="button" className="tempo-pill-btn" onClick={() => void sharePng()}>Share</button>
+            <button type="button" className="tempo-pill-btn" onClick={() => void sharePng()}>{t("action_share")}</button>
           )}
         </>
       }
     >
       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
         <div className="tempo-segmented">
-          <button type="button" className={`tempo-segmented-btn ${!week ? "is-active" : ""}`} onClick={() => setWeek(false)}>Day</button>
-          <button type="button" className={`tempo-segmented-btn ${week ? "is-active" : ""}`} onClick={() => setWeek(true)}>Week</button>
+          <button type="button" className={`tempo-segmented-btn ${!week ? "is-active" : ""}`} onClick={() => setWeek(false)}>{t("action_day")}</button>
+          <button type="button" className={`tempo-segmented-btn ${week ? "is-active" : ""}`} onClick={() => setWeek(true)}>{t("action_week")}</button>
         </div>
         <input
           type="date"
@@ -211,7 +227,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
           onChange={(e) => e.target.value && setExportDate(e.target.value)}
         />
         <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13 }}>
-          <span>Width</span>
+          <span>{t("export_width")}</span>
           <input
             type="number"
             min={480}
@@ -228,13 +244,13 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
       <div className="tempo-chip-row">
         {PRESETS.map((p) => (
           <button key={p} type="button" className={`tempo-choice-chip ${preset === p ? "is-selected" : ""}`} onClick={() => setPreset(p)}>
-            {p[0] + p.slice(1).toLowerCase()}
+            {t(PRESET_KEYS[p])}
           </button>
         ))}
         <div className="tempo-segmented">
           {(["SYSTEM", "LIGHT", "DARK"] as ThemeMode[]).map((m) => (
             <button key={m} type="button" className={`tempo-segmented-btn ${themeMode === m ? "is-active" : ""}`} onClick={() => setThemeMode(m)}>
-              {m[0] + m.slice(1).toLowerCase()}
+              {t(MODE_KEYS[m])}
             </button>
           ))}
         </div>
@@ -242,21 +258,21 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
 
       <div className="tempo-settings-list">
         <button type="button" className="tempo-settings-row" onClick={() => setPrivacy((p) => ({ ...p, subjectNames: !p.subjectNames }))}>
-          <span>Subject and break names</span>
+          <span>{t("export_subject_names")}</span>
           <span className={`tempo-switch ${privacy.subjectNames ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
         </button>
         <button type="button" className="tempo-settings-row" onClick={() => setPrivacy((p) => ({ ...p, locations: !p.locations }))}>
-          <span>Locations</span>
+          <span>{t("export_locations")}</span>
           <span className={`tempo-switch ${privacy.locations ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
         </button>
       </div>
       <p className="tempo-muted" style={{ margin: 0, fontSize: 12 }}>
-        Locations and notes start hidden. Review the preview before saving. Colours and dates remain visible.
+        {t("export_privacy_note")}
       </p>
 
       {previewUrl && (
         <div style={{ borderRadius: 16, overflow: "hidden", border: "1px solid var(--md-sys-color-outline-variant)", maxHeight: 320, overflowY: "auto" }}>
-          <img src={previewUrl} alt="Schedule PNG preview" style={{ width: "100%", display: "block" }} />
+          <img src={previewUrl} alt={t("export_preview_alt")} style={{ width: "100%", display: "block" }} />
         </div>
       )}
     </ModalSheet>

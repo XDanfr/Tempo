@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ACHIEVEMENT_UNLOCKED_EVENT, ACHIEVEMENT_XP, ACHIEVEMENTS, AchievementId, achievementBonusXp } from "../core/achievements";
 import { Progress } from "../core/schedule";
+import { localizedAchievementTitle, useI18n } from "../i18n";
 import { avatarPastelColour, ScallopedBadge, TrophyIcon } from "./Icons";
 
 /** Mirrors Android's `Celebration`: achievement unlocks, level-ups and check-in XP gains. */
@@ -21,6 +22,7 @@ function levelOf(total: number): { level: number; into: number; goal: number } {
 
 /** XP bar that fills from `from` to `to`, counting down what's left to the next level. */
 function XpFill({ from, to }: { from: number; to: number }) {
+  const { t } = useI18n();
   const target = levelOf(to);
   const start = levelOf(from).level === target.level ? levelOf(from).into : 0;
   const [fill, setFill] = useState(start / target.goal);
@@ -41,8 +43,8 @@ function XpFill({ from, to }: { from: number; to: number }) {
   return (
     <div className="tempo-xp-fill">
       <div className="tempo-xp-fill-row">
-        <strong>+{to - from} XP</strong>
-        <span>Level {target.level}</span>
+        <strong>{t("wy_xp_gained", { xp: to - from })}</strong>
+        <span>{t("profile_level", { level: target.level })}</span>
       </div>
       <svg className="tempo-xp-wave" viewBox="0 0 240 10" preserveAspectRatio="none" aria-hidden="true">
         <line x1="5" y1="5" x2="235" y2="5" className="track" />
@@ -54,7 +56,7 @@ function XpFill({ from, to }: { from: number; to: number }) {
         />
       </svg>
       <small>
-        {left} XP to level {target.level + 1}
+        {t("wy_xp_to_next_level", { left, level: target.level + 1 })}
       </small>
     </div>
   );
@@ -107,6 +109,7 @@ function FallingConfetti({ count = 28, duration = 2600 }: { count?: number; dura
 }
 
 function UnlockedCard({ item }: { item: Extract<Celebration, { kind: "unlocked" }> }) {
+  const { t } = useI18n();
   const def = ACHIEVEMENTS.find((a) => a.id === item.id);
   const [showXp, setShowXp] = useState(false);
   useEffect(() => {
@@ -128,9 +131,9 @@ function UnlockedCard({ item }: { item: Extract<Celebration, { kind: "unlocked" 
           </ScallopedBadge>
           <div>
             <div className="tempo-celebration-label">
-              {item.xpAfter != null ? `Achievement unlocked · +${ACHIEVEMENT_XP} XP` : "Achievement unlocked"}
+              {item.xpAfter != null ? t("wy_achievement_unlocked_xp", { xp: ACHIEVEMENT_XP }) : t("wy_achievement_unlocked")}
             </div>
-            <div className="tempo-celebration-title">{def?.title ?? "Achievement"}</div>
+            <div className="tempo-celebration-title">{def ? localizedAchievementTitle(def.id) : t("wy_achievement_fallback")}</div>
           </div>
         </div>
       )}
@@ -152,6 +155,7 @@ interface CelebrationHostProps {
  * or check-in XP fills, one at a time. Swipe it up to dismiss early.
  */
 export function CelebrationHost({ celebrate, checkInXp, level, scope }: CelebrationHostProps) {
+  const { t } = useI18n();
   const [queue, setQueue] = useState<Celebration[]>([]);
   const [visible, setVisible] = useState(false);
   const [drag, setDrag] = useState(0);
@@ -271,8 +275,8 @@ export function CelebrationHost({ celebrate, checkInXp, level, scope }: Celebrat
               </ScallopedBadge>
               <span className="tempo-level-number">{current.level}</span>
             </div>
-            <div className="tempo-celebration-level-title">Level up!</div>
-            <div style={{ fontSize: 14 }}>You've reached level {current.level}</div>
+            <div className="tempo-celebration-level-title">{t("wy_level_up")}</div>
+            <div style={{ fontSize: 14 }}>{t("wy_level_reached", { level: current.level })}</div>
           </div>
         )}
       </div>

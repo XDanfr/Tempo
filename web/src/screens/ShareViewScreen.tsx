@@ -2,12 +2,21 @@ import { useEffect, useState } from "react";
 import { decryptShare, SharedTimetable, ShareLink } from "../core/crypto";
 import { addTimetableToCollection, minuteLabel, selectTimetableInCollection } from "../core/model";
 import { argbToHex, subjectForeground } from "../design/theme";
+import { TranslationKey, useI18n } from "../i18n";
 import { fetchShareCiphertext, ShareStore } from "../services/shareSync";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
 import { updateCollectionAtomic } from "../storage/db";
 
-const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const DAY_KEYS: TranslationKey[] = [
+  "weekday_mon",
+  "weekday_tue",
+  "weekday_wed",
+  "weekday_thu",
+  "weekday_fri",
+  "weekday_sat",
+  "weekday_sun",
+];
 
 interface ShareViewScreenProps {
   shareId: string;
@@ -15,6 +24,7 @@ interface ShareViewScreenProps {
 }
 
 export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
+  const { t } = useI18n();
   const { refreshFromDb, info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
 
@@ -31,7 +41,7 @@ export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
 
     if (!k) {
       setLoading(false);
-      setError("This link is missing its decryption key (#k=…). Ask for the full link.");
+      setError(t("ws_shareview_missing_key"));
       return;
     }
 
@@ -45,7 +55,7 @@ export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
         if (!cancelled) setShared(decoded);
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : "Couldn't open this shared timetable.");
+          setError(e instanceof Error ? e.message : t("ws_shareview_open_error"));
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -62,7 +72,7 @@ export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
     setError(null);
     try {
       const newId = crypto.randomUUID();
-      const sharerName = shared.sharer.trim() || "Friend";
+      const sharerName = shared.sharer.trim() || t("ws_friend_fallback");
       const link: ShareLink = { id: shareId, key: linkKey };
 
       await updateCollectionAtomic((col) => {
@@ -89,10 +99,10 @@ export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
       }
       await refreshFromDb();
       if (accountId && vaultKey) void syncNow(true);
-      info(asPerson ? `Added ${sharerName}` : `Imported ${shared.timetable.name}`);
+      info(asPerson ? t("ws_shareview_added_toast", { name: sharerName }) : t("ws_shareview_imported_toast", { name: shared.timetable.name }));
       navigate(asPerson ? "/" : "/timetable");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't save this shared timetable.");
+      setError(e instanceof Error ? e.message : t("ws_shareview_save_error"));
     }
   };
 
@@ -101,40 +111,40 @@ export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
       <section className="tempo-bento-card">
         {loading ? (
           <>
-            <h1 className="tempo-hero-title">Decrypting timetable…</h1>
+            <h1 className="tempo-hero-title">{t("ws_shareview_decrypting_title")}</h1>
             <p className="tempo-muted" style={{ margin: 0 }}>
-              End-to-end encrypted — decrypting locally in your browser.
+              {t("ws_shareview_decrypting_desc")}
             </p>
           </>
         ) : error ? (
           <>
-            <h1 className="tempo-hero-title">Can&apos;t open this timetable</h1>
+            <h1 className="tempo-hero-title">{t("ws_shareview_error_title")}</h1>
             <p className="tempo-muted" style={{ margin: "0 0 14px" }}>{error}</p>
             <button type="button" className="tempo-pill-btn outlined" onClick={() => navigate("/")}>
-              Go to Tempo
+              {t("ws_shareview_go_to_tempo")}
             </button>
           </>
         ) : shared ? (
           <>
             <h1 className="tempo-hero-title">
-              {shared.sharer ? `${shared.sharer}'s ${shared.timetable.name}` : shared.timetable.name}
+              {shared.sharer ? t("ws_shareview_owned_title", { sharer: shared.sharer, name: shared.timetable.name }) : shared.timetable.name}
             </h1>
             <p className="tempo-muted" style={{ margin: "0 0 16px" }}>
-              Add to People to keep it synced automatically for shared frees, or import an independent copy of your own.
+              {t("ws_shareview_desc")}
             </p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               <button type="button" className="tempo-pill-btn" onClick={() => void accept(true)}>
-                Add to People (live updates)
+                {t("ws_shareview_add_people")}
               </button>
               <button type="button" className="tempo-pill-btn tonal" onClick={() => void accept(false)}>
-                Import as my own
+                {t("ws_shareview_import_own")}
               </button>
               <a
                 className="tempo-pill-btn outlined"
                 style={{ textDecoration: "none" }}
                 href={`tempo://t/${shareId}${window.location.hash}`}
               >
-                Open in Android app
+                {t("ws_shareview_open_android")}
               </a>
             </div>
           </>
@@ -143,7 +153,8 @@ export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
 
       {shared && (
         <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          {DAYS.map((dayName, idx) => {
+          {DAY_KEYS.map((dayKey, idx) => {
+            const dayName = t(dayKey);
             const dayNum = idx + 1;
             const list = shared.timetable.sessions
               .filter((s) => s.day === dayNum)
@@ -151,7 +162,7 @@ export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
               .sort((a, b) => a.time.start - b.time.start);
             if (list.length === 0) return null;
             return (
-              <div key={dayName} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div key={dayKey} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                 <div className="tempo-field-label" style={{ textTransform: "uppercase", letterSpacing: "0.04em" }}>
                   {dayName}
                 </div>
@@ -171,7 +182,7 @@ export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
                         color: subjectForeground(colour),
                       }}
                     >
-                      <strong>{subj?.name ?? "Session"}</strong>
+                      <strong>{subj?.name ?? t("ws_shareview_session_fallback")}</strong>
                       <span style={{ fontSize: 13, opacity: 0.85 }}>
                         {minuteLabel(s.time.start)}–{minuteLabel(s.time.end)}
                         {s.cycleWeek ? ` · W${s.cycleWeek}` : ""}

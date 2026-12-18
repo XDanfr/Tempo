@@ -9,7 +9,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.model.TimetableCollection
 
 /** Version code whose changes the sheet describes; bump it when a release moves things around. */
@@ -35,26 +37,26 @@ fun WhatsNewOnUpdate(collection: TimetableCollection?, onOpenAccount: () -> Unit
         prefs.edit().putInt("whatsNewSeen", WHATS_NEW_VERSION).apply()
         show = false
     }
-    if (show) EditorSheet("What's new in Tempo 0.8", ::dismiss) {
+    if (show) EditorSheet(stringResource(R.string.whats_new_title), ::dismiss) {
         WhatsNewItems()
         Button(
             onClick = { dismiss(); onOpenAccount() },
             modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) { Text("Set up Tempo account") }
+        ) { Text(stringResource(R.string.whats_new_setup_account)) }
         OutlinedButton(
             onClick = ::dismiss,
             modifier = Modifier.fillMaxWidth().height(48.dp),
-        ) { Text("Maybe later") }
+        ) { Text(stringResource(R.string.whats_new_maybe_later)) }
     }
 }
 
 /** The list of changes, shared by the sheet and screenshots. */
 @Composable
 fun WhatsNewItems() {
-    Item(Icons.Outlined.Key, "Tempo accounts", "Optional passkey sign-in with end-to-end encrypted cloud sync across your devices.")
-    Item(Icons.Outlined.Group, "Friends & groups", "Add friends by @handle or invite link, and join groups to find shared frees together.")
-    Item(Icons.Outlined.ChatBubbleOutline, "Encrypted chat & pins", "Message friends and groups privately, or drop a map pin for meet-ups.")
-    Item(Icons.Outlined.Home, "Bento Home & 4-tab layout", "Refreshed Home, Schedule, Meet-ups and Friends tabs with expressive motion.")
+    Item(Icons.Outlined.Key, stringResource(R.string.whats_new_accounts_title), stringResource(R.string.whats_new_accounts_detail))
+    Item(Icons.Outlined.Group, stringResource(R.string.whats_new_friends_title), stringResource(R.string.whats_new_friends_detail))
+    Item(Icons.Outlined.ChatBubbleOutline, stringResource(R.string.whats_new_chat_title), stringResource(R.string.whats_new_chat_detail))
+    Item(Icons.Outlined.Home, stringResource(R.string.whats_new_home_title), stringResource(R.string.whats_new_home_detail))
 }
 
 @Composable

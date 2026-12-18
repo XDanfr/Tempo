@@ -59,12 +59,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cc.xdan.tempo.R
 import cc.xdan.tempo.account.AccountStore
 import cc.xdan.tempo.account.ChatClient
 import cc.xdan.tempo.account.ChatPayload
@@ -160,7 +162,7 @@ fun DropPinDialog(
         val friendKeys = FriendStore.keys(context)
         snapshot?.friends?.friends.orEmpty().forEach { person ->
             val key = ChatClient.dmKey(account, friendKeys[person.accountId]) ?: return@forEach
-            val name = person.profile?.name?.ifBlank { null } ?: "Friend"
+            val name = person.profile?.name?.ifBlank { null } ?: context.getString(R.string.as_friend)
             list += RecipientTarget(
                 threadId = ChatClient.dmThreadId(account.accountId, person.accountId),
                 label = name,
@@ -199,11 +201,11 @@ fun DropPinDialog(
                             modifier = Modifier.size(40.dp),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                             }
                         }
                         Text(
-                            if (pinKind == "spot") "Broadcast your spot" else "Drop a meet-up pin",
+                            if (pinKind == "spot") stringResource(R.string.as_broadcast_spot_title) else stringResource(R.string.as_drop_meetup_pin),
                             style = MaterialTheme.typography.headlineSmall,
                         )
                     }
@@ -267,7 +269,7 @@ fun DropPinDialog(
                                             spanEndMin = spanEnd,
                                             kind = pinKind,
                                         )
-                                        val defaultText = if (pinKind == "spot") "I'm at $spotName" else "Meet at $spotName?"
+                                        val defaultText = if (pinKind == "spot") context.getString(R.string.as_default_spot_msg, spotName) else context.getString(R.string.as_default_meetup_msg, spotName)
                                         val chosenTargets = targets.filter { it.threadId in selectedThreadIds }
                                         chosenTargets.forEach { target ->
                                             ChatClient.send(
@@ -285,7 +287,7 @@ fun DropPinDialog(
                                         chosenTargets.firstOrNull()?.let { onPinSent(it.threadId) } ?: onDismiss()
                                     } catch (e: Exception) {
                                         if (e.message == "Signed out") AccountStore.clear(context)
-                                        error = e.message ?: "Couldn't send pin"
+                                        error = e.message ?: context.getString(R.string.as_couldnt_send_pin)
                                     } finally {
                                         sending = false
                                     }
@@ -298,7 +300,7 @@ fun DropPinDialog(
                         ) {
                             Icon(Icons.Outlined.NearMe, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (pinKind == "spot") "Broadcast spot" else "Send meet-up request")
+                            Text(if (pinKind == "spot") stringResource(R.string.as_broadcast_spot) else stringResource(R.string.as_send_meetup_request))
                         }
                     }
                 }
@@ -316,8 +318,8 @@ fun DropPinDialog(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             listOf(
-                                "spot" to "Broadcast spot",
-                                "meetup" to "Meet-up request",
+                                "spot" to stringResource(R.string.as_broadcast_spot),
+                                "meetup" to stringResource(R.string.as_meetup_request),
                             ).forEach { (kindKey, label) ->
                                 val picked = pinKind == kindKey
                                 val bg by animateColorAsState(
@@ -354,7 +356,7 @@ fun DropPinDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("Where are you?", style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(R.string.as_where_are_you), style = MaterialTheme.typography.titleMedium)
                                 Surface(
                                     onClick = { openingMap = true },
                                     shape = CircleShape,
@@ -366,7 +368,7 @@ fun DropPinDialog(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Icon(Icons.Outlined.Map, null, Modifier.size(16.dp), tint = meetupTeal())
-                                        Text("Search map", style = MaterialTheme.typography.labelLarge, color = meetupTeal())
+                                        Text(stringResource(R.string.as_search_map), style = MaterialTheme.typography.labelLarge, color = meetupTeal())
                                     }
                                 }
                             }
@@ -385,7 +387,7 @@ fun DropPinDialog(
                                     Box(Modifier.weight(1f)) {
                                         if (locationText.isEmpty()) {
                                             Text(
-                                                "Type a spot or search the map",
+                                                stringResource(R.string.as_spot_input_placeholder),
                                                 style = MaterialTheme.typography.bodyMedium,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -414,7 +416,7 @@ fun DropPinDialog(
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     if (isCurrentFav) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                                    "Favourite spot",
+                                                    stringResource(R.string.as_favourite_spot),
                                                     Modifier.size(18.dp),
                                                     tint = if (isCurrentFav) breakAmber() else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -429,18 +431,18 @@ fun DropPinDialog(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                Text("Favourite spots", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.as_favourite_spots), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Surface(onClick = { editingFavourites = true }, shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainer) {
                                     Row(Modifier.padding(horizontal = 10.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Icon(Icons.Outlined.Edit, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                                        Text("Edit", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                        Text(stringResource(R.string.action_edit), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                                     }
                                 }
                             }
 
                             if (savedSpots.isEmpty()) {
                                 Text(
-                                    "Use Search map to pin any café, shop, or campus spot and save favourites.",
+                                    stringResource(R.string.as_saved_spots_empty_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -483,17 +485,17 @@ fun DropPinDialog(
                 item(key = "when") {
                     Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Expiry timer", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.as_expiry_timer), style = MaterialTheme.typography.titleMedium)
                             val freeOptionLabel = if (activeOrNextFree != null && activeOrNextFree.end > minuteNow) {
-                                if (nextLesson != null) "Until $nextLesson (${minuteLabel(activeOrNextFree.end)})"
-                                else "End of free (${minuteLabel(activeOrNextFree.end)})"
+                                if (nextLesson != null) stringResource(R.string.as_until_next_lesson, nextLesson, minuteLabel(activeOrNextFree.end))
+                                else stringResource(R.string.as_end_of_free, minuteLabel(activeOrNextFree.end))
                             } else null
                             val timerChoices: List<Pair<Int?, String>> = buildList {
                                 if (freeOptionLabel != null) add(-1 to freeOptionLabel)
-                                add(30 to "30m")
-                                add(60 to "1h")
-                                add(120 to "2h")
-                                add(null to "None")
+                                add(30 to stringResource(R.string.as_timer_30m))
+                                add(60 to stringResource(R.string.as_timer_1h))
+                                add(120 to stringResource(R.string.as_timer_2h))
+                                add(null to stringResource(R.string.as_none))
                             }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -514,10 +516,10 @@ fun DropPinDialog(
                 item(key = "who") {
                     Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Who can see it?", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.as_who_can_see_it), style = MaterialTheme.typography.titleMedium)
                             if (targets.isEmpty()) {
                                 Text(
-                                    "Create a group or add a friend to send meet-up pins.",
+                                    stringResource(R.string.as_no_targets_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -581,11 +583,11 @@ fun DropPinDialog(
                 item(key = "note") {
                     Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Quick note", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.as_quick_note), style = MaterialTheme.typography.titleMedium)
                             OutlinedTextField(
                                 value = note,
                                 onValueChange = { note = it.take(180) },
-                                placeholder = { Text("Window table before next lesson, meet outside?") },
+                                placeholder = { Text(stringResource(R.string.as_quick_note_placeholder)) },
                                 minLines = 2,
                                 maxLines = 3,
                                 shape = RoundedCornerShape(18.dp),

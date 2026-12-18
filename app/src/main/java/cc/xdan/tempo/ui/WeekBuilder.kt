@@ -1,5 +1,9 @@
 package cc.xdan.tempo.ui
 
+import androidx.compose.ui.res.stringResource
+import cc.xdan.tempo.R
+import cc.xdan.tempo.i18n.weekdayNameRes
+import cc.xdan.tempo.i18n.weekdayShortRes
 import cc.xdan.tempo.schedule.ensureDayEnabled
 
 import androidx.compose.foundation.background
@@ -42,7 +46,7 @@ fun WeekBuilder(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit
                 color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface) {
                 Column(Modifier.padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(weekdayNames[d - 1].take(3), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    Text(stringResource(weekdayShortRes(d)), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                     // A small dot per session added, so progress through the week is visible.
                     Row(Modifier.height(8.dp).padding(top = 3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         repeat(count.coerceAtMost(4)) { Box(Modifier.size(4.dp).clip(CircleShape).background(LocalContentColor.current)) }
@@ -52,10 +56,11 @@ fun WeekBuilder(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit
         }
     }
     if (timetable.subjects.isEmpty()) {
-        Text("Add a ${timetable.subjectWord} first, then come back to place it in your week.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.ah_add_subject_first, timetable.subjectWord), color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
     val periods = timetable.periods.sortedBy { it.time.start }
+    val freeLabel = stringResource(R.string.ah_free)
     if (periods.isNotEmpty()) {
         periods.forEach { period ->
             val existing = timetable.sessions.firstOrNull { it.day == day && it.time == period.time }
@@ -64,7 +69,7 @@ fun WeekBuilder(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit
                 if (existing != null) editing = existing else { addingAt = period.time; adding = true }
             } else ChoiceField("${period.name} · ${minuteLabel(period.time.start)}–${minuteLabel(period.time.end)}", subject?.id,
                 listOf<String?>(null) + timetable.subjects.map { it.id },
-                { id -> timetable.subjects.firstOrNull { it.id == id }?.name ?: "Free" },
+                { id -> timetable.subjects.firstOrNull { it.id == id }?.name ?: freeLabel },
                 { id -> update { t ->
                     val others = t.sessions.filterNot { it.day == day && it.time == period.time }
                     t.copy(sessions = if (id == null) others else others + Session(existing?.id ?: UUID.randomUUID().toString(), id, day, period.time, location = period.location))
@@ -84,7 +89,7 @@ fun WeekBuilder(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit
             }
         }
         OutlinedButton(onClick = { addingAt = null; adding = true }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text("Add a ${timetable.sessionWord} on ${weekdayNames[day - 1]}")
+            Icon(Icons.Outlined.Add, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ah_add_session_on_day, timetable.sessionWord, stringResource(weekdayNameRes(day))))
         }
     }
     editing?.let { session ->
@@ -109,7 +114,7 @@ private fun PeriodSlot(label: String, subject: Subject?, onClick: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 SubjectDot(subject)
-                Text(subject?.name ?: "Free", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                Text(subject?.name ?: stringResource(R.string.ah_free), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Icon(if (subject == null) Icons.Outlined.Add else Icons.Outlined.Edit, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }

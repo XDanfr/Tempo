@@ -17,8 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.Role
+import cc.xdan.tempo.R
 import cc.xdan.tempo.model.*
 import cc.xdan.tempo.design.presetColorScheme
 import cc.xdan.tempo.schedule.*
@@ -88,34 +90,36 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
             }
         }
     }
-    EditorSheet("Export timetable image", dismiss) {
-        ChoiceField("View", week, listOf(false, true), { if (it) "Week (Monday–Sunday)" else "Day" }, { week = it })
+    EditorSheet(stringResource(R.string.export_modal_title), dismiss) {
+        val dayLabel = stringResource(R.string.action_day)
+        val weekLabel = stringResource(R.string.action_week)
+        ChoiceField("View", week, listOf(false, true), { if (it) weekLabel else dayLabel }, { week = it })
         DateField("Date", dateText) { dateText = it }
-        Text("Image theme", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.png_image_theme), style = MaterialTheme.typography.titleMedium)
         ThemeSelector(appearance) { preset = it.selectedPreset; mode = it.mode }
-        OutlinedTextField(widthText, { widthText = it }, label = { Text("Image width (px)") }, supportingText = { Text("480–2048 pixels") }, singleLine = true,
+        OutlinedTextField(widthText, { widthText = it }, label = { Text(stringResource(R.string.export_width)) }, supportingText = { Text(stringResource(R.string.png_width_hint)) }, singleLine = true,
             isError = width == null || width !in 480..2048, modifier = Modifier.fillMaxWidth())
-        Text("Include in image", style = MaterialTheme.typography.titleMedium)
-        PrivacyToggle("Timetable name", title) { title = it }
-        PrivacyToggle("Subject and break names", subjects) { subjects = it }
-        PrivacyToggle("Locations", locations) { locations = it }
-        PrivacyToggle("Notes", notes) { notes = it }
-        Text("Locations and notes start hidden. Review the preview before saving. Colours and dates remain visible.", style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.png_include_in_image), style = MaterialTheme.typography.titleMedium)
+        PrivacyToggle(stringResource(R.string.png_timetable_name), title) { title = it }
+        PrivacyToggle(stringResource(R.string.export_subject_names), subjects) { subjects = it }
+        PrivacyToggle(stringResource(R.string.export_locations), locations) { locations = it }
+        PrivacyToggle(stringResource(R.string.png_notes), notes) { notes = it }
+        Text(stringResource(R.string.export_privacy_note), style = MaterialTheme.typography.bodySmall)
         if (plan != null) {
-            Text(bitmap?.let { "Preview · ${it.width} × ${it.height} px" } ?: "Preview", style = MaterialTheme.typography.labelLarge)
+            Text(bitmap?.let { stringResource(R.string.png_preview_dims, it.width, it.height) } ?: stringResource(R.string.png_preview), style = MaterialTheme.typography.labelLarge)
             Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) {
-                if (bitmap != null) Image(bitmap.asImageBitmap(), "Exact PNG export preview", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                if (bitmap != null) Image(bitmap.asImageBitmap(), stringResource(R.string.export_preview_alt), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 else if (rendering == null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    LoadingIndicator(Modifier.size(32.dp)); Text("Rendering preview…")
+                    LoadingIndicator(Modifier.size(32.dp)); Text(stringResource(R.string.png_rendering))
                 }
-                else Text(rendering?.exceptionOrNull()?.message ?: "Could not render this image", color = MaterialTheme.colorScheme.error)
+                else Text(rendering?.exceptionOrNull()?.message ?: stringResource(R.string.png_render_error), color = MaterialTheme.colorScheme.error)
             }
         }
         Button(onClick = {
             pending = bitmap
             try { launcher.launch("Tempo-${if (week) "week" else "day"}-$dateText.png") }
             catch (e: ActivityNotFoundException) { pending = null; report("No file picker is available on this device. Install or enable a document provider to save PNGs.") }
-        }, enabled = bitmap != null && !busy && pending == null, modifier = Modifier.fillMaxWidth()) { Text(if (busy) "Saving PNG…" else "Save PNG") }
+        }, enabled = bitmap != null && !busy && pending == null, modifier = Modifier.fillMaxWidth()) { Text(if (busy) stringResource(R.string.png_saving) else stringResource(R.string.export_save_png)) }
     }
 }
 

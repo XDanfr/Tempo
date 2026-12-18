@@ -13,8 +13,10 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.ColorUtils
-import cc.xdan.tempo.core.designsystem.R
+import cc.xdan.tempo.core.designsystem.R as DesignR
 import cc.xdan.tempo.model.minuteLabel
+import cc.xdan.tempo.R
+import cc.xdan.tempo.i18n.weekdayNameRes
 import cc.xdan.tempo.model.displayDate
 import cc.xdan.tempo.schedule.ScheduleImagePlan
 import cc.xdan.tempo.design.presetColorScheme
@@ -31,8 +33,8 @@ fun renderSchedulePng(context: Context, plan: ScheduleImagePlan, palette: ImageP
     val scale = plan.width / 1080f
     val margin = (40 * scale).toInt()
     val contentWidth = plan.width - margin * 2
-    val font = ResourcesCompat.getFont(context, R.font.outfit_medium)
-    val heading = ResourcesCompat.getFont(context, R.font.outfit_semibold)
+    val font = ResourcesCompat.getFont(context, DesignR.font.outfit_medium)
+    val heading = ResourcesCompat.getFont(context, DesignR.font.outfit_semibold)
     val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = font }
     fun layout(text: String, size: Float, width: Int = contentWidth): StaticLayout {
         textPaint.textSize = size * scale
@@ -54,11 +56,11 @@ fun renderSchedulePng(context: Context, plan: ScheduleImagePlan, palette: ImageP
         require(y <= 16000) { "This image is too tall. Export individual days or fewer details." }
     }
     add(plan.title, 52f)
-    add(if (plan.days.size == 1) "Day timetable" else "Week timetable", 28f)
+    add(context.getString(if (plan.days.size == 1) R.string.png_day_timetable else R.string.png_week_timetable), 28f)
     for (day in plan.days) {
         y += (24 * scale).toInt()
-        add("${weekdayNames[day.date.dayOfWeek.value - 1]} · ${displayDate(day.date, context.resources.configuration.locales[0])}", 36f)
-        if (day.rows.isEmpty()) add("No scheduled activities", 26f)
+        add("${context.getString(weekdayNameRes(day.date.dayOfWeek.value))} · ${displayDate(day.date, context.resources.configuration.locales[0])}", 36f)
+        if (day.rows.isEmpty()) add(context.getString(R.string.png_no_activities), 26f)
         for (row in day.rows) {
             val top = y
             val inset = (24 * scale).toInt()

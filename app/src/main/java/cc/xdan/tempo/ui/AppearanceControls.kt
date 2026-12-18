@@ -19,6 +19,9 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import cc.xdan.tempo.R
+import cc.xdan.tempo.i18n.labelRes
 
 fun ThemePreset.label(): String = when (this) {
     ThemePreset.FOREST -> "Forest"; ThemePreset.OCEAN -> "Ocean"; ThemePreset.AMBER -> "Amber"
@@ -31,18 +34,19 @@ private val themePresetOptions = listOf(ThemePreset.FOREST, ThemePreset.MATERIAL
 
 @Composable
 fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
+    val blockStyleLabels = BlockStyle.entries.associateWith { stringResource(it.labelRes()) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Theme presets", style = MaterialTheme.typography.titleLarge)
+        Text(stringResource(R.string.appearance_theme), style = MaterialTheme.typography.titleLarge)
         ThemeSelector(appearance, change)
         FeelSelector(appearance.feel) { change(appearance.copy(feel = it)) }
-        PillChoiceField("Subject blocks", appearance.blockStyle, BlockStyle.entries,
-            { if (it == BlockStyle.FILLED) "Filled" else "Outlines" },
+        PillChoiceField(stringResource(R.string.appearance_block_style), appearance.blockStyle, BlockStyle.entries,
+            { blockStyleLabels.getValue(it) },
             { change(appearance.copy(blockStyle = it, breakStyle = appearance.effectiveBreakStyle)) })
-        PillChoiceField("Break blocks", appearance.effectiveBreakStyle, BlockStyle.entries,
-            { if (it == BlockStyle.FILLED) "Filled" else "Outlines" },
+        PillChoiceField(stringResource(R.string.appearance_break_style), appearance.effectiveBreakStyle, BlockStyle.entries,
+            { blockStyleLabels.getValue(it) },
             { change(appearance.copy(breakStyle = it)) })
-        Row(verticalAlignment = Alignment.CenterVertically) { Text("Show icons", Modifier.weight(1f)); Switch(appearance.showIcons, { change(appearance.copy(showIcons = it)) }) }
-        Row(verticalAlignment = Alignment.CenterVertically) { Text("Show locations", Modifier.weight(1f)); Switch(appearance.showLocations, { change(appearance.copy(showLocations = it)) }) }
+        Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.appearance_show_icons), Modifier.weight(1f)); Switch(appearance.showIcons, { change(appearance.copy(showIcons = it)) }) }
+        Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.appearance_show_locations), Modifier.weight(1f)); Switch(appearance.showLocations, { change(appearance.copy(showLocations = it)) }) }
     }
 }
 
@@ -67,7 +71,7 @@ fun ThemeSelector(appearance: Appearance, change: (Appearance) -> Unit) {
             ThemeMode.entries.forEach { mode ->
                 val press = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                 FilterChip(appearance.mode == mode, { change(appearance.copy(mode = mode)) },
-                    label = { Text(mode.name.lowercase().replaceFirstChar { it.titlecase() }, Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
+                    label = { Text(stringResource(mode.labelRes()), Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
                     modifier = squishWeight(press), interactionSource = press)
             }
         }
@@ -77,11 +81,11 @@ fun ThemeSelector(appearance: Appearance, change: (Appearance) -> Unit) {
 @Composable
 private fun FeelSelector(feel: ExpressiveFeel, onSelect: (ExpressiveFeel) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Motion & feel", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.appearance_feel), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf(
-                Triple(ExpressiveFeel.EXPRESSIVE, "Expressive", "Bouncy springs & playful shapes"),
-                Triple(ExpressiveFeel.CALM, "Calm", "Crisp motion & quieter surfaces"),
+                Triple(ExpressiveFeel.EXPRESSIVE, stringResource(R.string.feel_expressive), stringResource(R.string.feel_expressive_desc)),
+                Triple(ExpressiveFeel.CALM, stringResource(R.string.feel_calm), stringResource(R.string.feel_calm_desc)),
             ).forEach { (option, title, subtitle) ->
                 val active = feel == option
                 Surface(
@@ -121,7 +125,7 @@ private fun ThemePresetCard(preset: ThemePreset, dark: Boolean, active: Boolean,
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 swatches.forEach { colour -> Box(Modifier.size(26.dp).background(colour, CircleShape)) }
             }
-            Text(preset.label(), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(preset.labelRes()), style = MaterialTheme.typography.titleSmall)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(if (active) Icons.Outlined.CheckCircleOutline else Icons.Outlined.Palette, null, Modifier.size(16.dp))
                 Text(if (!enabled) "Android 12+" else if (active) "Selected" else if (preset == ThemePreset.MATERIAL_YOU) "Wallpaper" else "Preset", style = MaterialTheme.typography.labelSmall)

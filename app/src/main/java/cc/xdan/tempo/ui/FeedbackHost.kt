@@ -12,7 +12,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import cc.xdan.tempo.Feedback
+import cc.xdan.tempo.R
 import cc.xdan.tempo.design.rememberTempoHaptics
 
 /** Text shown for a piece of feedback, and the action it offers. */
@@ -29,6 +31,7 @@ internal fun Feedback.presentation(): Pair<String, String?> = when (this) {
  */
 @Composable
 fun FeedbackHost(feedback: Feedback?, undo: (Int) -> Unit, redo: (Int) -> Unit, dismiss: (Long) -> Unit, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     val host = remember { SnackbarHostState() }
     val haptics = rememberTempoHaptics()
     val latestUndo by rememberUpdatedState(undo)
@@ -36,7 +39,11 @@ fun FeedbackHost(feedback: Feedback?, undo: (Int) -> Unit, redo: (Int) -> Unit, 
     val latestDismiss by rememberUpdatedState(dismiss)
     LaunchedEffect(feedback?.id) {
         val shown = feedback ?: return@LaunchedEffect
-        val (text, action) = shown.presentation()
+        val (text, action) = when (shown) {
+            is Feedback.Changed -> shown.label to context.getString(R.string.action_undo)
+            is Feedback.Undone -> context.getString(R.string.feedback_undone_prefix, shown.label) to context.getString(R.string.action_redo)
+            is Feedback.Info -> shown.text to null
+        }
         if (shown !is Feedback.Info) haptics.confirm()
         // Actionable snackbars stay longer; Material extends them further for accessibility services.
         val result = host.showSnackbar(text, actionLabel = action, withDismissAction = true,

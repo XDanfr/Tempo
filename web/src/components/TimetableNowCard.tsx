@@ -14,11 +14,20 @@ import {
 } from "../core/model";
 import { ScheduleBlock, ScheduleResolver, SharedFree } from "../core/schedule";
 import { argbToHex, breakAccentArgb, subjectForeground } from "../design/theme";
+import { t as translate, useI18n } from "../i18n";
 import { ConfettiCanvas } from "./ConfettiCanvas";
 import { CalendarIcon, CheckIcon, CircularProgressRing, FriendAvatarStack, ScallopedBadge } from "./Icons";
 import { SubjectIconSvg } from "./SubjectIconSvg";
 
-const WEEKDAYS_FULL = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const WEEKDAY_KEYS = [
+  "weekday_mon",
+  "weekday_tue",
+  "weekday_wed",
+  "weekday_thu",
+  "weekday_fri",
+  "weekday_sat",
+  "weekday_sun",
+] as const;
 
 /**
  * 1-second aligned clock hook that suspends automatically when disabled or when
@@ -100,8 +109,11 @@ function firstLessonAfter(
 }
 
 function whenLabel(fromIso: string, dayIso: string, startMin: number): string {
-  const prefix = dayIso === addDaysIso(fromIso, 1) ? "tomorrow" : WEEKDAYS_FULL[isoDayOfWeek(dayIso) - 1];
-  return `${prefix} at ${minuteLabel(startMin)}`;
+  const prefix =
+    dayIso === addDaysIso(fromIso, 1)
+      ? translate("wh_tomorrow_lower")
+      : translate(WEEKDAY_KEYS[isoDayOfWeek(dayIso) - 1]);
+  return translate("wh_when_at", { day: prefix, time: minuteLabel(startMin) });
 }
 
 function capitalizeFirst(text: string): string {
@@ -110,20 +122,20 @@ function capitalizeFirst(text: string): string {
 
 function formatPeopleList(names: string[]): string {
   if (names.length <= 1) return names[0] ?? "";
-  if (names.length === 2) return `${names[0]} and ${names[1]}`;
-  return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  if (names.length === 2) return translate("wh_two_people", { a: names[0], b: names[1] });
+  return translate("wh_many_people", { list: names.slice(0, -1).join(", "), last: names[names.length - 1] });
 }
 
 function formatCountdown(secondsLeft: number): string {
   const safe = Math.max(0, Math.floor(secondsLeft));
-  if (safe < 60) return `${safe}s`;
+  if (safe < 60) return translate("wh_countdown_s", { seconds: safe });
   const minutes = Math.floor(safe / 60);
   if (minutes >= 60) {
     const h = Math.floor(minutes / 60);
     const m = minutes % 60;
-    return m === 0 ? `${h}h` : `${h}h ${m}m`;
+    return m === 0 ? translate("wh_dur_h", { hours: h }) : translate("wh_dur_hm", { hours: h, minutes: m });
   }
-  return `${minutes + 1}m`;
+  return translate("wh_dur_m", { minutes: minutes + 1 });
 }
 
 export interface TimetableNowCardProps {
@@ -160,6 +172,7 @@ export function TimetableNowCard({
   onTapFree,
   onSelectDate,
 }: TimetableNowCardProps) {
+  const { t } = useI18n();
   const now = useLiveSecondClock(clockEnabled);
   const currentTodayIso = todayIsoLocal(now);
 
@@ -224,11 +237,11 @@ export function TimetableNowCard({
 
   const eyebrow =
     state.kind === "during"
-      ? "NOW"
+      ? t("wh_eyebrow_now")
       : state.kind === "upcoming"
-        ? "UP NEXT"
+        ? t("wh_eyebrow_up_next")
         : state.kind === "nothing"
-          ? "NEXT SESSION"
+          ? t("wh_eyebrow_next_session")
           : null;
 
   const title =
@@ -237,11 +250,11 @@ export function TimetableNowCard({
         ? state.block.subject.name
         : state.block.kind === "break"
           ? state.block.scheduled.name
-          : "Free time"
+          : t("wh_free_time")
       : state.kind === "upcoming"
         ? state.next.subject.name
         : state.kind === "done"
-          ? "Done for today"
+          ? t("wh_done_for_today")
           : state.nextDay.lesson.subject.name;
 
   let detail: string | null = null;
@@ -250,11 +263,11 @@ export function TimetableNowCard({
       state.block.kind === "lesson" && appearance.showLocations && state.block.location.trim().length > 0
         ? `${state.block.location} · `
         : "";
-    detail = `${place}until ${minuteLabel(state.block.time.end)}`;
+    detail = `${place}${t("wh_until_time", { time: minuteLabel(state.block.time.end) })}`;
   } else if (state.kind === "upcoming") {
     const place =
       appearance.showLocations && state.next.location.trim().length > 0 ? ` · ${state.next.location}` : "";
-    detail = `Starts at ${minuteLabel(state.next.time.start)}${place}`;
+    detail = `${t("wh_starts_at", { time: minuteLabel(state.next.time.start) })}${place}`;
   } else if (state.kind === "nothing") {
     const place =
       appearance.showLocations && state.nextDay.lesson.location.trim().length > 0
@@ -265,9 +278,12 @@ export function TimetableNowCard({
 
   let following: string | null = null;
   if (state.kind === "during" && state.next) {
-    following = `Then ${state.next.subject.name} at ${minuteLabel(state.next.time.start)}`;
+    following = t("wh_then_at", { subject: state.next.subject.name, time: minuteLabel(state.next.time.start) });
   } else if (state.kind === "done" && state.nextDay) {
-    following = `Next: ${state.nextDay.lesson.subject.name}, ${whenLabel(state.dateIso, state.nextDay.dateIso, state.nextDay.lesson.time.start)}`;
+    following = t("wh_next_when", {
+      subject: state.nextDay.lesson.subject.name,
+      when: whenLabel(state.dateIso, state.nextDay.dateIso, state.nextDay.lesson.time.start),
+    });
   }
 
   // Friends also free right now (only while currently in a Free block)
@@ -328,7 +344,7 @@ export function TimetableNowCard({
         <CircularProgressRing progress={progress} size={78} stroke={5}>
           <span className="tempo-now-countdown">
             <span className="tempo-now-countdown-val">{formatCountdown(leftSec)}</span>
-            <span className="tempo-now-countdown-unit">left</span>
+            <span className="tempo-now-countdown-unit">{t("wh_unit_left")}</span>
           </span>
         </CircularProgressRing>
       );
@@ -343,7 +359,7 @@ export function TimetableNowCard({
         >
           <span className="tempo-now-countdown">
             <span className="tempo-now-countdown-val">{formatCountdown(leftSec)}</span>
-            <span className="tempo-now-countdown-unit">to go</span>
+            <span className="tempo-now-countdown-unit">{t("wh_unit_to_go")}</span>
           </span>
         </span>
       );
@@ -395,9 +411,15 @@ export function TimetableNowCard({
             <div className="tempo-now-shared-free">
               <FriendAvatarStack names={sharedFreeNow.names} maxVisible={3} />
               <span>
-                {formatPeopleList(sharedFreeNow.names)}{" "}
-                {sharedFreeNow.names.length === 1 ? "is" : "are"} free too until{" "}
-                {minuteLabel(sharedFreeNow.untilMin)}
+                {sharedFreeNow.names.length === 1
+                  ? t("wh_is_free_too_until", {
+                      names: formatPeopleList(sharedFreeNow.names),
+                      time: minuteLabel(sharedFreeNow.untilMin),
+                    })
+                  : t("wh_are_free_too_until", {
+                      names: formatPeopleList(sharedFreeNow.names),
+                      time: minuteLabel(sharedFreeNow.untilMin),
+                    })}
               </span>
             </div>
           )}

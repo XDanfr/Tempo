@@ -16,10 +16,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.data.ShareCrypto
 import cc.xdan.tempo.data.ShareOptions
 import cc.xdan.tempo.data.SharedTimetable
@@ -56,13 +58,13 @@ fun ShareSheet(timetableId: String, timetable: Timetable, profileName: String, s
         finally { busy = false }
     }
     suspend fun encrypt(key: String) = withContext(Dispatchers.Default) { ShareCrypto.encrypt(name.trim(), timetable, ShareOptions(rooms, notes), key) }
-    EditorSheet("Share ${timetable.name}", dismiss) {
-        Text("Anyone with the link can see this timetable and compare frees with you. It's end-to-end encrypted, so Tempo's server can't read it.",
+    EditorSheet(stringResource(R.string.share_modal_title, timetable.name), dismiss) {
+        Text(stringResource(R.string.share_modal_subtitle),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OutlinedTextField(name, { name = it.take(40) }, label = { Text("Your name") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            supportingText = { Text("Shown to people you share with, e.g. “Alex also has a free”.") }, leadingIcon = { Icon(Icons.Outlined.Person, null) })
-        ShareToggle("Include rooms", "Subject and session locations", rooms) { rooms = it }
-        ShareToggle("Include notes", "Private notes on sessions", notes) { notes = it }
+        OutlinedTextField(name, { name = it.take(40) }, label = { Text(stringResource(R.string.share_your_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            supportingText = { Text(stringResource(R.string.share_name_hint)) }, leadingIcon = { Icon(Icons.Outlined.Person, null) })
+        ShareToggle(stringResource(R.string.share_include_rooms), stringResource(R.string.share_include_rooms_desc), rooms) { rooms = it }
+        ShareToggle(stringResource(R.string.share_include_notes), stringResource(R.string.share_include_notes_desc), notes) { notes = it }
         AnimatedContent(owned, label = "share state", contentKey = { it != null }, transitionSpec = { fadeIn(TempoMotion.effects()) togetherWith fadeOut(TempoMotion.exit()) }) { share ->
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (share == null) {
@@ -75,7 +77,7 @@ fun ShareSheet(timetableId: String, timetable: Timetable, profileName: String, s
                             ShareStore.setUploadedHash(context, timetableId, cc.xdan.tempo.share.ShareSync.contentHash(name.trim(), timetable, it))
                             cc.xdan.tempo.share.ShareSync.ensureScheduled(context)
                         }
-                    } }) { Icon(Icons.Outlined.Link, null); Spacer(Modifier.width(8.dp)); Text("Create link") }
+                    } }) { Icon(Icons.Outlined.Link, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.share_create_link)) }
                 } else {
                     Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
                         Text(share.link.url, Modifier.fillMaxWidth().padding(14.dp), style = MaterialTheme.typography.bodySmall, maxLines = 2)
@@ -83,12 +85,13 @@ fun ShareSheet(timetableId: String, timetable: Timetable, profileName: String, s
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         val sharePress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         val copyPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        val copiedMsg = stringResource(R.string.share_copied)
                         Button(onClick = {
                             context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                                 .putExtra(Intent.EXTRA_TEXT, "${name.trim().ifBlank { "My" }}'s timetable on Tempo: ${share.link.url}"), "Share timetable link"))
-                        }, modifier = squishWeight(sharePress), interactionSource = sharePress) { Icon(Icons.Outlined.Share, null); Spacer(Modifier.width(8.dp)); Text("Share") }
-                        OutlinedButton(onClick = { clipboard.setText(AnnotatedString(share.link.url)); message = "Link copied" },
-                            modifier = squishWeight(copyPress), interactionSource = copyPress) { Icon(Icons.Outlined.ContentCopy, null); Spacer(Modifier.width(8.dp)); Text("Copy") }
+                        }, modifier = squishWeight(sharePress), interactionSource = sharePress) { Icon(Icons.Outlined.Share, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.action_share)) }
+                        OutlinedButton(onClick = { clipboard.setText(AnnotatedString(share.link.url)); message = copiedMsg },
+                            modifier = squishWeight(copyPress), interactionSource = copyPress) { Icon(Icons.Outlined.ContentCopy, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.share_copy_link)) }
                     }
                     OutlinedButton(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = { run {
                         ShareClient.update(share.id, share.token, encrypt(share.key))
@@ -97,18 +100,18 @@ fun ShareSheet(timetableId: String, timetable: Timetable, profileName: String, s
                             ShareStore.setUploadedHash(context, timetableId, cc.xdan.tempo.share.ShareSync.contentHash(name.trim(), timetable, it))
                         }
                         message = "Shared copy updated"
-                    } }) { Icon(Icons.Outlined.Sync, null); Spacer(Modifier.width(8.dp)); Text("Update now") }
-                    DeleteButton("Stop sharing", { run {
+                    } }) { Icon(Icons.Outlined.Sync, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.share_update_now)) }
+                    DeleteButton(stringResource(R.string.share_stop), { run {
                         ShareClient.delete(share.id, share.token)
                         ShareStore.forget(context, timetableId); owned = null
-                        message = "Stopped sharing. People's copies are removed when they next check."
+                        message = context.getString(R.string.share_stopped)
                     } })
                 }
             }
         }
         if (busy) LinearWavyProgressIndicator(Modifier.fillMaxWidth())
         message?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary) }
-        Text("Changes you make update the shared copy automatically, and people who added it get them too. Links expire after 180 days without an update. Someone could still keep a screenshot or export.", style = MaterialTheme.typography.bodySmall,
+        Text(stringResource(R.string.share_privacy_note), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -127,16 +130,16 @@ private fun ShareToggle(title: String, detail: String, value: Boolean, change: (
 /** Preview of a timetable someone shared with you. */
 @Composable
 fun SharePreviewDialog(shared: SharedTimetable, addAsPerson: () -> Unit, importOwn: () -> Unit, dismiss: () -> Unit) {
-    val name = shared.sharer.ifBlank { "Someone" }
+    val name = shared.sharer.ifBlank { stringResource(R.string.share_preview_someone) }
     AlertDialog(onDismissRequest = dismiss, icon = { Icon(Icons.Outlined.Group, null) },
-        title = { Text("$name's timetable") },
+        title = { Text(stringResource(R.string.share_preview_title, name)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(shared.timetable.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("${countLabel(shared.timetable.subjects.size, shared.timetable.subjectWord)} · ${countLabel(shared.timetable.sessions.size, shared.timetable.sessionWord)}",
+            Text(stringResource(R.string.import_summary_counts, shared.timetable.subjects.size, shared.timetable.sessions.size, shared.timetable.breaks.size),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("Add it to see when you're both free. You can also import it as your own independent copy.")
-            Button(onClick = addAsPerson, modifier = Modifier.fillMaxWidth()) { Text("Add $name") }
-            OutlinedButton(onClick = importOwn, modifier = Modifier.fillMaxWidth()) { Text("Import as my own") }
+            Text(stringResource(R.string.share_preview_desc))
+            Button(onClick = addAsPerson, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.share_preview_add, name)) }
+            OutlinedButton(onClick = importOwn, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.share_preview_import_own)) }
         } },
-        confirmButton = { TextButton(onClick = dismiss) { Text("Not now") } })
+        confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.share_preview_not_now)) } })
 }

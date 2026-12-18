@@ -14,7 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.DialogProperties
+import cc.xdan.tempo.R
 import cc.xdan.tempo.model.minuteLabel
 import cc.xdan.tempo.model.parseMinute
 import java.time.Instant
@@ -41,8 +43,8 @@ fun DateSelectionDialog(date: LocalDate, dismiss: () -> Unit, select: (LocalDate
     // Material calendar timestamps represent UTC dates, not local midnight instants.
     val state = rememberDatePickerState(initialSelectedDateMillis = date.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(), yearRange = 1..9999)
     DatePickerDialog(onDismissRequest = dismiss,
-        confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { select(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }; dismiss() }, enabled = state.selectedDateMillis != null) { Text("Choose date") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } }) {
+        confirmButton = { TextButton(onClick = { state.selectedDateMillis?.let { select(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }; dismiss() }, enabled = state.selectedDateMillis != null) { Text(stringResource(R.string.picker_choose_date)) } },
+        dismissButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.action_cancel)) } }) {
         DatePicker(state, showModeToggle = false)
     }
 }
@@ -68,15 +70,15 @@ fun TimeField(label: String, value: String, change: (String) -> Unit, modifier: 
                     Text(label, style = MaterialTheme.typography.titleLarge)
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                         TimePicker(state)
-                        if (allowEndOfDay) TextButton(onClick = { change("24:00"); choosing = false }) { Text("End of day (24:00)") }
+                        if (allowEndOfDay) TextButton(onClick = { change("24:00"); choosing = false }) { Text(stringResource(R.string.picker_end_of_day)) }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        TextButton(onClick = { choosing = false }) { Text("Cancel") }
+                        TextButton(onClick = { choosing = false }) { Text(stringResource(R.string.action_cancel)) }
                         TextButton(onClick = {
                             val selected = state.hour * 60 + state.minute
                             change(minuteLabel(if (allowEndOfDay && selected == 0) 1440 else selected))
                             choosing = false
-                        }) { Text("Choose time") }
+                        }) { Text(stringResource(R.string.picker_choose_time)) }
                     }
                 }
             }

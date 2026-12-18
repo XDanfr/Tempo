@@ -19,6 +19,7 @@ import {
   TrashIcon,
 } from "../components/Icons";
 import { ModalSheet } from "../components/ModalSheet";
+import { useI18n } from "../i18n";
 import { saveEncryptedProfile } from "../services/accounts";
 import { dmThreadId } from "../services/chat";
 import { createShareForTimetable, FollowedShare, ShareStore, updateShareOptions } from "../services/shareSync";
@@ -70,6 +71,7 @@ function readFavourites(): string[] {
 }
 
 export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
+  const { t } = useI18n();
   const { collection, refreshFromDb, remove, select, info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
 
@@ -147,10 +149,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
         if (isCancelled?.()) return;
       }
       if (exchange.pinningWarnings.length > 0) {
-        setError(
-          "A contact's encryption key changed unexpectedly, so Tempo paused sharing keys with them. " +
-            "If they reset their account, remove and re-add them to start fresh.",
-        );
+        setError(t("ws_key_change_warning"));
       }
       await refreshOwnGroupEntries(gList, accountId, collection?.profileName);
       if (isCancelled?.()) return;
@@ -174,11 +173,11 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       if (isCancelled?.()) return;
       if (syncRes.failures.length > 0) {
         const names = syncRes.failures.map((f) => f.personName).join(", ");
-        setError(`Couldn't load shared timetable for ${names}.`);
+        setError(t("ws_friends_load_tt_error", { names }));
       }
     } catch (e) {
       if (!isCancelled?.()) {
-        setError(e instanceof Error ? e.message : "Couldn't load friends and groups.");
+        setError(e instanceof Error ? e.message : t("ws_friends_load_error"));
       }
     } finally {
       if (!isCancelled?.()) setLoading(false);
@@ -224,9 +223,9 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
   const copyText = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      info(`Copied ${label}`);
+      info(t("ws_copied_label", { label }));
     } catch {
-      info("Copy failed.");
+      info(t("ws_copy_failed"));
     }
   };
 
@@ -244,11 +243,11 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
     const tt = collection?.timetables.find((t) => t.timetable.person === personName)?.timetable;
     if (tt) {
       const ov = overview(tt, todayIso, minute);
-      if (ov.current?.kind === "free") return { text: "Free now", isFree: true };
-      if (ov.current?.kind === "lesson") return { text: `In ${ov.current.subject.name}`, isFree: false };
-      if (ov.current?.kind === "break") return { text: `On ${ov.current.scheduled.name}`, isFree: false };
+      if (ov.current?.kind === "free") return { text: t("ws_friends_free_now"), isFree: true };
+      if (ov.current?.kind === "lesson") return { text: t("ws_friends_in_subject", { subject: ov.current.subject.name }), isFree: false };
+      if (ov.current?.kind === "break") return { text: t("ws_friends_on_break", { name: ov.current.scheduled.name }), isFree: false };
     }
-    return { text: handle ? `@${handle}` : "Connected", isFree: false };
+    return { text: handle ? `@${handle}` : t("ws_friends_connected"), isFree: false };
   };
 
   const groupSuggestions = useMemo(() => {
@@ -272,8 +271,8 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
     return (
       <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 3, display: "flex", flexDirection: "column", gap: 10 }}>
         <div>
-          <strong style={{ fontSize: 16 }}>From share links &amp; files</strong>
-          <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>Added from links or files</div>
+          <strong style={{ fontSize: 16 }}>{t("ws_friends_imported_title")}</strong>
+          <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>{t("ws_friends_imported_subtitle")}</div>
         </div>
         <div className="tempo-settings-list">
           {importedTables.map((entry) => {
@@ -311,7 +310,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: 15 }}>{name}</div>
                     <div className="tempo-muted" style={{ fontSize: 12 }}>
-                      {strippedTitle} · {viaLink ? "via share link" : "from file"}
+                      {strippedTitle} · {viaLink ? t("ws_friends_via_link") : t("ws_friends_from_file")}
                     </div>
                   </div>
                 </div>
@@ -320,7 +319,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     <button
                       type="button"
                       className="tempo-icon-pill tempo-pressable"
-                      aria-label={`Add ${name} as friend`}
+                      aria-label={t("ws_friends_add_as_friend_aria", { name })}
                       onClick={(e) => {
                         e.stopPropagation();
                         setAddFriendOpen(true);
@@ -334,7 +333,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                       type="button"
                       className="tempo-icon-pill tempo-pressable"
                       style={{ background: "transparent", color: "var(--md-sys-color-error)" }}
-                      aria-label={`Remove ${name}`}
+                      aria-label={t("ws_remove_item_aria", { name })}
                       onClick={(e) => {
                         e.stopPropagation();
                         void remove(entry.id);
@@ -363,12 +362,12 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
           </SpinningShapeBadge>
           <div>
             <h2 style={{ margin: "0 0 6px", fontSize: 21, fontWeight: 700 }}>
-              {isLocked ? "Unlock your account" : "Meet-ups & friends need an account"}
+              {isLocked ? t("ws_gate_unlock_title") : t("ws_gate_need_account_title")}
             </h2>
             <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, opacity: 0.88 }}>
               {isLocked
-                ? "Sign in again on You to unlock friends, groups and meet-up threads."
-                : "Sign in with a passkey to add friends, create groups, share frees and drop location pins."}
+                ? t("ws_gate_unlock_desc")
+                : t("ws_friends_gate_desc")}
             </p>
           </div>
           <button
@@ -384,7 +383,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
             onClick={() => (isLocked ? navigate("/you") : setAccountModalOpen(true))}
           >
             <PersonIcon size={17} />
-            <span>{isLocked ? "Open profile" : "Set up account"}</span>
+            <span>{isLocked ? t("ws_gate_open_profile") : t("ws_gate_setup_account")}</span>
           </button>
         </section>
 
@@ -419,15 +418,15 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       }
       const summary = activeOwn ? Progress.summary(activeOwn, todayIso, 0) : null;
       await saveEncryptedProfile(vaultKey, {
-        name: collection.profileName || "Tempo user",
+        name: collection.profileName || t("ws_friends_default_user"),
         level: summary?.level ?? 1,
         achievements: collection.achievements ? 1 : 0,
         link,
       });
       void syncNow(true);
-      info(ttId ? "Updated shared timetable for friends" : "Stopped sharing timetable with friends");
+      info(ttId ? t("ws_friends_updated_shared") : t("ws_friends_stopped_sharing"));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't update shared timetable.");
+      setError(e instanceof Error ? e.message : t("ws_friends_update_shared_error"));
     }
   };
 
@@ -443,12 +442,12 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
 
   const handleSaveHandle = async () => {
     try {
-      const res = await setMyHandle(handleInput, collection?.profileName || "Tempo user");
+      const res = await setMyHandle(handleInput, collection?.profileName || t("ws_friends_default_user"));
       setMyHandleState(res.handle);
       setHandleInput(res.handle);
-      info(`Handle set to @${res.handle}`);
+      info(t("ws_friends_handle_set", { handle: res.handle }));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save handle.");
+      setError(e instanceof Error ? e.message : t("ws_friends_handle_save_error"));
     }
   };
 
@@ -459,21 +458,21 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       setSearchHandle("");
       setLiveMatch(null);
       setAddFriendOpen(false);
-      info(`Sent friend request to @${targetHandle}`);
+      info(t("ws_sent_request_to", { handle: targetHandle }));
       await refreshSocial();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't send friend request.");
+      setError(e instanceof Error ? e.message : t("ws_send_request_error_short"));
     }
   };
 
   const handleAddByHandle = async () => {
     if (liveMatch) {
       if (liveMatch.isSelf) {
-        setError("That's your own handle.");
+        setError(t("ws_friends_own_handle_error"));
         return;
       }
       if (liveMatch.isFriend) {
-        info(`Already friends with @${liveMatch.handle}`);
+        info(t("ws_friends_already_friends_toast", { handle: liveMatch.handle }));
         return;
       }
       await handleSendToHandle(liveMatch.handle);
@@ -483,20 +482,20 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       setError(null);
       const found = await lookupHandle(searchHandle);
       if (!found) {
-        setError("No Tempo account found with that handle.");
+        setError(t("ws_friends_no_account_handle"));
         return;
       }
       if (found.isSelf) {
-        setError("That's your own handle.");
+        setError(t("ws_friends_own_handle_error"));
         return;
       }
       if (found.isFriend) {
-        info(`Already friends with @${found.handle}`);
+        info(t("ws_friends_already_friends_toast", { handle: found.handle }));
         return;
       }
       await handleSendToHandle(found.handle);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't send friend request.");
+      setError(e instanceof Error ? e.message : t("ws_send_request_error_short"));
     }
   };
 
@@ -509,16 +508,16 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
         if (owned) link = { id: owned.id, key: owned.key };
       }
       const res = await createGroup(newGroupName.slice(0, 40), {
-        name: collection?.profileName || "Member",
+        name: collection?.profileName || t("ws_member_fallback"),
         link,
       });
       setCreateGroupOpen(false);
       setNewGroupName("");
-      await copyText(res.inviteUrl, "group invite link");
+      await copyText(res.inviteUrl, t("ws_invite_link_group"));
       await refreshSocial();
       void syncNow(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't create group.");
+      setError(e instanceof Error ? e.message : t("ws_group_create_error"));
     }
   };
 
@@ -534,9 +533,9 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 0, display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
           <div>
-            <div style={{ fontWeight: 700, fontSize: 16 }}>Friends see my timetable</div>
+            <div style={{ fontWeight: 700, fontSize: 16 }}>{t("ws_friends_see_timetable")}</div>
             <div className="tempo-muted" style={{ fontSize: 13 }}>
-              {currentSharedEntry ? currentSharedEntry.timetable.name : "Not shared"}
+              {currentSharedEntry ? currentSharedEntry.timetable.name : t("ws_friends_not_shared")}
             </div>
           </div>
           <button
@@ -562,7 +561,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
               onClick={() => void handleToggleVisibilityChip("rooms")}
             >
               {shareRooms && <CheckIcon size={14} />}
-              <span>Rooms</span>
+              <span>{t("ws_friends_rooms")}</span>
             </button>
             <button
               type="button"
@@ -570,7 +569,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
               onClick={() => void handleToggleVisibilityChip("notes")}
             >
               {shareNotes && <CheckIcon size={14} />}
-              <span>Notes</span>
+              <span>{t("ws_friends_notes")}</span>
             </button>
           </div>
         )}
@@ -583,7 +582,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
             onClick={() => setAddFriendOpen(true)}
           >
             <PersonAddIcon size={17} />
-            <span>Add friend</span>
+            <span>{t("friends_add")}</span>
           </button>
           <button
             type="button"
@@ -592,7 +591,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
             onClick={() => setCreateGroupOpen(true)}
           >
             <GroupAddIcon size={17} />
-            <span>New group</span>
+            <span>{t("ws_new_group")}</span>
           </button>
         </div>
       </section>
@@ -613,7 +612,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <strong style={{ fontSize: 16 }}>Requests</strong>
+            <strong style={{ fontSize: 16 }}>{t("ws_friends_requests")}</strong>
             <span
               style={{
                 fontSize: 12,
@@ -624,12 +623,12 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                 color: "var(--md-sys-color-on-primary-container)",
               }}
             >
-              {friendsSnap.incoming.length} new
+              {t("ws_friends_requests_new", { count: friendsSnap.incoming.length })}
             </span>
           </div>
 
           {friendsSnap.incoming.map((req) => {
-            const name = req.profile?.name || req.displayName || "Someone";
+            const name = req.profile?.name || req.displayName || t("ws_friends_someone");
             return (
               <div
                 key={req.id}
@@ -653,7 +652,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 700 }}>{name}</div>
                     <div style={{ fontSize: 12, opacity: 0.78 }}>
-                      {req.handle ? `@${req.handle} · ` : ""}Wants to be friends
+                      {req.handle ? `@${req.handle} · ` : ""}{t("ws_friends_wants_friends")}
                     </div>
                   </div>
                 </div>
@@ -662,14 +661,14 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     type="button"
                     className="tempo-icon-pill tempo-pressable"
                     style={{ background: "var(--md-sys-color-surface-container-high)", color: "var(--md-sys-color-on-surface)" }}
-                    aria-label="Decline request"
+                    aria-label={t("ws_friends_decline_aria")}
                     onClick={async () => {
                       try {
                         setError(null);
                         await removeFriend(req.accountId, accountId);
                         await refreshSocial();
                       } catch (e) {
-                        setError(e instanceof Error ? e.message : "Couldn't decline friend request.");
+                        setError(e instanceof Error ? e.message : t("ws_friends_decline_error"));
                       }
                     }}
                   >
@@ -679,16 +678,16 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     type="button"
                     className="tempo-icon-pill tempo-pressable"
                     style={{ background: "var(--md-sys-color-primary)", color: "var(--md-sys-color-on-primary)" }}
-                    aria-label="Accept request"
+                    aria-label={t("ws_friends_accept_aria")}
                     onClick={async () => {
                       try {
                         setError(null);
                         await acceptFriendRequest(req, accountId, vaultKey);
-                        info("Friend added");
+                        info(t("ws_friends_added_toast"));
                         void syncNow(true);
                         await refreshSocial();
                       } catch (e) {
-                        setError(e instanceof Error ? e.message : "Couldn't accept friend request.");
+                        setError(e instanceof Error ? e.message : t("ws_friends_accept_error"));
                       }
                     }}
                   >
@@ -704,12 +703,12 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       {/* Card 2: Friends */}
       <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 1, display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <strong style={{ fontSize: 16 }}>Friends</strong>
+          <strong style={{ fontSize: 16 }}>{t("friends_title")}</strong>
           <button
             type="button"
             className="tempo-icon-pill"
             style={{ width: 32, height: 32, background: "transparent", color: "var(--md-sys-color-on-surface-variant)" }}
-            aria-label="About friends"
+            aria-label={t("ws_friends_about_aria")}
             onClick={() => setInfoSheet("friends")}
           >
             <InfoIcon size={18} />
@@ -718,7 +717,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
 
         {friendsSnap.friends.length === 0 ? (
           <>
-            <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>No friends yet</p>
+            <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>{t("ws_friends_empty")}</p>
             <button
               type="button"
               className="tempo-pill-btn tonal tempo-pressable"
@@ -726,15 +725,15 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
               onClick={() => setAddFriendOpen(true)}
             >
               <PersonAddIcon size={17} />
-              <span>Add friend</span>
+              <span>{t("friends_add")}</span>
             </button>
           </>
         ) : (
           <div className="tempo-settings-list">
             {friendsSnap.friends.map((f) => {
-              const name = f.profile?.name || f.displayName || "Friend";
+              const name = f.profile?.name || f.displayName || t("ws_friend_fallback");
               const status = friendLiveStatus(name, f.handle);
-              const matchedTtId = collection?.timetables.find((t) => t.timetable.person === name)?.id;
+              const matchedTtId = collection?.timetables.find((tItem) => tItem.timetable.person === name)?.id;
               const starred = favourites.includes(name) || (matchedTtId ? favourites.includes(matchedTtId) : false);
               return (
                 <div
@@ -782,7 +781,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                         background: starred ? "var(--md-sys-color-primary-container)" : "var(--md-sys-color-surface-container-high)",
                         color: starred ? "var(--md-sys-color-on-primary-container)" : "var(--md-sys-color-on-surface-variant)",
                       }}
-                      aria-label={starred ? `Unstar ${name}` : `Star ${name}`}
+                      aria-label={starred ? t("ws_friends_unstar_aria", { name }) : t("ws_friends_star_aria", { name })}
                       onClick={(e) => {
                         e.stopPropagation();
                         toggleFavourite(matchedTtId ?? name);
@@ -793,7 +792,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     <button
                       type="button"
                       className="tempo-icon-pill tempo-pressable"
-                      aria-label={`Ping ${name}`}
+                      aria-label={t("ws_friends_ping_aria", { name })}
                       onClick={(e) => {
                         e.stopPropagation();
                         onOpenThread(dmThreadId(accountId, f.accountId));
@@ -812,12 +811,12 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       {/* Card 3: Groups */}
       <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 2, display: "flex", flexDirection: "column", gap: 10 }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <strong style={{ fontSize: 16 }}>Groups</strong>
+          <strong style={{ fontSize: 16 }}>{t("ws_friends_groups_title")}</strong>
           <button
             type="button"
             className="tempo-icon-pill"
             style={{ width: 32, height: 32, background: "transparent", color: "var(--md-sys-color-on-surface-variant)" }}
-            aria-label="About groups"
+            aria-label={t("ws_friends_groups_about_aria")}
             onClick={() => setInfoSheet("groups")}
           >
             <InfoIcon size={18} />
@@ -826,7 +825,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
 
         {groups.length === 0 ? (
           <>
-            <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>No groups yet</p>
+            <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>{t("ws_friends_groups_empty")}</p>
             <button
               type="button"
               className="tempo-pill-btn tonal tempo-pressable"
@@ -834,7 +833,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
               onClick={() => setCreateGroupOpen(true)}
             >
               <GroupAddIcon size={17} />
-              <span>New group</span>
+              <span>{t("ws_new_group")}</span>
             </button>
           </>
         ) : (
@@ -856,7 +855,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     <div>
                       <div style={{ fontWeight: 700 }}>{g.name}</div>
                       <div className="tempo-muted" style={{ fontSize: 12 }}>
-                        {g.members.length} members{g.isOwner ? " · Owner" : ""}
+                        {t("ws_members_count", { count: g.members.length })}{g.isOwner ? t("ws_friends_owner_suffix") : ""}
                       </div>
                     </div>
                   </div>
@@ -875,28 +874,28 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       <ModalSheet
         open={addFriendOpen}
         onClose={() => setAddFriendOpen(false)}
-        title="Add by handle"
-        subtitle={myHandle ? `Your handle: @${myHandle}` : "Connect via @handle or invite link"}
+        title={t("ws_friends_add_by_handle_title")}
+        subtitle={myHandle ? t("ws_friends_your_handle_sub", { handle: myHandle }) : t("ws_friends_connect_sub")}
       >
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="add-handle">Find by @handle</label>
+          <label className="tempo-field-label" htmlFor="add-handle">{t("ws_friends_find_by_handle")}</label>
           <div style={{ display: "flex", gap: 8 }}>
             <input
               id="add-handle"
               className="tempo-input"
-              placeholder="@friend_handle"
+              placeholder={t("ws_friends_handle_placeholder")}
               value={searchHandle}
               onChange={(e) => setSearchHandle(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") void handleAddByHandle(); }}
             />
             <button type="button" className="tempo-pill-btn" onClick={() => void handleAddByHandle()}>
-              Add
+              {t("action_add")}
             </button>
           </div>
         </div>
 
         {/* Live Match Card */}
-        {lookingUp && <div className="tempo-muted" style={{ fontSize: 12 }}>Searching @{searchHandle.replace(/^@/, "")}…</div>}
+        {lookingUp && <div className="tempo-muted" style={{ fontSize: 12 }}>{t("ws_friends_searching_handle", { handle: searchHandle.replace(/^@/, "") })}</div>}
         {liveMatch && (
           <div className="tempo-settings-row" style={{ cursor: "default", borderColor: "var(--md-sys-color-primary)" }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -909,14 +908,14 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
               </div>
             </div>
             {liveMatch.isSelf ? (
-              <span className="tempo-muted" style={{ fontSize: 12 }}>You</span>
+              <span className="tempo-muted" style={{ fontSize: 12 }}>{t("nav_you")}</span>
             ) : liveMatch.isFriend ? (
-              <span className="tempo-choice-chip is-selected">Friends</span>
+              <span className="tempo-choice-chip is-selected">{t("ws_friends_chip_friends")}</span>
             ) : liveMatch.outgoingRequest ? (
-              <span className="tempo-choice-chip">Requested</span>
+              <span className="tempo-choice-chip">{t("ws_friends_chip_requested")}</span>
             ) : (
               <button type="button" className="tempo-pill-btn" onClick={() => void handleSendToHandle(liveMatch.handle)}>
-                Add friend
+                {t("friends_add")}
               </button>
             )}
           </div>
@@ -925,7 +924,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
         {/* Group member suggestions */}
         {groupSuggestions.length > 0 && (
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <strong style={{ fontSize: 13 }}>In your groups</strong>
+            <strong style={{ fontSize: 13 }}>{t("ws_friends_in_your_groups")}</strong>
             {groupSuggestions.slice(0, 4).map((s) => (
               <div key={s.accountId} className="tempo-settings-row" style={{ cursor: "default", padding: "8px 12px" }}>
                 <span>{s.name}</span>
@@ -936,13 +935,13 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     try {
                       setError(null);
                       const url = await createFriendInvite(vaultKey);
-                      await copyText(url, `invite link for ${s.name}`);
+                      await copyText(url, t("ws_invite_link_for", { name: s.name }));
                     } catch (e) {
-                      setError(e instanceof Error ? e.message : "Couldn't create invite link.");
+                      setError(e instanceof Error ? e.message : t("ws_friends_invite_error"));
                     }
                   }}
                 >
-                  Invite
+                  {t("ws_friends_invite_btn")}
                 </button>
               </div>
             ))}
@@ -958,16 +957,16 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                 setError(null);
                 const url = await createFriendInvite(vaultKey);
                 setInviteUrl(url);
-                await copyText(url, "friend invite link");
+                await copyText(url, t("ws_invite_link_friend"));
               } catch (e) {
-                setError(e instanceof Error ? e.message : "Couldn't create invite link.");
+                setError(e instanceof Error ? e.message : t("ws_friends_invite_error"));
               }
             }}
           >
-            Share invite link instead
+            {t("ws_friends_share_invite_instead")}
           </button>
           <button type="button" className="tempo-pill-btn tonal" disabled={loading} onClick={() => void refreshSocial()}>
-            {loading ? "Refreshing…" : "Refresh"}
+            {loading ? t("ws_friends_refreshing") : t("action_refresh")}
           </button>
         </div>
         {inviteUrl && (
@@ -976,18 +975,18 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
 
         <div className="tempo-field" style={{ borderTop: "1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)", paddingTop: 12 }}>
           <label className="tempo-field-label" htmlFor="my-handle">
-            Claim your @handle {myHandle ? `(@${myHandle})` : "(optional)"}
+            {t("ws_friends_claim_handle")} {myHandle ? `(@${myHandle})` : t("ws_friends_optional_paren")}
           </label>
           <div style={{ display: "flex", gap: 8 }}>
             <input
               id="my-handle"
               className="tempo-input"
-              placeholder="your_handle"
+              placeholder={t("ws_friends_your_handle_placeholder")}
               value={handleInput}
               onChange={(e) => setHandleInput(e.target.value)}
             />
             <button type="button" className="tempo-pill-btn tonal" onClick={() => void handleSaveHandle()}>
-              Save
+              {t("action_save")}
             </button>
           </div>
           {myHandle && (
@@ -995,9 +994,9 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
               type="button"
               className="tempo-choice-chip"
               style={{ alignSelf: "flex-start" }}
-              onClick={() => void copyText(`https://tempo.xdan.cc/@${myHandle}`, "profile link")}
+              onClick={() => void copyText(`https://tempo.xdan.cc/@${myHandle}`, t("ws_profile_link"))}
             >
-              Copy tempo.xdan.cc/@{myHandle}
+              {t("ws_friends_copy_profile_url", { handle: myHandle })}
             </button>
           )}
         </div>
@@ -1007,26 +1006,26 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       <ModalSheet
         open={createGroupOpen}
         onClose={() => setCreateGroupOpen(false)}
-        title="New group"
+        title={t("ws_new_group")}
         footer={
           <>
-            <button type="button" className="tempo-pill-btn outlined" onClick={() => setCreateGroupOpen(false)}>Cancel</button>
+            <button type="button" className="tempo-pill-btn outlined" onClick={() => setCreateGroupOpen(false)}>{t("action_cancel")}</button>
             <button type="button" className="tempo-pill-btn" disabled={!newGroupName.trim()} onClick={() => void handleCreateGroup()}>
-              Create &amp; copy invite
+              {t("ws_create_copy_invite")}
             </button>
           </>
         }
       >
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="grp-name">Group name</label>
-          <input id="grp-name" maxLength={40} className="tempo-input" placeholder="e.g. Study group" value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} />
+          <label className="tempo-field-label" htmlFor="grp-name">{t("ws_group_name_label")}</label>
+          <input id="grp-name" maxLength={40} className="tempo-input" placeholder={t("ws_friends_group_name_placeholder")} value={newGroupName} onChange={(e) => setNewGroupName(e.target.value)} />
         </div>
         {currentSharedEntry && (
           <button type="button" className="tempo-settings-row" onClick={() => setShareWithNewGroup((v) => !v)}>
             <div>
-              <div style={{ fontWeight: 600 }}>Share my timetable</div>
+              <div style={{ fontWeight: 600 }}>{t("ws_share_my_timetable")}</div>
               <div className="tempo-muted" style={{ fontSize: 12 }}>
-                {currentSharedEntry.timetable.name} · without rooms or notes
+                {t("ws_friends_without_rooms_notes", { name: currentSharedEntry.timetable.name })}
               </div>
             </div>
             <span className={`tempo-switch ${shareWithNewGroup ? "is-on" : ""}`}>
@@ -1042,21 +1041,21 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
         onClose={() => { setSelectedDetail(null); setConfirmRemove(false); }}
         title={
           selectedDetail?.kind === "friend"
-            ? selectedDetail.item.profile?.name || selectedDetail.item.displayName || "Friend"
-            : selectedDetail?.item.name || "Group"
+            ? selectedDetail.item.profile?.name || selectedDetail.item.displayName || t("ws_friend_fallback")
+            : selectedDetail?.item.name || t("ws_group_fallback")
         }
         subtitle={
           selectedDetail?.kind === "friend"
-            ? (selectedDetail.item.handle ? `@${selectedDetail.item.handle}` : "Friends")
+            ? (selectedDetail.item.handle ? `@${selectedDetail.item.handle}` : t("friends_title"))
             : selectedDetail
-              ? `${selectedDetail.item.members.length} members`
+              ? t("ws_members_count", { count: selectedDetail.item.members.length })
               : undefined
         }
       >
         {selectedDetail?.kind === "friend" ? (() => {
           const f = selectedDetail.item;
-          const name = f.profile?.name || f.displayName || "Friend";
-          const friendEntry = collection?.timetables.find((t) => t.timetable.person === name);
+          const name = f.profile?.name || f.displayName || t("ws_friend_fallback");
+          const friendEntry = collection?.timetables.find((tItem) => tItem.timetable.person === name);
           const friendTt = friendEntry?.timetable;
           const frees = activeOwn && friendTt ? sharedFrees(activeOwn, [{ name, timetable: friendTt }], todayIso) : [];
           const mutualGroups = groups.filter((g) => g.members.some((m) => m.accountId === f.accountId));
@@ -1065,15 +1064,15 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {f.profile && (
                 <div style={{ padding: "12px 14px", borderRadius: 18, background: "var(--md-sys-color-tertiary-container)", color: "var(--md-sys-color-on-tertiary-container)" }}>
-                  <strong>Level {f.profile.level}</strong> · {f.profile.achievements} of 16 achievements
+                  <strong>{t("profile_level", { level: f.profile.level })}</strong> · {t("ws_friends_level_achievements", { count: f.profile.achievements })}
                 </div>
               )}
 
               <div>
-                <strong style={{ fontSize: 14 }}>Shared free windows today</strong>
+                <strong style={{ fontSize: 14 }}>{t("ws_shared_free_today")}</strong>
                 {frees.length === 0 ? (
                   <p className="tempo-muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
-                    {friendTt ? "No overlapping free periods today." : "This friend hasn't shared a timetable yet."}
+                    {friendTt ? t("ws_friends_no_overlap_today") : t("ws_friends_no_shared_tt")}
                   </p>
                 ) : (
                   <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
@@ -1088,7 +1087,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
 
               {mutualGroups.length > 0 && (
                 <div>
-                  <strong style={{ fontSize: 14 }}>Mutual groups</strong>
+                  <strong style={{ fontSize: 14 }}>{t("ws_friends_mutual_groups")}</strong>
                   <div className="tempo-chip-row" style={{ marginTop: 6 }}>
                     {mutualGroups.map((g) => (
                       <button
@@ -1116,7 +1115,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     onOpenThread(dmThreadId(accountId, f.accountId));
                   }}
                 >
-                  Message
+                  {t("ws_friends_message_btn")}
                 </button>
                 {friendEntry && (
                   <button
@@ -1128,12 +1127,12 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                       navigate("/timetable");
                     }}
                   >
-                    View timetable
+                    {t("ws_friends_view_tt_btn")}
                   </button>
                 )}
                 {!confirmRemove ? (
                   <button type="button" className="tempo-pill-btn outlined" style={{ color: "var(--md-sys-color-error)" }} onClick={() => setConfirmRemove(true)}>
-                    Remove friend
+                    {t("ws_friends_remove_friend_btn")}
                   </button>
                 ) : (
                   <button
@@ -1147,11 +1146,11 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                         setConfirmRemove(false);
                         await refreshSocial();
                       } catch (e) {
-                        setError(e instanceof Error ? e.message : "Couldn't remove friend.");
+                        setError(e instanceof Error ? e.message : t("ws_friends_remove_error"));
                       }
                     }}
                   >
-                    Confirm remove
+                    {t("ws_friends_confirm_remove_btn")}
                   </button>
                 )}
               </div>
@@ -1163,7 +1162,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
             .filter((m) => m.accountId !== accountId && m.entry?.link)
             .map((m) => {
               const label = memberDisplayName(m);
-              const found = collection?.timetables.find((t) => t.timetable.person === label)?.timetable;
+              const found = collection?.timetables.find((tItem) => tItem.timetable.person === label)?.timetable;
               return found ? { name: label, timetable: found } : null;
             })
             .filter((x): x is { name: string; timetable: NonNullable<typeof activeOwn> } => x !== null);
@@ -1172,10 +1171,10 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <div>
-                <strong style={{ fontSize: 14 }}>Shared free windows today</strong>
+                <strong style={{ fontSize: 14 }}>{t("ws_shared_free_today")}</strong>
                 {gFrees.length === 0 ? (
                   <p className="tempo-muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
-                    No group free overlaps today.
+                    {t("ws_friends_group_no_overlap")}
                   </p>
                 ) : (
                   <div style={{ display: "flex", flexDirection: "column", gap: 6, marginTop: 6 }}>
@@ -1183,8 +1182,8 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                       <div key={`${gf.time.start}-${gf.time.end}`} style={{ display: "flex", justifyContent: "space-between", fontSize: 14 }}>
                         <span>
                           {isGroupEveryoneFree(gf)
-                            ? "Everyone free"
-                            : `${gf.freePeople.length} of ${gf.totalMembers} free (${gf.freePeople.join(", ")})`}
+                            ? t("ws_friends_everyone_free")
+                            : t("ws_friends_some_free", { free: gf.freePeople.length, total: gf.totalMembers, names: gf.freePeople.join(", ") })}
                         </span>
                         <span className="tempo-muted">{minuteLabel(gf.time.start)}–{minuteLabel(gf.time.end)}</span>
                       </div>
@@ -1201,7 +1200,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     <div key={m.accountId} className="tempo-settings-row" style={{ cursor: "default", padding: "10px 12px" }}>
                       <div>
                         <div style={{ fontWeight: 700, fontSize: 14 }}>
-                          {mName} {m.accountId === accountId ? (g.isOwner ? "(You · Owner)" : "(You)") : ""}
+                          {mName} {m.accountId === accountId ? (g.isOwner ? t("ws_friends_you_owner_tag") : t("ws_friends_you_tag")) : ""}
                         </div>
                         <div className="tempo-muted" style={{ fontSize: 12 }}>{status.text}</div>
                       </div>
@@ -1215,11 +1214,11 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                               await removeGroupMember(g.id, m.accountId);
                               await refreshSocial();
                             } catch (e) {
-                              setError(e instanceof Error ? e.message : "Couldn't remove member.");
+                              setError(e instanceof Error ? e.message : t("ws_friends_remove_member_error"));
                             }
                           }}
                         >
-                          Remove
+                          {t("ws_friends_remove_member_btn")}
                         </button>
                       )}
                     </div>
@@ -1236,7 +1235,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     onOpenThread(g.id);
                   }}
                 >
-                  Open thread
+                  {t("ws_open_thread")}
                 </button>
                 <button
                   type="button"
@@ -1245,17 +1244,17 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     try {
                       setError(null);
                       const key = await GroupStore.keyFor(g.id);
-                      if (key) await copyText(groupInviteLink(g.id, key), "group invite link");
+                      if (key) await copyText(groupInviteLink(g.id, key), t("ws_invite_link_group"));
                     } catch (e) {
-                      setError(e instanceof Error ? e.message : "Couldn't copy group invite.");
+                      setError(e instanceof Error ? e.message : t("ws_friends_copy_invite_error"));
                     }
                   }}
                 >
-                  Copy invite
+                  {t("ws_friends_copy_invite_btn")}
                 </button>
                 {!confirmRemove ? (
                   <button type="button" className="tempo-pill-btn outlined" style={{ color: "var(--md-sys-color-error)" }} onClick={() => setConfirmRemove(true)}>
-                    {g.isOwner ? "Delete group" : "Leave group"}
+                    {g.isOwner ? t("ws_friends_delete_group_btn") : t("ws_friends_leave_group_btn")}
                   </button>
                 ) : (
                   <button
@@ -1270,11 +1269,11 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                         setConfirmRemove(false);
                         await refreshSocial();
                       } catch (e) {
-                        setError(e instanceof Error ? e.message : g.isOwner ? "Couldn't delete group." : "Couldn't leave group.");
+                        setError(e instanceof Error ? e.message : g.isOwner ? t("ws_friends_delete_group_error") : t("ws_friends_leave_group_error"));
                       }
                     }}
                   >
-                    Confirm {g.isOwner ? "delete" : "leave"}
+                    {g.isOwner ? t("ws_friends_confirm_delete_btn") : t("ws_friends_confirm_leave_btn")}
                   </button>
                 )}
               </div>
@@ -1287,12 +1286,12 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       <ModalSheet
         open={infoSheet !== null}
         onClose={() => setInfoSheet(null)}
-        title={infoSheet === "friends" ? "Friends" : "Groups"}
+        title={infoSheet === "friends" ? t("friends_title") : t("ws_friends_groups_title")}
       >
         <p className="tempo-muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
           {infoSheet === "friends"
-            ? "Invite friends with a link to see each other's level, shared frees, messages and meet-up spots."
-            : "Create a group and share its invite link to track when everyone or most of you are free together."}
+            ? t("ws_friends_info_friends")
+            : t("ws_friends_info_groups")}
         </p>
       </ModalSheet>
     </div>

@@ -15,8 +15,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import kotlinx.coroutines.launch
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -29,8 +31,9 @@ import androidx.compose.ui.window.DialogProperties
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorSheet(title: String, dismiss: () -> Unit, confirm: (() -> Unit)? = null, enabled: Boolean = true,
-    confirmLabel: String = "Save", scrollContent: Boolean = true, compact: Boolean = false, dirty: Boolean = false,
+    confirmLabel: String? = null, scrollContent: Boolean = true, compact: Boolean = false, dirty: Boolean = false,
     content: @Composable ColumnScope.() -> Unit) {
+    val resolvedConfirmLabel = confirmLabel ?: stringResource(R.string.action_save)
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     var askToSave by remember { mutableStateOf(false) }
@@ -40,7 +43,7 @@ fun EditorSheet(title: String, dismiss: () -> Unit, confirm: (() -> Unit)? = nul
         Dialog(onDismissRequest = requestClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Surface(Modifier.padding(24.dp).widthIn(max = 480.dp).fillMaxWidth().heightIn(max = (LocalConfiguration.current.screenHeightDp * .85f).dp).imePadding(), shape = MaterialTheme.shapes.extraLarge) {
                 Column(Modifier.testTag("editor-panel").padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EditorHeader(title, requestClose, confirm?.let { { focus.clearFocus(); keyboard?.hide(); it() } }, enabled, confirmLabel)
+                    EditorHeader(title, requestClose, confirm?.let { { focus.clearFocus(); keyboard?.hide(); it() } }, enabled, resolvedConfirmLabel)
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState(), overscrollEffect = null).testTag("editor-content").padding(horizontal = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
                 }
@@ -62,7 +65,7 @@ fun EditorSheet(title: String, dismiss: () -> Unit, confirm: (() -> Unit)? = nul
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).imePadding().testTag("editor-panel")) {
             EditorHeader(title, requestClose, confirm?.let { save -> {
                 focus.clearFocus(); keyboard?.hide(); scope.launch { state.hide() }.invokeOnCompletion { save() }
-            } }, enabled, confirmLabel)
+            } }, enabled, resolvedConfirmLabel)
             Column(Modifier.weight(1f, fill = false).nestedScroll(KeepFlingsInContent).then(if (scrollContent) Modifier.verticalScroll(rememberScrollState()) else Modifier)
                 .testTag("editor-content").padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp), content = content)
@@ -85,10 +88,10 @@ private fun EditorHeader(title: String, close: () -> Unit, confirm: (() -> Unit)
 
 @Composable
 private fun SaveChangesDialog(save: () -> Unit, discard: () -> Unit, keepEditing: () -> Unit, canSave: Boolean) {
-    AlertDialog(onDismissRequest = keepEditing, title = { Text("Save your changes?") },
-        text = { Text(if (canSave) "You've changed this. Save it, or discard the changes." else "Some details still need fixing before this can be saved.") },
-        confirmButton = { if (canSave) Button(onClick = save) { Text("Save") } else TextButton(onClick = keepEditing) { Text("Keep editing") } },
-        dismissButton = { TextButton(onClick = discard) { Text("Discard", color = MaterialTheme.colorScheme.error) } })
+    AlertDialog(onDismissRequest = keepEditing, title = { Text(stringResource(R.string.editor_save_changes_title)) },
+        text = { Text(if (canSave) stringResource(R.string.editor_save_changes_body) else stringResource(R.string.editor_save_changes_fix)) },
+        confirmButton = { if (canSave) Button(onClick = save) { Text(stringResource(R.string.action_save)) } else TextButton(onClick = keepEditing) { Text(stringResource(R.string.editor_keep_editing)) } },
+        dismissButton = { TextButton(onClick = discard) { Text(stringResource(R.string.editor_discard), color = MaterialTheme.colorScheme.error) } })
 }
 
 /**

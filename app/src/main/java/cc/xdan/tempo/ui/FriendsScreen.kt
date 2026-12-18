@@ -86,6 +86,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -94,6 +95,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cc.xdan.tempo.R
 import cc.xdan.tempo.account.AccountStore
 import cc.xdan.tempo.account.Accounts
 import cc.xdan.tempo.account.ActivePin
@@ -295,8 +297,8 @@ fun FriendsScreen(
             context.startActivity(
                 Intent.createChooser(
                     Intent(Intent.ACTION_SEND).setType("text/plain")
-                        .putExtra(Intent.EXTRA_TEXT, "Be my friend on Tempo: $link"),
-                    "Invite a friend",
+                        .putExtra(Intent.EXTRA_TEXT, context.getString(R.string.as_invite_friend_text, link)),
+                    context.getString(R.string.as_invite_friend),
                 ),
             )
         }
@@ -312,14 +314,14 @@ fun FriendsScreen(
     val friendKeys = remember(friends, previewSnapshot) { FriendStore.keys(context) }
     val memberNames = remember(snapshot, profileName) {
         buildMap {
-            account?.accountId?.let { put(it, profileName.ifBlank { "You" }) }
+            account?.accountId?.let { put(it, profileName.ifBlank { context.getString(R.string.as_you) }) }
             snapshot?.friends?.friends.orEmpty().forEach { f ->
                 put(
                     f.accountId,
                     f.profile?.name?.ifBlank { null }
                         ?: f.displayName?.ifBlank { null }
                         ?: f.handle?.let { "@$it" }
-                        ?: "Friend",
+                        ?: context.getString(R.string.as_friend),
                 )
             }
             snapshot?.groups.orEmpty().forEach { g ->
@@ -353,7 +355,7 @@ fun FriendsScreen(
             val pins = ChatClient.activePins(msgs)
             val recent = msgs.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }.takeLast(2)
             if (pins.isEmpty() && recent.isEmpty()) null
-            else Triple(dmId, f.profile?.name?.ifBlank { null } ?: "Friend", pins to recent)
+            else Triple(dmId, f.profile?.name?.ifBlank { null } ?: context.getString(R.string.as_friend), pins to recent)
         } else emptyList()
         (groupEntries + dmEntries)
     }
@@ -373,7 +375,7 @@ fun FriendsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    if (effectiveMode == SocialTabMode.MEETUPS) "Meet-ups" else "Friends",
+                    if (effectiveMode == SocialTabMode.MEETUPS) stringResource(R.string.nav_meetups) else stringResource(R.string.nav_friends),
                     style = MaterialTheme.typography.headlineLarge,
                     modifier = Modifier.semantics { heading() },
                 )
@@ -393,7 +395,7 @@ fun FriendsScreen(
                                 modifier = Modifier.size(40.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Outlined.AddLocationAlt, "Drop pin", Modifier.size(20.dp), tint = meetupTeal())
+                                    Icon(Icons.Outlined.AddLocationAlt, stringResource(R.string.as_drop_pin), Modifier.size(20.dp), tint = meetupTeal())
                                 }
                             }
                         } else {
@@ -404,7 +406,7 @@ fun FriendsScreen(
                                 modifier = Modifier.size(40.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Outlined.PersonAdd, "Add friend", Modifier.size(20.dp))
+                                    Icon(Icons.Outlined.PersonAdd, stringResource(R.string.friends_add), Modifier.size(20.dp))
                                 }
                             }
                         }
@@ -432,12 +434,12 @@ fun FriendsScreen(
                             SpinningShapeBadge(Icons.Outlined.Group)
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
-                                    if (account == null) "Meet-ups & friends need an account" else "Unlock your account",
+                                    if (account == null) stringResource(R.string.as_account_required_title) else stringResource(R.string.as_unlock_account_title),
                                     style = MaterialTheme.typography.titleLarge,
                                 )
                                 Text(
-                                    if (account == null) "Sign in with a passkey to add friends, create groups, share frees and drop location pins."
-                                    else "Sign in again on You to unlock friends, groups and meet-up threads.",
+                                    if (account == null) stringResource(R.string.as_account_required_desc)
+                                    else stringResource(R.string.as_unlock_account_desc),
                                     style = MaterialTheme.typography.bodyMedium,
                                 )
                             }
@@ -452,7 +454,7 @@ fun FriendsScreen(
                         ) {
                             Icon(Icons.Outlined.Person, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text(if (account == null) "Set up account" else "Open profile")
+                            Text(if (account == null) stringResource(R.string.as_setup_account) else stringResource(R.string.as_open_profile))
                         }
                     }
                 }
@@ -464,10 +466,10 @@ fun FriendsScreen(
                     Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("Broadcast your spot", style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(R.string.as_broadcast_spot_title), style = MaterialTheme.typography.titleMedium)
                                 if (currentFree != null) {
                                     val rem = (currentFree.time.end - maxOf(currentFree.time.start, minuteNow)).coerceAtLeast(1)
-                                    Text("Free ${durationLabel(rem)}", style = MaterialTheme.typography.labelLarge, color = meetupTeal())
+                                    Text(stringResource(R.string.as_free_duration, durationLabel(rem)), style = MaterialTheme.typography.labelLarge, color = meetupTeal())
                                 }
                             }
                             FlowRow(
@@ -516,7 +518,7 @@ fun FriendsScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(16.dp))
-                                        Text(if (savedSpots.isEmpty()) "Drop pin" else "Custom", style = MaterialTheme.typography.labelLarge)
+                                        Text(if (savedSpots.isEmpty()) stringResource(R.string.as_drop_pin) else stringResource(R.string.as_custom), style = MaterialTheme.typography.labelLarge)
                                     }
                                 }
                             }
@@ -526,7 +528,7 @@ fun FriendsScreen(
                 }
 
                 item(key = "activeThreadsHeader") {
-                    Text("Active threads", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 4.dp))
+                    Text(stringResource(R.string.as_active_threads), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 4.dp))
                 }
 
                 if (activeThreadEntries.isEmpty()) {
@@ -539,8 +541,8 @@ fun FriendsScreen(
                             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Text(
                                     if (groups.isNullOrEmpty() && friends?.friends.isNullOrEmpty())
-                                        "Create a group or add a friend to share meet-up pins and threads."
-                                    else "No live meet-up pins right now — drop a quick pin when you're heading somewhere.",
+                                        stringResource(R.string.as_no_threads_no_people)
+                                    else stringResource(R.string.as_no_threads_with_people),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -559,7 +561,7 @@ fun FriendsScreen(
                                     ) {
                                         Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text(if (peopleCount == 0) "Open Friends" else "Drop a pin")
+                                        Text(if (peopleCount == 0) stringResource(R.string.as_open_friends) else stringResource(R.string.meetups_drop_pin))
                                     }
                                 }
                             }
@@ -583,13 +585,14 @@ fun FriendsScreen(
                                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                             Text(threadTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
-                                                if (threadId.startsWith("dm:")) "Direct thread · E2EE" else "Group thread · E2EE",
+                                                if (threadId.startsWith("dm:")) stringResource(R.string.as_direct_thread_e2ee) else stringResource(R.string.as_group_thread_e2ee),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
                                         if (pin != null) {
-                                            val names = pin.goingIds.map { memberNames[it] ?: "Friend" }
+                                            val friendFallback = stringResource(R.string.as_friend)
+                                            val names = pin.goingIds.map { memberNames[it] ?: friendFallback }
                                             if (names.isNotEmpty() && pin.pin.kind != "spot") {
                                                 PeopleFree(names, showText = false)
                                             }
@@ -616,9 +619,10 @@ fun FriendsScreen(
                                                     overflow = TextOverflow.Ellipsis,
                                                     modifier = Modifier.weight(1f),
                                                 )
+                                                val pinBadge = if (pin.pin.kind == "spot") stringResource(R.string.as_spot) else stringResource(R.string.as_n_going, pin.goingIds.size)
                                                 Text(
                                                     buildString {
-                                                        append(if (pin.pin.kind == "spot") "Spot" else "${pin.goingIds.size} going")
+                                                        append(pinBadge)
                                                         if (pins.size > 1) append(" · +${pins.size - 1}")
                                                     },
                                                     style = MaterialTheme.typography.labelSmall,
@@ -633,7 +637,7 @@ fun FriendsScreen(
                                     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                         recentMsgs.forEach { m ->
                                             val isMe = m.senderId == account.accountId
-                                            val sName = if (isMe) "You" else memberNames[m.senderId] ?: "Friend"
+                                            val sName = if (isMe) stringResource(R.string.as_you) else memberNames[m.senderId] ?: stringResource(R.string.as_friend)
                                             Column(
                                                 Modifier.fillMaxWidth(),
                                                 horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
@@ -679,7 +683,7 @@ fun FriendsScreen(
                                                                         overflow = TextOverflow.Ellipsis,
                                                                     )
                                                                     Text(
-                                                                        if (attachedPin.kind == "spot") "· Spot" else "· Meet-up",
+                                                                        if (attachedPin.kind == "spot") stringResource(R.string.as_dot_spot) else stringResource(R.string.as_dot_meetup),
                                                                         style = MaterialTheme.typography.labelSmall,
                                                                         color = teal,
                                                                     )
@@ -719,7 +723,7 @@ fun FriendsScreen(
                     Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Your groups", style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(R.string.as_your_groups), style = MaterialTheme.typography.titleMedium)
                                 ExpressiveSurface(
                                     onClick = { createGroup = true },
                                     shape = CircleShape,
@@ -727,12 +731,12 @@ fun FriendsScreen(
                                     modifier = Modifier.size(34.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Outlined.Add, "New group", Modifier.size(18.dp))
+                                        Icon(Icons.Outlined.Add, stringResource(R.string.as_new_group), Modifier.size(18.dp))
                                     }
                                 }
                             }
                             if (groups.isNullOrEmpty()) {
-                                Text("No groups yet. Create one to track shared frees and threads.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.as_no_groups_hint), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             } else {
                                 groups!!.forEach { group ->
                                     val memberList = group.members.map { m -> m.displayLabel() }
@@ -763,8 +767,12 @@ fun FriendsScreen(
                                                 Text(group.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                                 Text(
                                                     listOfNotNull(
-                                                        if (freeMembers > 0) "$freeMembers free now" else null,
-                                                        if (gPins > 0) "$gPins active pin${if (gPins == 1) "" else "s"}" else "${group.members.size} members",
+                                                        if (freeMembers > 0) stringResource(R.string.as_n_free_now, freeMembers) else null,
+                                                        if (gPins > 0) {
+                                                            if (gPins == 1) stringResource(R.string.as_active_pin_one, gPins) else stringResource(R.string.as_active_pin_other, gPins)
+                                                        } else {
+                                                            if (group.members.size == 1) stringResource(R.string.as_member_one, group.members.size) else stringResource(R.string.as_member_other, group.members.size)
+                                                        },
                                                     ).joinToString(" · "),
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = if (gPins > 0 || freeMembers > 1) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -805,7 +813,7 @@ fun FriendsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(Modifier.weight(1f)) {
-                                        Text("Friends see my timetable", style = MaterialTheme.typography.titleMedium)
+                                        Text(stringResource(R.string.as_friends_see_timetable), style = MaterialTheme.typography.titleMedium)
                                         Text(
                                             activeShared.timetable.name,
                                             style = MaterialTheme.typography.bodySmall,
@@ -836,13 +844,13 @@ fun FriendsScreen(
                                         FilterChip(
                                             selected = showRooms,
                                             onClick = { updateOptions(!showRooms, showNotes) },
-                                            label = { Text("Rooms") },
+                                            label = { Text(stringResource(R.string.as_rooms)) },
                                             leadingIcon = if (showRooms) ({ Icon(Icons.Outlined.Check, null, Modifier.size(16.dp)) }) else null,
                                         )
                                         FilterChip(
                                             selected = showNotes,
                                             onClick = { updateOptions(showRooms, !showNotes) },
-                                            label = { Text("Notes") },
+                                            label = { Text(stringResource(R.string.as_notes)) },
                                             leadingIcon = if (showNotes) ({ Icon(Icons.Outlined.Check, null, Modifier.size(16.dp)) }) else null,
                                         )
                                     }
@@ -859,7 +867,7 @@ fun FriendsScreen(
                                 ) {
                                     Icon(Icons.Outlined.PersonAdd, null, Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Add friend", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                    Text(stringResource(R.string.friends_add), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                 }
                                 FilledTonalButton(
                                     onClick = { createGroup = true },
@@ -869,7 +877,7 @@ fun FriendsScreen(
                                 ) {
                                     Icon(Icons.Outlined.GroupAdd, null, Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("New group", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                                    Text(stringResource(R.string.as_new_group), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -885,17 +893,17 @@ fun FriendsScreen(
                         ) {
                             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Requests", style = MaterialTheme.typography.titleMedium)
+                                    Text(stringResource(R.string.as_requests), style = MaterialTheme.typography.titleMedium)
                                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                                        Text("${friends!!.incoming.size} new", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                        Text(stringResource(R.string.as_n_new, friends!!.incoming.size), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                                     }
                                 }
                                 friends!!.incoming.forEach { request ->
                                     val name = request.profile?.name?.ifBlank { null }
                                         ?: request.displayName?.ifBlank { null }
                                         ?: request.handle?.let { "@$it" }
-                                        ?: "Someone"
-                                    val requestSub = if (request.handle != null) "@${request.handle} · Wants to be friends" else "Wants to be friends"
+                                        ?: stringResource(R.string.as_someone)
+                                    val requestSub = if (request.handle != null) stringResource(R.string.as_handle_wants_friends, request.handle) else stringResource(R.string.as_wants_friends)
                                     Surface(
                                         shape = RoundedCornerShape(16.dp),
                                         color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.65f),
@@ -924,7 +932,7 @@ fun FriendsScreen(
                                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                                 modifier = Modifier.size(36.dp),
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Close, "Decline", Modifier.size(18.dp)) }
+                                                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Close, stringResource(R.string.as_decline), Modifier.size(18.dp)) }
                                             }
                                             Surface(
                                                 onClick = {
@@ -953,7 +961,7 @@ fun FriendsScreen(
                                                 contentColor = MaterialTheme.colorScheme.onPrimary,
                                                 modifier = Modifier.size(36.dp),
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Check, "Accept", Modifier.size(18.dp)) }
+                                                Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.Check, stringResource(R.string.as_accept), Modifier.size(18.dp)) }
                                             }
                                         }
                                     }
@@ -967,43 +975,45 @@ fun FriendsScreen(
                     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("Friends", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                                Text(stringResource(R.string.friends_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                                 if (busy) LoadingIndicator(Modifier.size(28.dp))
                                 IconButton(onClick = { friendsInfo = true }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Outlined.Info, "About friends", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Icon(Icons.Outlined.Info, stringResource(R.string.as_about_friends), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                             val list = friends?.friends
                             if (list != null && list.isEmpty()) {
-                                Text("No friends yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.as_no_friends_yet), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 FilledTonalButton(onClick = { addingByHandle = true }, modifier = Modifier.fillMaxWidth()) {
                                     Icon(Icons.Outlined.PersonAdd, null, Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
-                                    Text("Add friend")
+                                    Text(stringResource(R.string.friends_add))
                                 }
                             }
                             list.orEmpty().forEach { friend ->
                                 val name = friend.profile?.name?.ifBlank { null }
                                     ?: friend.displayName?.ifBlank { null }
                                     ?: friend.handle?.let { "@$it" }
-                                    ?: "Friend"
+                                    ?: stringResource(R.string.as_friend)
                                 val favKey = "f:${friend.accountId}"
                                 val isFav = favKey in favouriteIds
                                 val dmId = ChatClient.dmThreadId(account.accountId, friend.accountId)
                                 val dmPin = ChatClient.activePins(ChatClient.threads[dmId].orEmpty()).firstOrNull()
                                 val syncedTt = FriendStore.timetableFor(context, friend.accountId)?.let { byId[it]?.timetable }
+                                val curBlock = syncedTt?.let { overview(it, now).current }
+                                val isFreeStatus = dmPin != null || (syncedTt != null && curBlock is ScheduleBlock.Free)
                                 val statusLine = when {
-                                    dmPin != null -> "Free now · ${dmPin.pin.name}"
-                                    syncedTt != null -> when (val cur = overview(syncedTt, now).current) {
-                                        is ScheduleBlock.Free -> "Free now"
-                                        is ScheduleBlock.Lesson -> "In ${cur.subject.name}"
-                                        is ScheduleBlock.Break -> "On ${cur.scheduled.name.lowercase()}"
+                                    dmPin != null -> stringResource(R.string.as_free_now_at, dmPin.pin.name)
+                                    syncedTt != null -> when (curBlock) {
+                                        is ScheduleBlock.Free -> stringResource(R.string.as_free_now)
+                                        is ScheduleBlock.Lesson -> stringResource(R.string.as_in_subject, curBlock.subject.name)
+                                        is ScheduleBlock.Break -> stringResource(R.string.as_on_break, curBlock.scheduled.name.lowercase())
                                         null -> friend.handle?.let { "@$it" }
                                     }
                                     friend.handle != null -> "@${friend.handle}"
                                     friend.profile != null -> null
-                                    else -> "Profile not shared yet"
+                                    else -> stringResource(R.string.as_profile_not_shared)
                                 }
                                 ExpressiveSurface(
                                     onClick = { viewingFriend = friend },
@@ -1022,7 +1032,7 @@ fun FriendsScreen(
                                                 Text(
                                                     statusLine,
                                                     style = MaterialTheme.typography.bodySmall,
-                                                    color = if (statusLine.startsWith("Free")) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = if (isFreeStatus) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
@@ -1043,7 +1053,7 @@ fun FriendsScreen(
                                             Box(contentAlignment = Alignment.Center) {
                                                 Icon(
                                                     if (isFav) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                                    "Favourite $name",
+                                                    stringResource(R.string.as_favourite_name, name),
                                                     Modifier.size(18.dp).graphicsLayer { scaleX = starScale; scaleY = starScale },
                                                 )
                                             }
@@ -1062,7 +1072,7 @@ fun FriendsScreen(
                                             modifier = Modifier.size(36.dp),
                                         ) {
                                             Box(contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Outlined.NearMe, "Ping $name", Modifier.size(18.dp))
+                                                Icon(Icons.Outlined.NearMe, stringResource(R.string.as_ping_name, name), Modifier.size(18.dp))
                                             }
                                         }
                                     }
@@ -1098,8 +1108,8 @@ fun FriendsScreen(
             item(key = "legacy") {
                 Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("From share links & files", style = MaterialTheme.typography.titleMedium)
-                        Text("Added from links or files", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.as_from_links_files), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.as_added_links_files), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         legacyPeople.forEach { saved ->
                             val personName = saved.timetable.person?.ifBlank { null } ?: saved.timetable.name
                             val timetableTitle = saved.timetable.name.substringAfter(" · ", saved.timetable.name)
@@ -1118,19 +1128,19 @@ fun FriendsScreen(
                                     Column(Modifier.weight(1f)) {
                                         Text(personName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
-                                            "$timetableTitle · ${if (isLink) "via share link" else "from file"}",
+                                            "$timetableTitle · ${if (isLink) stringResource(R.string.as_via_share_link) else stringResource(R.string.as_from_file)}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                     if (account?.vaultKey != null) {
                                         FilledTonalIconButton(onClick = ::inviteFriend) {
-                                            Icon(Icons.Outlined.PersonAdd, "Invite $personName as friend")
+                                            Icon(Icons.Outlined.PersonAdd, stringResource(R.string.as_invite_as_friend, personName))
                                         }
                                     }
                                     if ((collection?.timetables?.size ?: 0) > 1) {
                                         androidx.compose.material3.IconButton(onClick = { onDeleteTimetable(saved.id) }) {
-                                            Icon(Icons.Outlined.Delete, "Delete $personName's timetable", tint = MaterialTheme.colorScheme.error)
+                                            Icon(Icons.Outlined.Delete, stringResource(R.string.as_delete_timetable_of, personName), tint = MaterialTheme.colorScheme.error)
                                         }
                                     }
                                 }
@@ -1146,19 +1156,19 @@ fun FriendsScreen(
         AlertDialog(
             onDismissRequest = { friendsInfo = false },
             icon = { Icon(Icons.Outlined.Group, null) },
-            title = { Text("Friends") },
-            text = { Text("Invite friends with a link to see each other's level, shared frees, messages and meet-up spots.") },
-            confirmButton = { TextButton(onClick = { friendsInfo = false }) { Text("Got it") } },
+            title = { Text(stringResource(R.string.friends_title)) },
+            text = { Text(stringResource(R.string.as_friends_info_desc)) },
+            confirmButton = { TextButton(onClick = { friendsInfo = false }) { Text(stringResource(R.string.as_got_it)) } },
         )
     }
 
     removing?.let { friend ->
-        val name = friend.profile?.name?.ifBlank { null } ?: "this friend"
+        val name = friend.profile?.name?.ifBlank { null } ?: stringResource(R.string.as_this_friend)
         AlertDialog(
             onDismissRequest = { removing = null },
             icon = { Icon(Icons.Outlined.PersonRemove, null, tint = MaterialTheme.colorScheme.error) },
-            title = { Text("Remove $name?") },
-            text = { Text("You'll stop seeing each other's profile, and their shared timetable is removed from this phone.") },
+            title = { Text(stringResource(R.string.as_remove_name_title, name)) },
+            text = { Text(stringResource(R.string.as_remove_friend_desc)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1176,10 +1186,10 @@ fun FriendsScreen(
                         containerColor = MaterialTheme.colorScheme.error,
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
-                ) { Text("Remove") }
+                ) { Text(stringResource(R.string.as_remove)) }
             },
             dismissButton = {
-                TextButton(onClick = { removing = null }) { Text("Cancel") }
+                TextButton(onClick = { removing = null }) { Text(stringResource(R.string.action_cancel)) }
             },
         )
     }
@@ -1188,7 +1198,7 @@ fun FriendsScreen(
         targetState = viewingFriend,
         onDismiss = { viewingFriend = null },
     ) { friend ->
-        val name = friend.profile?.name?.ifBlank { null } ?: "Friend"
+        val name = friend.profile?.name?.ifBlank { null } ?: stringResource(R.string.as_friend)
         val syncedTtId = FriendStore.timetableFor(context, friend.accountId)
             ?.takeIf { id -> collection?.timetables?.any { it.id == id } == true }
         val friendTt = syncedTtId?.let { byId[it]?.timetable }
@@ -1288,8 +1298,8 @@ fun FriendsScreen(
         val friendForThread = friends?.friends?.firstOrNull { it.accountId == friendIdForThread }
         val threadTitle = groupForThread?.name
             ?: friendForThread?.profile?.name?.ifBlank { null }
-            ?: "Thread"
-        val threadSubtitle = if (groupForThread != null) "${groupForThread.members.size} members · E2EE" else "Direct messages · E2EE"
+            ?: stringResource(R.string.as_thread)
+        val threadSubtitle = if (groupForThread != null) stringResource(R.string.as_group_thread_subtitle, groupForThread.members.size) else stringResource(R.string.as_dm_thread_subtitle)
         val threadMemberTts = remember(groupForThread, friendForThread, collection) {
             when {
                 groupForThread != null -> GroupStore.syncedMembers(context, groupForThread.id).mapNotNull { (_, ttId) ->
@@ -1392,7 +1402,7 @@ internal fun FriendProfileScreen(
                 title = {},
                 navigationIcon = {
                     IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                     }
                 },
                 actions = {
@@ -1408,7 +1418,7 @@ internal fun FriendProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Icon(Icons.Outlined.Check, null, Modifier.size(16.dp))
-                            Text("Friends", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.friends_title), style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 },
@@ -1434,8 +1444,8 @@ internal fun FriendProfileScreen(
                     Text("@$handle", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
                 Text(
-                    if (profile != null) "Level ${profile.level} · ${profile.achievements} of ${Achievement.entries.size} achievements"
-                    else "Profile not shared yet",
+                    if (profile != null) stringResource(R.string.as_level_achievements_of, profile.level, profile.achievements, Achievement.entries.size)
+                    else stringResource(R.string.as_profile_not_shared),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -1450,7 +1460,7 @@ internal fun FriendProfileScreen(
                     ) {
                         Icon(Icons.Outlined.Chat, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Message")
+                        Text(stringResource(R.string.as_message))
                     }
                     Surface(
                         onClick = onDropPin,
@@ -1464,7 +1474,7 @@ internal fun FriendProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text("Pin", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.as_pin), style = MaterialTheme.typography.labelLarge)
                         }
                     }
                     Surface(
@@ -1475,7 +1485,7 @@ internal fun FriendProfileScreen(
                         modifier = Modifier.size(44.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(if (isFavourite) Icons.Filled.Star else Icons.Outlined.StarOutline, "Favourite", Modifier.size(20.dp))
+                            Icon(if (isFavourite) Icons.Filled.Star else Icons.Outlined.StarOutline, stringResource(R.string.as_favourite), Modifier.size(20.dp))
                         }
                     }
                 }
@@ -1488,7 +1498,7 @@ internal fun FriendProfileScreen(
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                 ) {
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("In lesson now", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.as_in_lesson_now), style = MaterialTheme.typography.labelMedium)
                         Text(currentBlock.subject.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text(
@@ -1505,7 +1515,7 @@ internal fun FriendProfileScreen(
                                     color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.14f),
                                 ) {
                                     Text(
-                                        "Full timetable →",
+                                        stringResource(R.string.as_full_timetable_arrow),
                                         style = MaterialTheme.typography.labelMedium,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                                     )
@@ -1523,12 +1533,12 @@ internal fun FriendProfileScreen(
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.Bottom) {
                             Text(
-                                "Level ${profile.level}",
+                                stringResource(R.string.profile_level, profile.level),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f),
                             )
-                            Text("${profile.achievements} achievements", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.as_n_achievements, profile.achievements), style = MaterialTheme.typography.labelLarge)
                         }
                         LinearWavyProgressIndicator(
                             progress = { (profile.achievements.toFloat() / Achievement.entries.size).coerceIn(0f, 1f) },
@@ -1538,7 +1548,7 @@ internal fun FriendProfileScreen(
                             trackColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = .2f),
                         )
                         Text(
-                            if (profile.link != null) "Timetable shared with friends" else "No timetable shared yet",
+                            if (profile.link != null) stringResource(R.string.as_timetable_shared_friends) else stringResource(R.string.as_no_timetable_shared),
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -1556,10 +1566,10 @@ internal fun FriendProfileScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Outlined.LocationOn, null, Modifier.size(18.dp), tint = teal)
-                                Text("Live pin", style = MaterialTheme.typography.labelLarge, color = teal)
+                                Text(stringResource(R.string.as_live_pin), style = MaterialTheme.typography.labelLarge, color = teal)
                             }
                             if (pin.pin.untilEpochMs > 0) {
-                                Text("Until ${formatEpochTime(pin.pin.untilEpochMs)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(stringResource(R.string.as_until_time, formatEpochTime(pin.pin.untilEpochMs)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                         Text(pin.pin.name, style = MaterialTheme.typography.titleMedium)
@@ -1576,7 +1586,7 @@ internal fun FriendProfileScreen(
                             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                                 Icon(Icons.Outlined.Directions, null, Modifier.size(16.dp), tint = teal)
                                 Spacer(Modifier.width(6.dp))
-                                Text("Directions", style = MaterialTheme.typography.labelLarge, color = teal)
+                                Text(stringResource(R.string.as_directions), style = MaterialTheme.typography.labelLarge, color = teal)
                             }
                         }
                     }
@@ -1586,7 +1596,7 @@ internal fun FriendProfileScreen(
             if (sharedFreesToday.isNotEmpty()) {
                 Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Shared free windows today", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.as_shared_free_windows), style = MaterialTheme.typography.titleMedium)
                         sharedFreesToday.forEach { span ->
                             Surface(
                                 onClick = onDropPin,
@@ -1600,11 +1610,11 @@ internal fun FriendProfileScreen(
                                 ) {
                                     Column {
                                         Text("${minuteLabel(span.start)}–${minuteLabel(span.end)}", style = MaterialTheme.typography.titleSmall)
-                                        Text("${durationLabel(span.minutes)} overlap", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(stringResource(R.string.as_duration_overlap, durationLabel(span.minutes)), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     if (canMessage) {
                                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                                            Text("Tap to pin", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
+                                            Text(stringResource(R.string.as_tap_to_pin), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp))
                                         }
                                     }
                                 }
@@ -1617,7 +1627,7 @@ internal fun FriendProfileScreen(
             if (mutualGroups.isNotEmpty()) {
                 Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Mutual groups", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.as_mutual_groups), style = MaterialTheme.typography.titleMedium)
                         mutualGroups.forEach { g ->
                             Surface(
                                 onClick = { onOpenGroup(g) },
@@ -1630,7 +1640,7 @@ internal fun FriendProfileScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Icon(Icons.Outlined.Groups, null, tint = MaterialTheme.colorScheme.secondary)
-                                    Text("${g.name} · ${g.members.size} members", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                                    Text(stringResource(R.string.as_group_members_count, g.name, g.members.size), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                                     Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
@@ -1644,7 +1654,7 @@ internal fun FriendProfileScreen(
                     Button(onClick = onViewTimetable, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("View timetable")
+                        Text(stringResource(R.string.as_view_timetable))
                     }
                 }
                 OutlinedButton(
@@ -1655,7 +1665,7 @@ internal fun FriendProfileScreen(
                 ) {
                     Icon(Icons.Outlined.PersonRemove, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Remove friend")
+                    Text(stringResource(R.string.as_remove_friend))
                 }
             }
         }

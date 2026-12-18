@@ -20,10 +20,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.rememberTempoHaptics
 import cc.xdan.tempo.updates.TempoUpdates
@@ -49,7 +51,8 @@ fun UpdateControls(openPrompt: () -> Unit = {}) {
     val context = LocalContext.current
     val p = remember { TempoUpdates.prefs(context) }
     val revision = rememberUpdateRevision()
-    val status = remember(revision) { p.getString("status", "Tempo checks GitHub for new stable releases") ?: "" }
+    val defaultStatus = stringResource(R.string.ap_updates_default_status)
+    val status = remember(revision, defaultStatus) { p.getString("status", defaultStatus) ?: "" }
     val automatic = remember(revision) { TempoUpdates.autoCheck(context) }
     val available = remember(revision) { TempoUpdates.available(context) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -57,15 +60,15 @@ fun UpdateControls(openPrompt: () -> Unit = {}) {
         Row(Modifier.fillMaxWidth().hapticToggleable(automatic, role = androidx.compose.ui.semantics.Role.Switch) { TempoUpdates.schedule(context, it) },
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Check for updates automatically", style = MaterialTheme.typography.bodyLarge)
-                Text("Daily. Tempo tells you when an update is ready and downloads it only when you tap Update.", style = MaterialTheme.typography.bodySmall,
+                Text(stringResource(R.string.ap_updates_auto_check), style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.ap_updates_auto_check_desc), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(automatic, null)
         }
-        if (available) Button(onClick = openPrompt, modifier = Modifier.fillMaxWidth()) { Text("Update to ${p.getString("versionName", "")}") }
-        else OutlinedButton(onClick = { TempoUpdates.check(context) }, modifier = Modifier.fillMaxWidth()) { Text("Check now") }
-        Text("Update checks contact GitHub and never send your timetables.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (available) Button(onClick = openPrompt, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ap_updates_update_to, p.getString("versionName", "") ?: "")) }
+        else OutlinedButton(onClick = { TempoUpdates.check(context) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ap_updates_check_now)) }
+        Text(stringResource(R.string.ap_updates_privacy_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -108,7 +111,7 @@ fun UpdatePrompt(forceOpen: Boolean, closed: () -> Unit) {
     LaunchedEffect(downloading, ready) {
         while (downloading && !ready) {
             TempoUpdates.progress(context)?.let { now ->
-                if (now.failed) { failure = "The download didn't finish. Check your connection and try again."; TempoUpdates.cancelDownload(context) }
+                if (now.failed) { failure = context.getString(R.string.ap_updates_download_failed); TempoUpdates.cancelDownload(context) }
                 progress = if (now.total > 0) (now.downloaded.toFloat() / now.total).coerceIn(0f, 1f) else null
             }
             delay(250)
@@ -131,10 +134,10 @@ fun UpdatePrompt(forceOpen: Boolean, closed: () -> Unit) {
                 context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")))
             else { haptics.confirm(); TempoUpdates.install(context) }
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { failure = e.message ?: "This update couldn't be verified, so it wasn't installed." }
+        catch (e: Exception) { failure = e.message ?: context.getString(R.string.ap_updates_verify_failed) }
     }
     AlertDialog(onDismissRequest = ::later, icon = { Icon(Icons.Outlined.SystemUpdate, null) },
-        title = { Text(when (state) { is PromptState.Ready -> "Ready to install"; is PromptState.Failed -> "Update didn't finish"; else -> "Tempo $version is here" }) },
+        title = { Text(when (state) { is PromptState.Ready -> stringResource(R.string.ap_updates_ready_title); is PromptState.Failed -> stringResource(R.string.ap_updates_failed_title); else -> stringResource(R.string.ap_updates_version_here, version) }) },
         text = {
             AnimatedContent(state, label = "update state", contentKey = { it::class }, transitionSpec = { fadeIn(TempoMotion.effects()) togetherWith fadeOut(TempoMotion.exit()) }) { shown ->
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -142,20 +145,21 @@ fun UpdatePrompt(forceOpen: Boolean, closed: () -> Unit) {
                         PromptState.Available -> {
                             val notes = p.getString("notes", "")?.lines()?.map { it.trim().removePrefix("- ").removePrefix("* ") }?.filter { it.isNotBlank() && !it.startsWith("#") }?.take(5).orEmpty()
                             Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (notes.isEmpty()) Text("A new version of Tempo is available.")
+                                if (notes.isEmpty()) Text(stringResource(R.string.ap_updates_available_fallback))
                                 notes.forEach { Text("• ${it.replace("**", "")}", style = MaterialTheme.typography.bodyMedium) }
                             }
                         }
                         is PromptState.Downloading -> {
                             val fraction = shown.fraction
+                            val downloadingDesc = fraction?.let { stringResource(R.string.ap_updates_downloading_a11y, (it * 100).toInt()) }
                             if (fraction != null) LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth()
-                                .semantics { contentDescription = "Downloading, ${(fraction * 100).toInt()} percent" })
+                                .semantics { contentDescription = downloadingDesc!! })
                             else LinearWavyProgressIndicator(Modifier.fillMaxWidth())
-                            Text(if (fraction != null) "Downloading… ${(fraction * 100).toInt()}%" else "Starting download…", style = MaterialTheme.typography.bodyMedium)
-                            Text("You can keep using Tempo. It'll ask to install when the download finishes.", style = MaterialTheme.typography.bodySmall,
+                            Text(if (fraction != null) stringResource(R.string.ap_updates_downloading_pct, (fraction * 100).toInt()) else stringResource(R.string.ap_updates_starting_download), style = MaterialTheme.typography.bodyMedium)
+                            Text(stringResource(R.string.ap_updates_keep_using), style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        PromptState.Ready -> Text("Tempo $version downloaded and checked. Android will ask you to confirm the install. Your timetables stay as they are.")
+                        PromptState.Ready -> Text(stringResource(R.string.ap_updates_ready_body, version))
                         is PromptState.Failed -> Text(shown.message)
                     }
                 }
@@ -164,18 +168,18 @@ fun UpdatePrompt(forceOpen: Boolean, closed: () -> Unit) {
         confirmButton = {
             when (state) {
                 PromptState.Available -> Button(onClick = {
-                    try { TempoUpdates.download(context) } catch (e: Exception) { failure = e.message ?: "Couldn't start the download." }
-                }) { Text("Update") }
-                is PromptState.Downloading -> TextButton(onClick = closed) { Text("Hide") }
-                PromptState.Ready -> Button(onClick = { install() }) { Text("Install") }
-                is PromptState.Failed -> Button(onClick = { failure = null; TempoUpdates.cancelDownload(context) }) { Text("Try again") }
+                    try { TempoUpdates.download(context) } catch (e: Exception) { failure = e.message ?: context.getString(R.string.ap_updates_start_failed) }
+                }) { Text(stringResource(R.string.ap_updates_action_update)) }
+                is PromptState.Downloading -> TextButton(onClick = closed) { Text(stringResource(R.string.ap_updates_action_hide)) }
+                PromptState.Ready -> Button(onClick = { install() }) { Text(stringResource(R.string.ap_updates_action_install)) }
+                is PromptState.Failed -> Button(onClick = { failure = null; TempoUpdates.cancelDownload(context) }) { Text(stringResource(R.string.error_try_again)) }
             }
         },
         dismissButton = {
             when (state) {
-                PromptState.Available, is PromptState.Failed -> TextButton(onClick = ::later) { Text("Later") }
-                is PromptState.Downloading -> TextButton(onClick = { TempoUpdates.cancelDownload(context); closed() }) { Text("Cancel download") }
-                PromptState.Ready -> TextButton(onClick = closed) { Text("Later") }
+                PromptState.Available, is PromptState.Failed -> TextButton(onClick = ::later) { Text(stringResource(R.string.ap_updates_action_later)) }
+                is PromptState.Downloading -> TextButton(onClick = { TempoUpdates.cancelDownload(context); closed() }) { Text(stringResource(R.string.ap_updates_action_cancel_download)) }
+                PromptState.Ready -> TextButton(onClick = closed) { Text(stringResource(R.string.ap_updates_action_later)) }
             }
         })
 }

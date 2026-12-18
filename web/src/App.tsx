@@ -12,6 +12,7 @@ import {
 import { achievementBonusXp, evaluateAchievements } from "./core/achievements";
 import { CelebrationHost } from "./components/CelebrationHost";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { useI18n } from "./i18n";
 import { Progress } from "./core/schedule";
 import { AppShell, RouteKind } from "./components/AppShell";
 import {
@@ -54,6 +55,7 @@ function routeKindFromPath(path: string): RouteKind {
 }
 
 export function App() {
+  const { t } = useI18n();
   const [location, setLocation] = useLocation();
   const {
     ready,
@@ -164,7 +166,7 @@ export function App() {
   if (!ready || !active) {
     return (
       <div style={{ display: "grid", placeItems: "center", minHeight: "100dvh", fontFamily: "var(--tempo-font)" }}>
-        <p>Loading Tempo…</p>
+        <p>{t("wy_loading_tempo")}</p>
       </div>
     );
   }
@@ -204,10 +206,10 @@ export function App() {
     >
       {error && (
         <div className="tempo-bento-card" style={{ marginBottom: "12px", borderColor: "var(--md-sys-color-error)" }}>
-          <strong>Something needs attention</strong>
+          <strong>{t("wy_error_banner_title")}</strong>
           <p style={{ margin: "6px 0 12px" }}>{error}</p>
           <button type="button" className="tempo-pill-btn" onClick={dismissError}>
-            Close
+            {t("action_close")}
           </button>
         </div>
       )}
@@ -217,7 +219,7 @@ export function App() {
       ) : (
         <ErrorBoundary
           resetKeys={[location]}
-          title="This screen ran into a problem"
+          title={t("wy_screen_error_title")}
           showReload
         >
           <Switch>
@@ -358,14 +360,14 @@ export function App() {
       <ModalSheet
         open={showProgress && progressSummary !== null}
         onClose={() => setShowProgress(false)}
-        title={`Level ${progressSummary?.level ?? 1} · ${progressSummary?.streak ?? 0}-day streak`}
-        subtitle={`Best streak: ${progressSummary?.bestStreak ?? 0} days · ${progressSummary?.xp ?? 0} XP`}
+        title={t("wy_progress_title", { level: progressSummary?.level ?? 1, streak: progressSummary?.streak ?? 0 })}
+        subtitle={t("wy_progress_subtitle", { best: progressSummary?.bestStreak ?? 0, xp: progressSummary?.xp ?? 0 })}
         footer={
           <button
             type="button"
             className="tempo-pill-btn"
             onClick={() => {
-              void update(isFrozenToday ? "Unfroze today" : "Froze today's streak", (t) => ({
+              void update(isFrozenToday ? t("wy_unfroze_today") : t("wy_froze_today"), (t) => ({
                 ...t,
                 frozenDays: isFrozenToday
                   ? t.frozenDays.filter((d) => d !== todayIso)
@@ -374,14 +376,14 @@ export function App() {
               setShowProgress(false);
             }}
           >
-            {isFrozenToday ? "Unfreeze today" : "Freeze today's streak"}
+            {isFrozenToday ? t("wy_unfreeze_today") : t("wy_freeze_today")}
           </button>
         }
       >
         <p style={{ margin: 0 }}>
           {progressSummary?.paused
-            ? "Your streak is paused after one missed scheduled day—check in today to keep it alive."
-            : "Streaks count scheduled days with at least one check-in. Weekends and holidays never break your streak."}
+            ? t("wy_streak_paused_desc")
+            : t("wy_streak_active_desc")}
         </p>
       </ModalSheet>
     </AppShell>

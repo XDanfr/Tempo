@@ -12,10 +12,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.account.*
 import cc.xdan.tempo.model.*
 import cc.xdan.tempo.schedule.GroupFree
@@ -54,7 +56,7 @@ private suspend fun buildGroupEntry(
     profileName: String,
     includeTimetable: Boolean,
 ): Accounts.GroupEntry {
-    val displayName = profileName.ifBlank { "Friend" }
+    val displayName = profileName.ifBlank { context.getString(R.string.as_friend) }
     val link = if (includeTimetable) {
         ownCandidate(collection)?.let { friendLink(context, it.id, it.timetable, displayName) }
     } else null
@@ -66,8 +68,8 @@ private fun shareGroupInvite(context: Context, groupName: String, groupId: Strin
     context.startActivity(
         Intent.createChooser(
             Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, "Join my \"$groupName\" group on Tempo: $link"),
-            "Invite to $groupName"
+                .putExtra(Intent.EXTRA_TEXT, context.getString(R.string.as_join_group_share_text, groupName, link)),
+            context.getString(R.string.as_invite_to_group, groupName)
         )
     )
 }
@@ -142,20 +144,20 @@ fun GroupsCard(
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.padding(top = 8.dp)) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Groups", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.as_groups), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 if (busy) LoadingIndicator(Modifier.size(28.dp))
                 IconButton(onClick = { groupsInfo = true }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.Info, "About groups", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Icon(Icons.Outlined.Info, stringResource(R.string.as_about_groups), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             val list = groups
             if (list != null && list.isEmpty()) {
-                Text("No groups yet", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.as_no_groups_yet), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 FilledTonalButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.GroupAdd, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("New group")
+                    Text(stringResource(R.string.as_new_group))
                 }
             }
             list.orEmpty().forEach { group ->
@@ -174,9 +176,9 @@ fun GroupsCard(
                         else Icon(Icons.Outlined.Groups, null, tint = MaterialTheme.colorScheme.primary)
                         Column(Modifier.weight(1f)) {
                             Text(group.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val countLabel = if (group.members.size == 1) "1 member" else "${group.members.size} members"
+                            val countLabel = if (group.members.size == 1) stringResource(R.string.as_member_one, group.members.size) else stringResource(R.string.as_member_other, group.members.size)
                             Text(
-                                countLabel + if (group.isOwner) " · Owner" else "",
+                                if (group.isOwner) stringResource(R.string.as_member_owner_suffix, countLabel) else countLabel,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -189,7 +191,7 @@ fun GroupsCard(
                 FilledTonalButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.GroupAdd, null)
                     Spacer(Modifier.width(8.dp))
-                    Text("New group")
+                    Text(stringResource(R.string.as_new_group))
                 }
             }
         }
@@ -199,9 +201,9 @@ fun GroupsCard(
         AlertDialog(
             onDismissRequest = { groupsInfo = false },
             icon = { Icon(Icons.Outlined.Groups, null) },
-            title = { Text("Groups") },
-            text = { Text("Create a group and share its invite link to track when everyone or most of you are free together.") },
-            confirmButton = { TextButton(onClick = { groupsInfo = false }) { Text("Got it") } },
+            title = { Text(stringResource(R.string.as_groups)) },
+            text = { Text(stringResource(R.string.as_groups_info_desc)) },
+            confirmButton = { TextButton(onClick = { groupsInfo = false }) { Text(stringResource(R.string.as_got_it)) } },
         )
     }
 
@@ -210,7 +212,7 @@ fun GroupsCard(
         var shareTimetable by remember { mutableStateOf(ownCandidate(collection) != null) }
         val candidate = ownCandidate(collection)
         EditorSheet(
-            title = "New group",
+            title = stringResource(R.string.as_new_group),
             dismiss = { creating = false },
             confirm = {
                 val trimmed = groupName.trim()
@@ -227,13 +229,13 @@ fun GroupsCard(
                 }
             },
             enabled = groupName.trim().isNotEmpty(),
-            confirmLabel = "Create",
+            confirmLabel = stringResource(R.string.as_create),
         ) {
             OutlinedTextField(
                 value = groupName,
                 onValueChange = { groupName = it.take(40) },
-                label = { Text("Group name") },
-                placeholder = { Text("Study group") },
+                label = { Text(stringResource(R.string.as_group_name)) },
+                placeholder = { Text(stringResource(R.string.as_group_name_placeholder)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -243,8 +245,8 @@ fun GroupsCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("Share my timetable", style = MaterialTheme.typography.bodyLarge)
-                        Text("${candidate.timetable.name} · without rooms or notes", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.as_share_my_timetable), style = MaterialTheme.typography.bodyLarge)
+                        Text(stringResource(R.string.as_without_rooms_notes, candidate.timetable.name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Switch(shareTimetable, null)
                 }
@@ -315,7 +317,7 @@ private fun GroupDetailSheet(
             ) {
                 Icon(Icons.Outlined.Share, null)
                 Spacer(Modifier.width(8.dp))
-                Text("Share invite link")
+                Text(stringResource(R.string.as_share_invite_link))
             }
         }
         if (candidate != null && key != null) {
@@ -330,17 +332,17 @@ private fun GroupDetailSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("Share my timetable", style = MaterialTheme.typography.bodyLarge)
-                    Text("${candidate.timetable.name} · without rooms or notes", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.as_share_my_timetable), style = MaterialTheme.typography.bodyLarge)
+                    Text(stringResource(R.string.as_without_rooms_notes, candidate.timetable.name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(sharingMine, null)
             }
         }
-        Text("Members (${group.members.size}/30)", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.as_members_count_max, group.members.size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         group.members.forEach { member ->
             val isMe = member.accountId == account.accountId
             val isOwnerMember = member.accountId == group.ownerId
-            val name = member.displayLabel().takeIf { it != "Member" } ?: if (isMe) profileName.ifBlank { "You" } else "Member"
+            val name = member.displayLabel().takeIf { it != "Member" } ?: if (isMe) profileName.ifBlank { stringResource(R.string.as_you) } else stringResource(R.string.as_member)
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -349,17 +351,17 @@ private fun GroupDetailSheet(
                 ) {
                     PersonAvatar(name)
                     Column(Modifier.weight(1f)) {
-                        val suffix = listOfNotNull(if (isMe) "You" else null, if (isOwnerMember) "Owner" else null).joinToString(" · ")
+                        val suffix = listOfNotNull(if (isMe) stringResource(R.string.as_you) else null, if (isOwnerMember) stringResource(R.string.as_owner) else null).joinToString(" · ")
                         Text(if (suffix.isNotEmpty()) "$name ($suffix)" else name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            if (member.entry?.link != null) "Shares a timetable" else "Timetable not shared",
+                            if (member.entry?.link != null) stringResource(R.string.as_shares_timetable) else stringResource(R.string.as_timetable_not_shared),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     if (group.isOwner && !isMe) {
                         IconButton(onClick = { onAction { Accounts.removeGroupMember(account, group.id, member.accountId) } }) {
-                            Icon(Icons.Outlined.PersonRemove, "Remove $name", tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Outlined.PersonRemove, stringResource(R.string.as_remove_name, name), tint = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -367,19 +369,19 @@ private fun GroupDetailSheet(
         }
         Spacer(Modifier.height(4.dp))
         if (!confirmEnd) {
-            DeleteButton(if (group.isOwner) "Delete group" else "Leave group", onClick = { confirmEnd = true })
+            DeleteButton(if (group.isOwner) stringResource(R.string.as_delete_group) else stringResource(R.string.as_leave_group), onClick = { confirmEnd = true })
         } else {
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        if (group.isOwner) "Deleting this group removes it for all members and clears their synced copies."
-                        else "Leave ${group.name}? You'll stop seeing each other's group frees.",
+                        if (group.isOwner) stringResource(R.string.as_delete_group_confirm)
+                        else stringResource(R.string.as_leave_group_confirm, group.name),
                         style = MaterialTheme.typography.bodySmall,
                     )
                     val cancelPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     val confirmPress = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = { confirmEnd = false }, modifier = squishWeight(cancelPress), interactionSource = cancelPress) { Text("Cancel") }
+                        OutlinedButton(onClick = { confirmEnd = false }, modifier = squishWeight(cancelPress), interactionSource = cancelPress) { Text(stringResource(R.string.action_cancel)) }
                         Button(
                             onClick = {
                                 confirmEnd = false
@@ -393,7 +395,7 @@ private fun GroupDetailSheet(
                             modifier = squishWeight(confirmPress),
                             interactionSource = confirmPress,
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
-                        ) { Text(if (group.isOwner) "Delete" else "Leave") }
+                        ) { Text(if (group.isOwner) stringResource(R.string.action_delete) else stringResource(R.string.as_leave)) }
                     }
                 }
             }
@@ -420,15 +422,15 @@ fun GroupJoinSheet(
     var shareTimetable by remember { mutableStateOf(ownCandidate(collection) != null) }
     val candidate = ownCandidate(collection)
 
-    EditorSheet("Group invite", dismiss) {
+    EditorSheet(stringResource(R.string.as_group_invite_title), dismiss) {
         val account = flow.account
         when {
             joined -> {
-                Text("You've joined the group. Shared frees now update automatically on Home and Week.")
-                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Done") }
+                Text(stringResource(R.string.as_joined_group_desc))
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_done)) }
             }
             account?.vaultKey == null -> {
-                Text("Sign in to your Tempo account to join a group. No password: one tap with your fingerprint, face or screen lock.")
+                Text(stringResource(R.string.as_sign_in_to_join_group))
                 (flow.error ?: error)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (flow.busy) LoadingIndicator(Modifier.size(36.dp))
                 else {
@@ -440,26 +442,26 @@ fun GroupJoinSheet(
                             modifier = squishWeight(signInPress, base = 1f),
                             interactionSource = signInPress,
                             contentPadding = PaddingValues(horizontal = 12.dp),
-                        ) { Text("Sign in", maxLines = 1, softWrap = false) }
+                        ) { Text(stringResource(R.string.as_sign_in), maxLines = 1, softWrap = false) }
                         OutlinedButton(
                             onClick = flow::createAccount,
                             modifier = squishWeight(createPress, base = 1.55f),
                             interactionSource = createPress,
                             contentPadding = PaddingValues(horizontal = 12.dp),
-                        ) { Text("Create account", maxLines = 1, softWrap = false) }
+                        ) { Text(stringResource(R.string.as_create_account), maxLines = 1, softWrap = false) }
                     }
                 }
             }
             else -> {
-                Text("Join this group to see when everyone or most of you are free together.")
+                Text(stringResource(R.string.as_join_group_prompt))
                 if (candidate != null) {
                     Row(
                         Modifier.fillMaxWidth().hapticToggleable(shareTimetable, role = Role.Switch) { shareTimetable = it }.padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Share my timetable", style = MaterialTheme.typography.bodyLarge)
-                            Text("${candidate.timetable.name} · without rooms or notes", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.as_share_my_timetable), style = MaterialTheme.typography.bodyLarge)
+                            Text(stringResource(R.string.as_without_rooms_notes, candidate.timetable.name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(shareTimetable, null)
                     }
@@ -495,7 +497,7 @@ fun GroupJoinSheet(
                 ) {
                     Icon(Icons.Outlined.GroupAdd, null)
                     Spacer(Modifier.width(8.dp))
-                    Text("Join group")
+                    Text(stringResource(R.string.as_join_group))
                 }
             }
         }

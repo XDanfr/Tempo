@@ -7,10 +7,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.account.*
 import kotlinx.coroutines.launch
 
@@ -42,9 +44,7 @@ fun rememberAccountFlow(name: String, signedIn: (SignedIn) -> Unit = {}): Accoun
             // Session is valid, but the existing vault can't be unlocked from
             // this sign-in. Keep the account, show guidance, don't sync.
             AccountStore.save(context, result.account); flow.account = result.account
-            flow.error = "Your timetable is locked with your passkey, but this sign-in couldn't unlock it. " +
-                "Open Tempo on a device that can already unlock it, go to Profile → account & security, " +
-                "create a recovery code, then sign in here again and enter it."
+            flow.error = context.getString(R.string.ap_account_locked_passkey_error)
             return
         }
         AccountSpaces.switchToAccount(context, result.account.accountId, seedFromOfflineIfEmpty = isNewAccount)
@@ -64,7 +64,7 @@ fun rememberAccountFlow(name: String, signedIn: (SignedIn) -> Unit = {}): Accoun
         flow.busy = true; flow.error = null
         scope.launch {
             try { action() } catch (e: AccountException) { if (!e.cancelled) flow.error = e.message }
-            catch (e: Exception) { flow.error = e.message ?: "Something went wrong" }
+            catch (e: Exception) { flow.error = e.message ?: context.getString(R.string.error_title) }
             finally { flow.busy = false }
         }
     }
@@ -78,26 +78,26 @@ fun rememberAccountFlow(name: String, signedIn: (SignedIn) -> Unit = {}): Accoun
     }
     flow.showCode?.let { (_, code) ->
         val clipboard = LocalClipboardManager.current
-        EditorSheet("Save your recovery code", ::dismissShowCode) {
-            Text("This code protects your saved timetables. You'll need it to sign in on a new phone where your passkey can't unlock them by itself.")
+        EditorSheet(stringResource(R.string.ap_account_save_recovery_title), ::dismissShowCode) {
+            Text(stringResource(R.string.ap_account_save_recovery_body))
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Text(code, Modifier.fillMaxWidth().padding(18.dp), style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
             }
-            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(code)) }, modifier = Modifier.fillMaxWidth()) { Text("Copy") }
-            Button(onClick = ::dismissShowCode, modifier = Modifier.fillMaxWidth()) { Text("I've saved it") }
+            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(code)) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.timetable_copy)) }
+            Button(onClick = ::dismissShowCode, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ap_account_saved_recovery_cta)) }
         }
     }
     flow.askCode?.let { (account, wrapped) ->
         var code by remember { mutableStateOf("") }
         var wrong by remember { mutableStateOf<String?>(null) }
-        EditorSheet("Enter your recovery code", { flow.askCode = null }) {
-            Text("This unlocks your saved timetables on this phone. You saved it when you made your account.")
+        EditorSheet(stringResource(R.string.ap_account_enter_recovery_title), { flow.askCode = null }) {
+            Text(stringResource(R.string.ap_account_enter_recovery_body))
             OutlinedTextField(code, { code = it.take(30); wrong = null }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 isError = wrong != null, supportingText = wrong?.let { { Text(it) } }, placeholder = { Text("XXXXX-XXXXX-XXXXX-XXXXX") })
             Button(onClick = {
                 try { val unlocked = Accounts.unlockWithCode(account, wrapped, code); flow.askCode = null; flow.run { finish(AccountResult(unlocked), isNewAccount = false) } }
                 catch (e: AccountException) { wrong = e.message }
-            }, enabled = code.count { it.isLetterOrDigit() } >= 20, modifier = Modifier.fillMaxWidth()) { Text("Unlock") }
+            }, enabled = code.count { it.isLetterOrDigit() } >= 20, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ap_account_unlock)) }
         }
     }
     return flow

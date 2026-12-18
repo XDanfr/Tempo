@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n";
 import { MapPlace, MeetupPin, SavedSpotsStore, searchPlaces } from "../services/chat";
 import { ModalSheet } from "./ModalSheet";
 
@@ -12,6 +13,7 @@ interface MapPickerModalProps {
 const DEFAULT_CENTRE = { lat: 51.5074, lon: -0.1278 };
 
 export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPickerModalProps) {
+  const { t } = useI18n();
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<{ remove: () => void; flyTo: (opts: { center: [number, number]; zoom?: number }) => void } | null>(null);
   const markerRef = useRef<{ setLngLat: (ll: [number, number]) => unknown } | null>(null);
@@ -86,13 +88,13 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
           const { lat, lng } = e.lngLat;
           setCoords({ lat, lon: lng });
           marker.setLngLat([lng, lat]);
-          if (!nameRef.current.trim()) setName("Meet-up spot");
+          if (!nameRef.current.trim()) setName(t("ws_map_default_meetup"));
         });
 
         mapInstanceRef.current = map;
         markerRef.current = marker;
       } catch {
-        if (!disposed) setMapError("Interactive map preview couldn't load offline; you can still search or pick a saved spot.");
+        if (!disposed) setMapError(t("ws_map_offline_error"));
       }
     })();
 
@@ -117,9 +119,9 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
     try {
       const list = await searchPlaces(query, coords.lat, coords.lon);
       setResults(list);
-      if (list.length === 0) setMapError("No places matched that search.");
+      if (list.length === 0) setMapError(t("ws_map_no_results"));
     } catch (e) {
-      setMapError(e instanceof Error ? e.message : "Place search failed.");
+      setMapError(e instanceof Error ? e.message : t("ws_map_search_failed"));
     } finally {
       setSearching(false);
     }
@@ -127,7 +129,7 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
 
   const useMyLocation = () => {
     if (!navigator.geolocation) {
-      setMapError("Location isn't supported in this browser.");
+      setMapError(t("ws_map_geo_unsupported"));
       return;
     }
     setLocating(true);
@@ -136,11 +138,11 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
       (pos) => {
         setLocating(false);
         moveMapTo(pos.coords.latitude, pos.coords.longitude);
-        if (!name.trim()) setName("Near me");
+        if (!name.trim()) setName(t("ws_map_near_me"));
       },
       () => {
         setLocating(false);
-        setMapError("Couldn't read your location. Check browser location permissions.");
+        setMapError(t("ws_map_geo_denied"));
       },
       { enableHighAccuracy: false, timeout: 8000 },
     );
@@ -154,7 +156,7 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
   };
 
   const saveCurrentSpot = async () => {
-    const clean = name.trim() || "Saved spot";
+    const clean = name.trim() || t("ws_map_saved_spot_fallback");
     const place: MapPlace = {
       id: `spot:${coords.lat.toFixed(5)},${coords.lon.toFixed(5)}`,
       name: clean,
@@ -166,7 +168,7 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
     try {
       setSavedSpots(await SavedSpotsStore.save(place));
     } catch (e) {
-      setMapError(e instanceof Error ? e.message : "Couldn't save spot.");
+      setMapError(e instanceof Error ? e.message : t("ws_map_save_spot_error"));
     }
   };
 
@@ -175,12 +177,12 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
     try {
       setSavedSpots(await SavedSpotsStore.remove(spotId));
     } catch (e) {
-      setMapError(e instanceof Error ? e.message : "Couldn't remove saved spot.");
+      setMapError(e instanceof Error ? e.message : t("ws_map_remove_spot_error"));
     }
   };
 
   const submit = () => {
-    const cleanName = name.trim() || (pinKind === "spot" ? "Current spot" : "Meet-up spot");
+    const cleanName = name.trim() || (pinKind === "spot" ? t("ws_map_current_spot") : t("ws_map_default_meetup"));
     onSubmitPin({
       id: crypto.randomUUID(),
       name: cleanName,
@@ -199,17 +201,17 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
     <ModalSheet
       open={open}
       onClose={onClose}
-      title="Drop a pin"
-      subtitle="Broadcast your spot or request a meet-up"
+      title={t("meetups_drop_pin")}
+      subtitle={t("ws_map_subtitle")}
       maxWidth={620}
       footer={
         <>
-          <button type="button" className="tempo-pill-btn outlined" onClick={onClose}>Cancel</button>
+          <button type="button" className="tempo-pill-btn outlined" onClick={onClose}>{t("action_cancel")}</button>
           <button type="button" className="tempo-pill-btn tonal" onClick={() => void saveCurrentSpot()}>
-            Save spot
+            {t("ws_map_save_spot")}
           </button>
           <button type="button" className="tempo-pill-btn" onClick={submit}>
-            Send pin
+            {t("ws_map_send_pin")}
           </button>
         </>
       }
@@ -220,29 +222,29 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
           className={`tempo-segmented-btn ${pinKind === "spot" ? "is-active" : ""}`}
           onClick={() => setPinKind("spot")}
         >
-          Broadcast spot
+          {t("ws_map_broadcast_spot")}
         </button>
         <button
           type="button"
           className={`tempo-segmented-btn ${pinKind === "meetup" ? "is-active" : ""}`}
           onClick={() => setPinKind("meetup")}
         >
-          Meet-up request
+          {t("ws_map_meetup_request")}
         </button>
       </div>
       <div style={{ display: "flex", gap: 8 }}>
         <input
           className="tempo-input"
-          placeholder="Search café, library, park…"
+          placeholder={t("ws_map_search_placeholder")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter") void runSearch(); }}
         />
         <button type="button" className="tempo-pill-btn tonal" disabled={searching} onClick={() => void runSearch()}>
-          {searching ? "…" : "Search"}
+          {searching ? "…" : t("ws_map_search_btn")}
         </button>
         <button type="button" className="tempo-pill-btn outlined" disabled={locating} onClick={useMyLocation}>
-          {locating ? "…" : "Near me"}
+          {locating ? "…" : t("ws_map_near_me")}
         </button>
       </div>
 
@@ -258,7 +260,7 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
                 <strong>{r.name}</strong>
                 <div className="tempo-muted" style={{ fontSize: 12 }}>{r.detail}</div>
               </div>
-              <span>Use</span>
+              <span>{t("ws_map_use_btn")}</span>
             </button>
           ))}
         </div>
@@ -277,7 +279,7 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
               </button>
               <button
                 type="button"
-                aria-label={`Remove ${sp.name}`}
+                aria-label={t("ws_remove_item_aria", { name: sp.name })}
                 style={{ border: "none", background: "transparent", color: "var(--md-sys-color-on-surface-variant)", cursor: "pointer", padding: "0 4px" }}
                 onClick={() => void removeSavedSpot(sp.id)}
               >
@@ -301,18 +303,18 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
       />
 
       <div className="tempo-field">
-        <label className="tempo-field-label" htmlFor="pin-name">Spot name</label>
-        <input id="pin-name" className="tempo-input" placeholder="e.g. Library Café" value={name} onChange={(e) => setName(e.target.value)} />
+        <label className="tempo-field-label" htmlFor="pin-name">{t("ws_map_spot_name_label")}</label>
+        <input id="pin-name" className="tempo-input" placeholder={t("ws_map_spot_name_placeholder")} value={name} onChange={(e) => setName(e.target.value)} />
       </div>
 
       <div className="tempo-field">
-        <span className="tempo-field-label">Expires in</span>
+        <span className="tempo-field-label">{t("ws_map_expires_in")}</span>
         <div className="tempo-chip-row">
           {([
             [30, "30m"],
             [60, "1h"],
             [120, "2h"],
-            [0, "None"],
+            [0, t("ws_map_expiry_none")],
           ] as const).map(([mins, lbl]) => (
             <button
               key={mins}
@@ -327,8 +329,8 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
       </div>
 
       <div className="tempo-field">
-        <label className="tempo-field-label" htmlFor="pin-note">Note (optional)</label>
-        <input id="pin-note" className="tempo-input" placeholder="e.g. Table by the window" value={note} onChange={(e) => setNote(e.target.value)} />
+        <label className="tempo-field-label" htmlFor="pin-note">{t("ws_map_note_label")}</label>
+        <input id="pin-note" className="tempo-input" placeholder={t("ws_map_note_placeholder")} value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
     </ModalSheet>
   );

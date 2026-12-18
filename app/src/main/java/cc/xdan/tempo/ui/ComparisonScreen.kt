@@ -17,10 +17,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cc.xdan.tempo.R
+import cc.xdan.tempo.i18n.weekdayNameRes
+import cc.xdan.tempo.i18n.weekdayShortRes
 import cc.xdan.tempo.model.*
 import cc.xdan.tempo.design.subjectForeground
 import cc.xdan.tempo.design.subjectOutline
@@ -43,44 +48,44 @@ fun ComparisonScreen(collection: TimetableCollection, asDialog: Boolean = true, 
     val content: @Composable () -> Unit = {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Scaffold(modifier = Modifier.safeDrawingPadding(), topBar = {
-                TopAppBar(title = { Text("Compare timetables") }, navigationIcon = { IconButton(onClick = dismiss) { Icon(Icons.Outlined.ArrowBack, "Back to timetables") } },
-                    actions = { IconButton(onClick = { choosing = true }) { Icon(Icons.Outlined.GroupAdd, "Choose timetables") } })
+                TopAppBar(title = { Text(stringResource(R.string.ap_compare_title)) }, navigationIcon = { IconButton(onClick = dismiss) { Icon(Icons.Outlined.ArrowBack, stringResource(R.string.ap_compare_back)) } },
+                    actions = { IconButton(onClick = { choosing = true }) { Icon(Icons.Outlined.GroupAdd, stringResource(R.string.ap_compare_choose_timetables)) } })
             }) { padding ->
                 Column(Modifier.padding(padding).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("${tables.size} timetables", style = MaterialTheme.typography.titleMedium)
-                            Text(if (tables.size >= 2) "${slices.filter { it.sharedFree }.sumOf { it.time.minutes }} min free together" else "Choose at least two to compare", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(R.string.ap_compare_count, tables.size), style = MaterialTheme.typography.titleMedium)
+                            Text(if (tables.size >= 2) stringResource(R.string.ap_compare_free_together_min, slices.filter { it.sharedFree }.sumOf { it.time.minutes }) else stringResource(R.string.ap_compare_choose_at_least_two), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                         }
-                        TextButton(onClick = { choosing = true }) { Text("Choose") }
+                        TextButton(onClick = { choosing = true }) { Text(stringResource(R.string.ap_compare_choose)) }
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (1..7).forEach { d -> FilterChip(date.dayOfWeek.value == d, { dateText = date.plusDays((d - date.dayOfWeek.value).toLong()).toString(); day = d }, label = { Text(weekdayNames[d - 1].take(3)) }) }
+                        (1..7).forEach { d -> FilterChip(date.dayOfWeek.value == d, { dateText = date.plusDays((d - date.dayOfWeek.value).toLong()).toString(); day = d }, label = { Text(stringResource(weekdayShortRes(d))) }) }
                     }
                     DateNavigation(date) { dateText = it.toString(); day = it.dayOfWeek.value }
                     SingleChoiceSegmentedButtonRow(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-                        SegmentedButton(selected = !combined, onClick = { segmentHaptics.tick(); combined = false }, shape = SegmentedButtonDefaults.itemShape(0, 2), icon = { Icon(Icons.Outlined.ViewColumn, null, Modifier.size(18.dp)) }) { Text("Side by side") }
-                        SegmentedButton(selected = combined, onClick = { segmentHaptics.tick(); combined = true }, shape = SegmentedButtonDefaults.itemShape(1, 2), icon = { Icon(Icons.Outlined.Groups, null, Modifier.size(18.dp)) }) { Text("Together") }
+                        SegmentedButton(selected = !combined, onClick = { segmentHaptics.tick(); combined = false }, shape = SegmentedButtonDefaults.itemShape(0, 2), icon = { Icon(Icons.Outlined.ViewColumn, null, Modifier.size(18.dp)) }) { Text(stringResource(R.string.ap_compare_side_by_side)) }
+                        SegmentedButton(selected = combined, onClick = { segmentHaptics.tick(); combined = true }, shape = SegmentedButtonDefaults.itemShape(1, 2), icon = { Icon(Icons.Outlined.Groups, null, Modifier.size(18.dp)) }) { Text(stringResource(R.string.ap_compare_together)) }
                     }
                     if (tables.size < 2) {
                         Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(Icons.Outlined.PeopleOutline, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text("Find time together", style = MaterialTheme.typography.headlineSmall)
-                            Text("Select timetables for different people or parts of your week.")
-                            Button(onClick = { choosing = true }) { Text("Choose timetables") }
+                            Text(stringResource(R.string.ap_compare_empty_title), style = MaterialTheme.typography.headlineSmall)
+                            Text(stringResource(R.string.ap_compare_empty_body))
+                            Button(onClick = { choosing = true }) { Text(stringResource(R.string.ap_compare_choose_timetables)) }
                         }
                     } else if (combined) CombinedAgenda(datedTables, date.dayOfWeek.value, slices, Modifier.weight(1f))
                     else AlignedTimelines(datedTables, date.dayOfWeek.value, Modifier.weight(1f))
                 }
             }
         }
-        if (choosing) EditorSheet("Choose timetables", { choosing = false }, confirm = { choosing = false }, confirmLabel = "Compare", enabled = selected.count { id -> collection.timetables.any { it.id == id } } >= 2) {
+        if (choosing) EditorSheet(stringResource(R.string.ap_compare_choose_timetables), { choosing = false }, confirm = { choosing = false }, confirmLabel = stringResource(R.string.ap_compare_action), enabled = selected.count { id -> collection.timetables.any { it.id == id } } >= 2) {
             collection.timetables.forEach { entry ->
                 Row(Modifier.fillMaxWidth().hapticToggleable(entry.id in selected) { checked -> selected = if (checked) selected + entry.id else selected - entry.id }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(entry.id in selected, null)
                     Column(Modifier.padding(start = 12.dp)) {
                         Text(entry.timetable.name, style = MaterialTheme.typography.titleMedium)
-                        Text(countLabel(entry.timetable.sessions.size, "session"), style = MaterialTheme.typography.bodySmall)
+                        Text(pluralStringResource(R.plurals.count_sessions, entry.timetable.sessions.size, entry.timetable.sessions.size), style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -100,7 +105,7 @@ fun ComparisonScreen(collection: TimetableCollection, asDialog: Boolean = true, 
 private fun AlignedTimelines(tables: List<SavedTimetable>, day: Int, modifier: Modifier) {
     val schedules = remember(tables, day) { tables.map { ScheduleResolver.resolve(it.timetable, day) } }
     val blocks = schedules.flatten()
-    if (blocks.isEmpty()) { Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Text("No activities on ${weekdayNames[day - 1]}") }; return }
+    if (blocks.isEmpty()) { Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Text(stringResource(R.string.ap_compare_no_activities_on, stringResource(weekdayNameRes(day)))) }; return }
     val start = (blocks.minOf { it.time.start } / 30) * 30
     val end = ((blocks.maxOf { it.time.end } + 29) / 30) * 30
     val scale = 1.25f
@@ -172,17 +177,18 @@ private data class ComparisonEvent(val owner: String, val appearance: Appearance
 
 @Composable
 private fun CombinedAgenda(tables: List<SavedTimetable>, day: Int, slices: List<ComparisonSlice>, modifier: Modifier) {
-    val events = remember(tables, day, slices) {
+    val everyoneLabel = stringResource(R.string.ap_compare_everyone)
+    val events = remember(tables, day, slices, everyoneLabel) {
         (tables.flatMap { table -> ScheduleResolver.resolve(table.timetable, day).filterNot { it is ScheduleBlock.Free }.map { ComparisonEvent(table.timetable.name, table.timetable.appearance, it) } } +
-            slices.filter { it.sharedFree }.map { ComparisonEvent("Everyone", Appearance(), ScheduleBlock.Free(it.time)) }).sortedBy { it.block.time.start }
+            slices.filter { it.sharedFree }.map { ComparisonEvent(everyoneLabel, Appearance(), ScheduleBlock.Free(it.time)) }).sortedBy { it.block.time.start }
     }
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (events.isEmpty()) item { Text("No activities on ${weekdayNames[day - 1]}") }
+        if (events.isEmpty()) item { Text(stringResource(R.string.ap_compare_no_activities_on, stringResource(weekdayNameRes(day)))) }
         items(events) { event ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(if (event.block is ScheduleBlock.Free) Icons.Outlined.Groups else Icons.Outlined.PersonOutline, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                    Text(if (event.block is ScheduleBlock.Free) "Free together" else event.owner, style = MaterialTheme.typography.labelLarge)
+                    Text(if (event.block is ScheduleBlock.Free) stringResource(R.string.ap_compare_free_together) else event.owner, style = MaterialTheme.typography.labelLarge)
                 }
                 ComparisonBlock(event.block, event.appearance, Modifier.fillMaxWidth().heightIn(min = 84.dp))
             }

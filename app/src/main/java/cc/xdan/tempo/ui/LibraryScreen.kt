@@ -34,7 +34,10 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import cc.xdan.tempo.R
 import cc.xdan.tempo.schedule.removeSubject
 import java.util.UUID
 
@@ -44,11 +47,11 @@ fun LibraryScreen(timetable: Timetable, readOnly: Boolean = false, update: (labe
     var selected by remember { mutableStateOf<Subject?>(null) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 112.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text("Make it yours", style = MaterialTheme.typography.headlineMedium)
-            Text("Subjects, work activities and the places you go.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!readOnly) Button(onClick = { selected = null; editor = true }, modifier = Modifier.padding(top = 16.dp)) { Icon(Icons.Outlined.Add, null); Text("Add subject", Modifier.padding(start = 8.dp)) }
+            Text(stringResource(R.string.library_hero_title), style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.library_hero_subtitle), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (!readOnly) Button(onClick = { selected = null; editor = true }, modifier = Modifier.padding(top = 16.dp)) { Icon(Icons.Outlined.Add, null); Text(stringResource(R.string.library_add_subject), Modifier.padding(start = 8.dp)) }
         }
-        if (timetable.subjects.isEmpty()) item { Text("Your library is empty. Add your first subject to start scheduling.") }
+        if (timetable.subjects.isEmpty()) item { Text(stringResource(R.string.library_empty_hint)) }
         items(timetable.subjects, key = { it.id }) { subject ->
             Card(onClick = { selected = subject; editor = true }, enabled = !readOnly, modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = if (timetable.appearance.blockStyle == BlockStyle.OUTLINED) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceContainerHigh),
@@ -57,7 +60,8 @@ fun LibraryScreen(timetable: Timetable, readOnly: Boolean = false, update: (labe
                     Box(Modifier.size(20.dp).background(Color(subject.colour), CircleShape))
                     if (timetable.appearance.showIcons) subject.icon.vector()?.let { Icon(it, null) }
                     Column { Text(subject.name, style = MaterialTheme.typography.titleMedium)
-                        Text(countLabel(timetable.sessions.count { it.subjectId == subject.id }, "session") + if (subject.location.isNotBlank()) " · ${subject.location}" else "", style = MaterialTheme.typography.bodySmall) }
+                        val count = timetable.sessions.count { it.subjectId == subject.id }
+                        Text(pluralStringResource(R.plurals.count_sessions, count, count) + if (subject.location.isNotBlank()) " · ${subject.location}" else "", style = MaterialTheme.typography.bodySmall) }
                 }
             }
         }
@@ -78,16 +82,16 @@ fun SubjectEditor(existing: Subject?, sessionCount: Int, onDismiss: () -> Unit, 
     var showIcons by remember { mutableStateOf(false) }
     val draft = listOf(name.trim(), location.trim(), colour, icon)
     val initial = remember { draft }
-    EditorSheet(if (existing == null) "New subject / activity" else "Edit subject / activity", onDismiss,
+    EditorSheet(if (existing == null) stringResource(R.string.library_add_subject) else stringResource(R.string.action_edit), onDismiss,
         confirm = { onSave(Subject(id, name.trim(), colour, icon, location.trim())) }, enabled = name.isNotBlank(), dirty = draft != initial) {
         val focus = LocalFocusManager.current
         val keyboard = LocalSoftwareKeyboardController.current
         val inputMode = LocalInputModeManager.current
         val done = KeyboardActions(onDone = { focus.clearFocus(); keyboard?.hide() })
         val textOptions = KeyboardOptions(imeAction = ImeAction.Done)
-        OutlinedTextField(name, { name = it; if (!manualIcon) icon = suggestedSubjectIcon(it) }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = textOptions, keyboardActions = done)
-        OutlinedTextField(location, { location = it }, label = { Text("Default location") }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = textOptions, keyboardActions = done)
-        Text("Subject colour", style = MaterialTheme.typography.labelLarge)
+        OutlinedTextField(name, { name = it; if (!manualIcon) icon = suggestedSubjectIcon(it) }, label = { Text(stringResource(R.string.library_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = textOptions, keyboardActions = done)
+        OutlinedTextField(location, { location = it }, label = { Text(stringResource(R.string.library_default_location)) }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = textOptions, keyboardActions = done)
+        Text(stringResource(R.string.appearance_colour), style = MaterialTheme.typography.labelLarge)
         FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             subjectColours.forEach { option -> Surface(onClick = { if (inputMode.inputMode == InputMode.Touch) focus.clearFocus(); keyboard?.hide(); colour = option.argb }, color = Color(option.argb), shape = CircleShape,
                 modifier = Modifier.semantics { contentDescription = "${option.name} subject colour"; selected = colour == option.argb; role = Role.RadioButton },
@@ -97,15 +101,15 @@ fun SubjectEditor(existing: Subject?, sessionCount: Int, onDismiss: () -> Unit, 
                 }
             } }
         }
-        Text(subjectColours.firstOrNull { it.argb == colour }?.name ?: "Saved custom colour", style = MaterialTheme.typography.bodySmall)
+        Text(subjectColours.firstOrNull { it.argb == colour }?.name ?: stringResource(R.string.library_colour_custom), style = MaterialTheme.typography.bodySmall)
         OutlinedButton(onClick = { focus.clearFocus(); keyboard?.hide(); showIcons = true }, modifier = Modifier.fillMaxWidth()) {
             Icon(icon.vector() ?: Icons.Outlined.GridView, null)
-            Text("${icon.label()} · Choose icon", Modifier.padding(start = 12.dp))
+            Text(stringResource(R.string.library_icon_label, icon.label()), Modifier.padding(start = 12.dp))
         }
-        if (!manualIcon && icon != SubjectIcon.NONE) Text("Suggested from the subject name. You can choose another icon.", style = MaterialTheme.typography.bodySmall)
+        if (!manualIcon && icon != SubjectIcon.NONE) Text(stringResource(R.string.library_icon_suggested), style = MaterialTheme.typography.bodySmall)
         if (existing != null) {
-            if (sessionCount > 0) Text("Deleting also removes ${countLabel(sessionCount, "scheduled session")}. You can undo it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            DeleteButton("Delete subject", { onDelete(id) })
+            if (sessionCount > 0) Text(stringResource(R.string.library_delete_warning, sessionCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            DeleteButton(stringResource(R.string.action_delete), { onDelete(id) })
         }
     }
     if (showIcons) IconPicker(icon, { showIcons = false }, { icon = it; manualIcon = true; showIcons = false })

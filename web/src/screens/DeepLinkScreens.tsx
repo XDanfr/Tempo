@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AccountFlowModal } from "../components/AccountFlowModal";
 import { CheckIcon } from "../components/Icons";
+import { useI18n } from "../i18n";
 import { ShareStore } from "../services/shareSync";
 import {
   HandleProfile,
@@ -31,6 +32,7 @@ function readAndPreserveFragmentKey(storageKey: string): string | null {
 }
 
 export function FriendInviteScreen({ inviteId, navigate }: { inviteId: string; navigate: (to: string) => void }) {
+  const { t } = useI18n();
   const { info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
   const [key] = useState(() => readAndPreserveFragmentKey(`tempo-f-${inviteId}`));
@@ -48,10 +50,10 @@ export function FriendInviteScreen({ inviteId, navigate }: { inviteId: string; n
       // The inviter's key was saved locally; sync it to other devices.
       void syncNow(true);
       sessionStorage.removeItem(`tempo-f-${inviteId}`);
-      info("Friend request sent");
+      info(t("ws_dl_request_sent_toast"));
       setDone(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not send friend request.");
+      setError(e instanceof Error ? e.message : t("ws_send_request_error"));
     } finally {
       setBusy(false);
     }
@@ -60,41 +62,41 @@ export function FriendInviteScreen({ inviteId, navigate }: { inviteId: string; n
   return (
     <div style={{ maxWidth: 560, margin: "0 auto" }}>
       <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <h1 className="tempo-hero-title">Friend invite</h1>
+        <h1 className="tempo-hero-title">{t("ws_dl_friend_invite_title")}</h1>
         {!key ? (
           <p className="tempo-muted" style={{ margin: 0 }}>
-            This invite link is missing its key (#k=…). Ask your friend to send the complete link.
+            {t("ws_missing_key_prefix")}
           </p>
         ) : !accountId || !vaultKey ? (
           <>
             <p className="tempo-muted" style={{ margin: 0 }}>
-              Sign in with a passkey to accept this friend invite. Your invite key is preserved safely in this tab.
+              {t("ws_dl_sign_in_friend_invite")}
             </p>
             <button type="button" className="tempo-pill-btn" onClick={() => setAccountModalOpen(true)}>
-              Sign in or create account
+              {t("ws_sign_in_or_create")}
             </button>
           </>
         ) : done ? (
           <>
             <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--md-sys-color-primary)", fontWeight: 700 }}>
               <CheckIcon size={18} />
-              <span>Request sent</span>
+              <span>{t("ws_dl_request_sent")}</span>
             </div>
             <p className="tempo-muted" style={{ margin: 0 }}>
-              Once accepted, you&apos;ll both appear on the Friends tab.
+              {t("ws_dl_once_accepted")}
             </p>
             <button type="button" className="tempo-pill-btn" onClick={() => navigate("/friends")}>
-              Done
+              {t("action_done")}
             </button>
           </>
         ) : (
           <>
             {error && <div style={{ color: "var(--md-sys-color-error)", fontSize: 13 }}>{error}</div>}
             <p className="tempo-muted" style={{ margin: 0 }}>
-              Send a friend request using this encrypted invite link.
+              {t("ws_dl_send_invite_desc")}
             </p>
             <button type="button" className="tempo-pill-btn" disabled={busy} onClick={() => void acceptInvite()}>
-              {busy ? "Sending…" : "Send friend request"}
+              {busy ? t("ws_dl_sending") : t("ws_dl_send_friend_request")}
             </button>
           </>
         )}
@@ -105,6 +107,7 @@ export function FriendInviteScreen({ inviteId, navigate }: { inviteId: string; n
 }
 
 export function GroupJoinScreen({ groupId, navigate }: { groupId: string; navigate: (to: string) => void }) {
+  const { t } = useI18n();
   const { collection, info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
   const [key] = useState(() => readAndPreserveFragmentKey(`tempo-g-${groupId}`));
@@ -122,15 +125,15 @@ export function GroupJoinScreen({ groupId, navigate }: { groupId: string; naviga
       const owned = shareTimetable ? await ShareStore.allOwned() : {};
       const firstShare = shareTimetable ? Object.values(owned)[0] : null;
       await joinGroup(groupId, key, {
-        name: collection?.profileName || "Member",
+        name: collection?.profileName || t("ws_member_fallback"),
         link: firstShare ? { id: firstShare.id, key: firstShare.key } : null,
       });
       sessionStorage.removeItem(`tempo-g-${groupId}`);
       void syncNow(true);
-      info("Joined group");
-      setJoinedName("this group");
+      info(t("ws_dl_joined_group_toast"));
+      setJoinedName(t("ws_dl_this_group"));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not join group.");
+      setError(e instanceof Error ? e.message : t("ws_dl_join_group_error"));
     } finally {
       setBusy(false);
     }
@@ -139,47 +142,47 @@ export function GroupJoinScreen({ groupId, navigate }: { groupId: string; naviga
   return (
     <div style={{ maxWidth: 560, margin: "0 auto" }}>
       <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <h1 className="tempo-hero-title">Group invite</h1>
+        <h1 className="tempo-hero-title">{t("ws_dl_group_invite_title")}</h1>
         {!key ? (
           <p className="tempo-muted" style={{ margin: 0 }}>
-            This group link is missing its encryption key (#k=…).
+            {t("ws_dl_group_missing_key")}
           </p>
         ) : !accountId || !vaultKey ? (
           <>
             <p className="tempo-muted" style={{ margin: 0 }}>
-              Sign in with a passkey to join this encrypted group and see when everyone is free.
+              {t("ws_dl_sign_in_group_invite")}
             </p>
             <button type="button" className="tempo-pill-btn" onClick={() => setAccountModalOpen(true)}>
-              Sign in or create account
+              {t("ws_sign_in_or_create")}
             </button>
           </>
         ) : joinedName ? (
           <>
             <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--md-sys-color-primary)", fontWeight: 700 }}>
               <CheckIcon size={18} />
-              <span>You&apos;ve joined {joinedName}</span>
+              <span>{t("ws_dl_youve_joined", { name: joinedName })}</span>
             </div>
             <button type="button" className="tempo-pill-btn" onClick={() => navigate("/friends")}>
-              Done
+              {t("action_done")}
             </button>
           </>
         ) : (
           <>
             {error && <div style={{ color: "var(--md-sys-color-error)", fontSize: 13 }}>{error}</div>}
             <p className="tempo-muted" style={{ margin: 0 }}>
-              Join this group to share free periods and encrypted meet-up pins.
+              {t("ws_dl_join_group_desc")}
             </p>
             <button type="button" className="tempo-settings-row" onClick={() => setShareTimetable((v) => !v)}>
               <div>
-                <div style={{ fontWeight: 600 }}>Share my timetable</div>
-                <div className="tempo-muted" style={{ fontSize: 12 }}>Without rooms or private notes</div>
+                <div style={{ fontWeight: 600 }}>{t("ws_share_my_timetable")}</div>
+                <div className="tempo-muted" style={{ fontSize: 12 }}>{t("ws_dl_without_rooms_notes")}</div>
               </div>
               <span className={`tempo-switch ${shareTimetable ? "is-on" : ""}`}>
                 <span className="tempo-switch-thumb" />
               </span>
             </button>
             <button type="button" className="tempo-pill-btn" disabled={busy} onClick={() => void handleJoin()}>
-              {busy ? "Joining…" : "Join group"}
+              {busy ? t("ws_dl_joining") : t("ws_dl_join_group")}
             </button>
           </>
         )}
@@ -190,6 +193,7 @@ export function GroupJoinScreen({ groupId, navigate }: { groupId: string; naviga
 }
 
 export function HandleScreen({ handle, navigate }: { handle: string; navigate: (to: string) => void }) {
+  const { t } = useI18n();
   const { info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
   const [profile, setProfile] = useState<HandleProfile | null>(null);
@@ -208,7 +212,7 @@ export function HandleScreen({ handle, navigate }: { handle: string; navigate: (
         if (!cancelled) setProfile(res);
       })
       .catch((e) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : "Could not look up handle.");
+        if (!cancelled) setError(e instanceof Error ? e.message : t("ws_dl_lookup_handle_error"));
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -225,41 +229,41 @@ export function HandleScreen({ handle, navigate }: { handle: string; navigate: (
         {!accountId || !vaultKey ? (
           <>
             <p className="tempo-muted" style={{ margin: 0 }}>
-              Sign in with a passkey to add @{handle} as a friend on Tempo.
+              {t("ws_dl_sign_in_handle", { handle })}
             </p>
             <button type="button" className="tempo-pill-btn" onClick={() => setAccountModalOpen(true)}>
-              Sign in or create account
+              {t("ws_sign_in_or_create")}
             </button>
           </>
         ) : loading ? (
-          <p className="tempo-muted" style={{ margin: 0 }}>Looking up @{handle}…</p>
+          <p className="tempo-muted" style={{ margin: 0 }}>{t("ws_dl_looking_up", { handle })}</p>
         ) : error ? (
           <p style={{ color: "var(--md-sys-color-error)", margin: 0 }}>{error}</p>
         ) : !profile ? (
-          <p className="tempo-muted" style={{ margin: 0 }}>No Tempo account found for @{handle}.</p>
+          <p className="tempo-muted" style={{ margin: 0 }}>{t("ws_dl_no_account_handle", { handle })}</p>
         ) : sent ? (
           <>
             <div style={{ display: "flex", alignItems: "center", gap: 8, color: "var(--md-sys-color-primary)", fontWeight: 700 }}>
               <CheckIcon size={18} />
-              <span>Request sent to @{profile.handle}</span>
+              <span>{t("ws_dl_request_sent_to", { handle: profile.handle })}</span>
             </div>
             <button type="button" className="tempo-pill-btn" onClick={() => navigate("/friends")}>
-              Done
+              {t("action_done")}
             </button>
           </>
         ) : (
           <>
             <p style={{ margin: 0 }}>
-              <strong>{profile.displayName}</strong> is on Tempo.
+              <strong>{profile.displayName}</strong> {t("ws_dl_is_on_tempo")}
             </p>
             {profile.isSelf ? (
-              <span className="tempo-muted">This is your own profile link.</span>
+              <span className="tempo-muted">{t("ws_dl_own_profile_link")}</span>
             ) : profile.isFriend ? (
               <button type="button" className="tempo-pill-btn tonal" onClick={() => navigate("/friends")}>
-                Already friends · View Friends
+                {t("ws_dl_already_friends_view")}
               </button>
             ) : profile.outgoingRequest ? (
-              <span className="tempo-muted">Friend request pending.</span>
+              <span className="tempo-muted">{t("ws_dl_request_pending")}</span>
             ) : (
               <button
                 type="button"
@@ -269,14 +273,14 @@ export function HandleScreen({ handle, navigate }: { handle: string; navigate: (
                     setError(null);
                     await sendFriendRequestByHandle(profile.handle, accountId, vaultKey);
                     void syncNow(true);
-                    info(`Sent friend request to @${profile.handle}`);
+                    info(t("ws_sent_request_to", { handle: profile.handle }));
                     setSent(true);
                   } catch (e) {
-                    setError(e instanceof Error ? e.message : "Could not send friend request.");
+                    setError(e instanceof Error ? e.message : t("ws_send_request_error"));
                   }
                 }}
               >
-                Add friend
+                {t("friends_add")}
               </button>
             )}
           </>

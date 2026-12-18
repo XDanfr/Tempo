@@ -29,6 +29,7 @@ import {
 } from "../core/schedule";
 import { computeWeekSummary } from "../core/weekSummary";
 import { argbToHex, breakAccentArgb, subjectForeground, subjectOutline } from "../design/theme";
+import { getActiveLocale, localizedSessionWord, t as translate, useI18n } from "../i18n";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
 import {
@@ -47,11 +48,43 @@ import { SwipePager } from "../components/SwipePager";
 import { TimetableNowCard } from "../components/TimetableNowCard";
 import { fetchGroups, GroupSnapshot } from "../services/social";
 
+const MONTH_KEYS = [
+  "wh_month_jan",
+  "wh_month_feb",
+  "wh_month_mar",
+  "wh_month_apr",
+  "wh_month_may",
+  "wh_month_jun",
+  "wh_month_jul",
+  "wh_month_aug",
+  "wh_month_sep",
+  "wh_month_oct",
+  "wh_month_nov",
+  "wh_month_dec",
+] as const;
+
+const SHORT_MONTH_KEYS = [
+  "wh_month_short_jan",
+  "wh_month_short_feb",
+  "wh_month_short_mar",
+  "wh_month_short_apr",
+  "wh_month_short_may",
+  "wh_month_short_jun",
+  "wh_month_short_jul",
+  "wh_month_short_aug",
+  "wh_month_short_sep",
+  "wh_month_short_oct",
+  "wh_month_short_nov",
+  "wh_month_short_dec",
+] as const;
+
 function formatDuration(minutes: number): string {
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60) return translate("wh_dur_m", { minutes });
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  return m === 0
+    ? translate("wh_dur_h", { hours: h })
+    : translate("wh_dur_hm", { hours: h, minutes: m });
 }
 
 function ordinal(n: number): string {
@@ -65,16 +98,29 @@ function ordinal(n: number): string {
 
 function formatFullOrdinalDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
-  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  return `${ordinal(d)} ${months[m - 1]} ${y}`;
+  const month = translate(MONTH_KEYS[m - 1]);
+  if (getActiveLocale() === "zh") {
+    return translate("wh_full_date_zh", { year: y, month, day: d });
+  }
+  return translate("wh_full_date_en", { day: ordinal(d), month, year: y });
 }
 
 function formatWeekRangeLabel(startIso: string, endIso: string): string {
   const [, m1, d1] = startIso.split("-").map(Number);
   const [, m2, d2] = endIso.split("-").map(Number);
-  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-  if (m1 === m2) return `${d1}–${d2} ${months[m1 - 1]}`;
-  return `${d1} ${months[m1 - 1].slice(0, 3)} – ${d2} ${months[m2 - 1].slice(0, 3)}`;
+  if (m1 === m2) {
+    return translate("wh_week_range_same_month", {
+      startDay: d1,
+      endDay: d2,
+      month: translate(MONTH_KEYS[m1 - 1]),
+    });
+  }
+  return translate("wh_week_range_diff_month", {
+    startDay: d1,
+    startMonth: translate(SHORT_MONTH_KEYS[m1 - 1]),
+    endDay: d2,
+    endMonth: translate(SHORT_MONTH_KEYS[m2 - 1]),
+  });
 }
 
 interface TimetableScreenProps {
@@ -86,8 +132,25 @@ interface TimetableScreenProps {
   onTapFree: (dateIso: string, span: TimeSpan) => void;
 }
 
-const WEEKDAYS_FULL = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const WEEKDAYS_INITIAL = ["M", "T", "W", "T", "F", "S", "S"];
+const WEEKDAY_FULL_KEYS = [
+  "weekday_mon",
+  "weekday_tue",
+  "weekday_wed",
+  "weekday_thu",
+  "weekday_fri",
+  "weekday_sat",
+  "weekday_sun",
+] as const;
+
+const WEEKDAY_INITIAL_KEYS = [
+  "wh_weekday_initial_mon",
+  "wh_weekday_initial_tue",
+  "wh_weekday_initial_wed",
+  "wh_weekday_initial_thu",
+  "wh_weekday_initial_fri",
+  "wh_weekday_initial_sat",
+  "wh_weekday_initial_sun",
+] as const;
 
 export function TimetableScreen({
   timetable,
@@ -97,6 +160,7 @@ export function TimetableScreen({
   onEditBreak,
   onTapFree,
 }: TimetableScreenProps) {
+  const { t, tp } = useI18n();
   const {
     collection,
     selectedDate,
@@ -177,17 +241,23 @@ export function TimetableScreen({
   const isThisWeek = mondayIso === todayMondayIso;
   const weekDelta = Math.round(daysBetweenIso(todayMondayIso, mondayIso) / 7);
   const weekHeading =
-    weekDelta === 0 ? "This week" : weekDelta === 1 ? "Next week" : weekDelta === -1 ? "Last week" : "Week";
+    weekDelta === 0
+      ? t("wh_this_week")
+      : weekDelta === 1
+        ? t("wh_next_week")
+        : weekDelta === -1
+          ? t("wh_last_week")
+          : t("action_week");
 
   const dayDiffFromToday = daysBetweenIso(todayIso, selectedDate);
   const dayHeadline =
     dayDiffFromToday === 0
-      ? "Today"
+      ? t("action_today")
       : dayDiffFromToday === 1
-        ? "Tomorrow"
+        ? t("wh_tomorrow")
         : dayDiffFromToday === -1
-          ? "Yesterday"
-          : WEEKDAYS_FULL[isoDayOfWeek(selectedDate) - 1];
+          ? t("wh_yesterday")
+          : t(WEEKDAY_FULL_KEYS[isoDayOfWeek(selectedDate) - 1]);
 
   const weekDates = useMemo(
     () => Array.from({ length: 7 }, (_, i) => addDaysIso(mondayIso, i)),
@@ -215,11 +285,11 @@ export function TimetableScreen({
 
   const toggleCheckIn = (sessionId: string, dateIso: string) => {
     const exists = timetable.checkIns.some((c) => c.date === dateIso && c.sessionId === sessionId);
-    void update(exists ? "Removed check-in" : "Checked in", (t) => ({
-      ...t,
+    void update(exists ? t("wh_undo_removed_checkin") : t("home_checked_in"), (tt) => ({
+      ...tt,
       checkIns: exists
-        ? t.checkIns.filter((c) => !(c.date === dateIso && c.sessionId === sessionId))
-        : [...t.checkIns, { date: dateIso, sessionId }],
+        ? tt.checkIns.filter((c) => !(c.date === dateIso && c.sessionId === sessionId))
+        : [...tt.checkIns, { date: dateIso, sessionId }],
     }));
   };
 
@@ -279,14 +349,14 @@ export function TimetableScreen({
     return { minStart: startHour * 60, maxEnd: Math.max((startHour + 4) * 60, endHour * 60), startHour, endHour };
   }, [timetable, weekDaysToShow]);
 
-  const sWord = sessionWord(timetable);
+  const sWord = localizedSessionWord(sessionWord(timetable));
   const sWordPlural = sWord === "activity" ? "Activities" : `${sWord[0].toUpperCase()}${sWord.slice(1)}s`;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       {/* Top Day / Week Switcher + Subjects Library Button */}
       <div className="tempo-day-week-row">
-        <div className="tempo-day-week-pill" role="tablist" aria-label="Schedule view">
+        <div className="tempo-day-week-pill" role="tablist" aria-label={t("wh_schedule_view_aria")}>
           <button
             type="button"
             role="tab"
@@ -294,7 +364,7 @@ export function TimetableScreen({
             className={`tempo-segmented-btn ${!timetableIsWeek ? "is-active" : ""}`}
             onClick={() => setTimetableIsWeek(false)}
           >
-            Day
+            {t("action_day")}
           </button>
           <button
             type="button"
@@ -303,7 +373,7 @@ export function TimetableScreen({
             className={`tempo-segmented-btn ${timetableIsWeek ? "is-active" : ""}`}
             onClick={() => setTimetableIsWeek(true)}
           >
-            Week
+            {t("action_week")}
           </button>
         </div>
 
@@ -311,8 +381,8 @@ export function TimetableScreen({
           type="button"
           className="tempo-icon-pill tempo-pressable"
           style={{ width: 42, height: 42 }}
-          aria-label="Subjects and library"
-          title="Subjects"
+          aria-label={t("wh_subjects_and_library")}
+          title={t("library_subjects")}
           onClick={() => navigate("/library")}
         >
           <BookmarksIcon size={19} />
@@ -337,7 +407,7 @@ export function TimetableScreen({
                 <ExpandMoreIcon size={14} />
               </button>
               {readOnly && (
-                <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>View-only linked timetable</div>
+                <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>{t("wh_view_only_linked")}</div>
               )}
             </div>
 
@@ -349,7 +419,7 @@ export function TimetableScreen({
                 onClick={() => setSelectedDate(todayIso)}
               >
                 <CalendarIcon size={15} />
-                <span>Today</span>
+                <span>{t("action_today")}</span>
               </button>
             )}
           </div>
@@ -362,7 +432,7 @@ export function TimetableScreen({
                   type="button"
                   className="tempo-icon-pill"
                   style={{ width: 30, height: 30, flexShrink: 0 }}
-                  aria-label="Previous week"
+                  aria-label={t("wh_previous_week")}
                   onClick={() => setSelectedDate(addDaysIso(selectedDate, -7))}
                 >
                   ‹
@@ -371,7 +441,7 @@ export function TimetableScreen({
                   pageKey={mondayIso}
                   onStep={(delta) => setSelectedDate(addDaysIso(selectedDate, delta * 7))}
                   style={{ flex: 1 }}
-                  ariaLabel="Week strip"
+                  ariaLabel={t("wh_week_strip_aria")}
                   renderPage={(offset) => {
                     const paneMonday = addDaysIso(mondayIso, offset * 7);
                     const paneDates = Array.from({ length: 7 }, (_, i) => addDaysIso(paneMonday, i));
@@ -394,7 +464,7 @@ export function TimetableScreen({
                               aria-label={displayDate(d)}
                               aria-pressed={selected}
                             >
-                              <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.78 }}>{WEEKDAYS_INITIAL[idx]}</span>
+                              <span style={{ fontSize: 12, fontWeight: 700, opacity: 0.78 }}>{t(WEEKDAY_INITIAL_KEYS[idx])}</span>
                               <span className="tempo-day-circle" style={{ width: "min(40px, 100%)", height: "auto" }}>{dayNum}</span>
                               <span className="tempo-day-dots" aria-hidden="true">
                                 {dayDots.map((hex, di) => (
@@ -412,7 +482,7 @@ export function TimetableScreen({
                   type="button"
                   className="tempo-icon-pill"
                   style={{ width: 30, height: 30, flexShrink: 0 }}
-                  aria-label="Next week"
+                  aria-label={t("wh_next_week_aria")}
                   onClick={() => setSelectedDate(addDaysIso(selectedDate, 7))}
                 >
                   ›
@@ -425,7 +495,7 @@ export function TimetableScreen({
               <SwipePager
                 pageKey={selectedDate}
                 onStep={(delta) => setSelectedDate(addDaysIso(selectedDate, delta))}
-                ariaLabel="Day timetable"
+                ariaLabel={t("wh_day_timetable_aria")}
                 renderPage={(offset) => renderDayPane(addDaysIso(selectedDate, offset), offset === 0)}
               />
             </div>
@@ -438,7 +508,7 @@ export function TimetableScreen({
             <button
               type="button"
               className="tempo-icon-pill tempo-pressable"
-              aria-label="Previous week"
+              aria-label={t("wh_previous_week")}
               onClick={() => setSelectedDate(addDaysIso(selectedDate, -7))}
             >
               ‹
@@ -454,7 +524,7 @@ export function TimetableScreen({
             <button
               type="button"
               className="tempo-icon-pill tempo-pressable"
-              aria-label="Next week"
+              aria-label={t("wh_next_week_aria")}
               onClick={() => setSelectedDate(addDaysIso(selectedDate, 7))}
             >
               ›
@@ -468,7 +538,7 @@ export function TimetableScreen({
               style={{ alignSelf: "center", height: 34, fontSize: 13 }}
               onClick={() => setSelectedDate(todayIso)}
             >
-              This week
+              {t("wh_this_week")}
             </button>
           )}
 
@@ -480,7 +550,7 @@ export function TimetableScreen({
                 style={{ justifyContent: "center" }}
                 onClick={() => setStillAheadOnly(false)}
               >
-                Whole week
+                {t("wh_whole_week")}
               </button>
               <button
                 type="button"
@@ -488,7 +558,7 @@ export function TimetableScreen({
                 style={{ justifyContent: "center" }}
                 onClick={() => setStillAheadOnly(true)}
               >
-                Still ahead
+                {t("wh_still_ahead")}
               </button>
             </div>
           )}
@@ -501,15 +571,15 @@ export function TimetableScreen({
             </div>
             <div className="tempo-stat-card" style={{ background: "var(--md-sys-color-surface-container-high)", border: "none", borderRadius: 20 }}>
               <div className="tempo-stat-val">{formatDuration(weekData.scheduledMin)}</div>
-              <div className="tempo-stat-label">Scheduled</div>
+              <div className="tempo-stat-label">{t("wh_scheduled")}</div>
             </div>
             <div className="tempo-stat-card" style={{ background: "var(--md-sys-color-surface-container-high)", border: "none", borderRadius: 20 }}>
               <div className="tempo-stat-val">{formatDuration(weekData.freeMin)}</div>
-              <div className="tempo-stat-label">Free time</div>
+              <div className="tempo-stat-label">{t("wh_free_time")}</div>
             </div>
             <div className="tempo-stat-card" style={{ background: "var(--md-sys-color-surface-container-high)", border: "none", borderRadius: 20 }}>
               <div className="tempo-stat-val">{formatDuration(weekData.breakMin)}</div>
-              <div className="tempo-stat-label">Breaks</div>
+              <div className="tempo-stat-label">{t("wh_breaks")}</div>
             </div>
           </div>
 
@@ -526,7 +596,7 @@ export function TimetableScreen({
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
                 <strong style={{ fontSize: 17 }}>+{weekXp} XP</strong>
-                <span style={{ fontSize: 13, fontWeight: 700 }}>Level {progressSummary.level}</span>
+                <span style={{ fontSize: 13, fontWeight: 700 }}>{t("profile_level", { level: progressSummary.level })}</span>
               </div>
               <div className="tempo-progress-track">
                 <div className="tempo-progress-fill" style={{ width: `${Math.min(100, (progressSummary.levelXp / progressSummary.levelGoal) * 100)}%`, background: "currentColor" }} />
@@ -537,7 +607,7 @@ export function TimetableScreen({
           {/* Frees you share (all friends selected by default) */}
           {(people.length > 0 || weekData.groupRows.length > 0) && (
             <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 2, display: "flex", flexDirection: "column", gap: 12 }}>
-              <strong style={{ fontSize: 16 }}>Frees you share</strong>
+              <strong style={{ fontSize: 16 }}>{t("wh_frees_you_share")}</strong>
               {people.length > 0 && (
                 <div className="tempo-chip-row">
                   {people.map((p) => {
@@ -582,7 +652,9 @@ export function TimetableScreen({
                           {gr.groupName} · {gr.dayName} {minuteLabel(gr.start)}–{minuteLabel(gr.end)}
                         </div>
                         <div style={{ fontSize: 12, opacity: 0.8 }}>
-                          {gr.everyone ? "Everyone free" : `${gr.freePeople.length} of ${gr.totalMembers} free`}
+                          {gr.everyone
+                            ? t("wh_everyone_free")
+                            : t("wh_x_of_y_free", { free: gr.freePeople.length, total: gr.totalMembers })}
                         </div>
                       </div>
                       <FriendAvatarStack names={gr.freePeople} maxVisible={3} />
@@ -592,14 +664,17 @@ export function TimetableScreen({
               )}
 
               {weekData.weekSharedSlots.length === 0 ? (
-                <div className="tempo-muted" style={{ fontSize: 13 }}>No overlapping free time found in this range.</div>
+                <div className="tempo-muted" style={{ fontSize: 13 }}>{t("wh_no_overlapping_range")}</div>
               ) : (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   {weekData.weekSharedSlots.slice(0, 12).map((slot, idx) => {
                     const summaryNames =
                       slot.people.length <= 2
                         ? slot.people.join(", ")
-                        : `${slot.people.slice(0, 2).join(", ")} and ${slot.people.length - 2} more`;
+                        : t("wh_names_and_more", {
+                            names: slot.people.slice(0, 2).join(", "),
+                            count: slot.people.length - 2,
+                          });
                     return (
                       <button
                         key={`${slot.dateIso}-${slot.start}-${idx}`}
@@ -616,7 +691,10 @@ export function TimetableScreen({
                             {slot.dayName} · {minuteLabel(slot.start)}–{minuteLabel(slot.end)}
                           </div>
                           <div className="tempo-muted" style={{ fontSize: 12 }}>
-                            {formatDuration(slot.end - slot.start)} with {summaryNames}
+                            {t("wh_duration_with_names", {
+                              duration: formatDuration(slot.end - slot.start),
+                              names: summaryNames,
+                            })}
                           </div>
                         </div>
                         <FriendAvatarStack names={slot.people} maxVisible={3} />
@@ -631,7 +709,7 @@ export function TimetableScreen({
           {/* By subject breakdown */}
           {weekData.bySubject.length > 0 && (
             <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 3, display: "flex", flexDirection: "column", gap: 12 }}>
-              <strong style={{ fontSize: 16 }}>By subject</strong>
+              <strong style={{ fontSize: 16 }}>{t("wh_by_subject")}</strong>
               {weekData.bySubject.map((item) => {
                 const hex = argbToHex(item.subject.colour);
                 const pct = Math.max(6, Math.round((item.mins / weekData.maxSubjectMins) * 100));
@@ -658,7 +736,7 @@ export function TimetableScreen({
           )}
 
           {/* Week at a glance */}
-          <div style={{ fontWeight: 700, fontSize: 16, marginTop: 4 }}>Week at a glance</div>
+          <div style={{ fontWeight: 700, fontSize: 16, marginTop: 4 }}>{t("wh_week_at_a_glance")}</div>
           <div className="tempo-week-grid-scroll tempo-stagger" style={{ ["--i" as string]: 4 }}>
             <div style={{ display: "flex", gap: 6, width: "100%", minWidth: 0 }}>
               {/* Compact 24px left hour gutter */}
@@ -700,7 +778,10 @@ export function TimetableScreen({
                           setSelectedDate(d);
                           setTimetableIsWeek(false);
                         }}
-                        aria-label={`Open ${WEEKDAYS_FULL[idx]} ${Number(d.slice(8, 10))}`}
+                        aria-label={t("wh_open_day_aria", {
+                          weekday: t(WEEKDAY_FULL_KEYS[idx]),
+                          day: Number(d.slice(8, 10)),
+                        })}
                         style={{
                           width: "100%",
                           border: "none",
@@ -716,7 +797,7 @@ export function TimetableScreen({
                           cursor: "pointer",
                         }}
                       >
-                        {WEEKDAYS_INITIAL[idx]} {Number(d.slice(8, 10))}
+                        {t(WEEKDAY_INITIAL_KEYS[idx])} {Number(d.slice(8, 10))}
                       </button>
                       <div className="tempo-week-canvas" style={{ height: colHeight }}>
                         {/* Soft tertiary shared-free bands (filtered by visiblePeople & effectiveAhead) */}
@@ -759,7 +840,12 @@ export function TimetableScreen({
                                 key={`${lesson.session.id}-${lIdx}`}
                                 type="button"
                                 className="tempo-week-event"
-                                aria-label={`${lesson.subject.name}, ${WEEKDAYS_FULL[idx]} ${minuteLabel(lesson.time.start)} to ${minuteLabel(lesson.time.end)}`}
+                                aria-label={t("wh_event_time_aria", {
+                                  title: lesson.subject.name,
+                                  weekday: t(WEEKDAY_FULL_KEYS[idx]),
+                                  start: minuteLabel(lesson.time.start),
+                                  end: minuteLabel(lesson.time.end),
+                                })}
                                 style={{
                                   top,
                                   height,
@@ -792,7 +878,12 @@ export function TimetableScreen({
                                 key={`${brk.scheduled.id}-${lIdx}`}
                                 type="button"
                                 className="tempo-week-event"
-                                aria-label={`${brk.scheduled.name}, ${WEEKDAYS_FULL[idx]} ${minuteLabel(brk.time.start)} to ${minuteLabel(brk.time.end)}`}
+                                aria-label={t("wh_event_time_aria", {
+                                  title: brk.scheduled.name,
+                                  weekday: t(WEEKDAY_FULL_KEYS[idx]),
+                                  start: minuteLabel(brk.time.start),
+                                  end: minuteLabel(brk.time.end),
+                                })}
                                 style={{
                                   top,
                                   height,
@@ -834,11 +925,11 @@ export function TimetableScreen({
       <ModalSheet
         open={datePickerOpen}
         onClose={() => setDatePickerOpen(false)}
-        title="Jump to date"
-        subtitle="Inspect any date on your timetable cycle"
+        title={t("wh_jump_to_date")}
+        subtitle={t("wh_jump_to_date_subtitle")}
       >
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="jump-date-input">Date</label>
+          <label className="tempo-field-label" htmlFor="jump-date-input">{t("wh_date")}</label>
           <input
             id="jump-date-input"
             type="date"
@@ -861,7 +952,7 @@ export function TimetableScreen({
             setDatePickerOpen(false);
           }}
         >
-          Jump to today ({displayDate(todayIso)})
+          {t("wh_jump_to_today", { date: displayDate(todayIso) })}
         </button>
       </ModalSheet>
     </div>
@@ -928,19 +1019,19 @@ export function TimetableScreen({
               {lessonCount > 0 && (
                 <>
                   {lessonCount} {lessonCount === 1 ? sWord : `${sWord}s`}
-                  {lessonMins > 0 ? ` · ${formatDuration(lessonMins)} scheduled` : ""}
+                  {lessonMins > 0 ? ` · ${t("wh_duration_scheduled", { duration: formatDuration(lessonMins) })}` : ""}
                 </>
               )}
             </span>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
               {timetable.cycle.weeks > 1 && (
                 <span className="tempo-choice-chip is-selected" style={{ padding: "2px 10px", fontSize: 11 }}>
-                  Week {paneCycleWeek} of {timetable.cycle.weeks}
+                  {t("wh_week_of_cycle", { week: paneCycleWeek, total: timetable.cycle.weeks })}
                 </span>
               )}
               {paneException?.closed ? (
                 <span className="tempo-choice-chip" style={{ padding: "2px 10px", fontSize: 11 }}>
-                  Day off{paneException.name ? `: ${paneException.name}` : ""}
+                  {paneException.name ? t("wh_day_off_named", { name: paneException.name }) : t("wh_day_off")}
                 </span>
               ) : paneHoliday && !paneException ? (
                 <span className="tempo-choice-chip" style={{ padding: "2px 10px", fontSize: 11 }}>
@@ -954,7 +1045,7 @@ export function TimetableScreen({
                   style={{ border: "none", cursor: "pointer" }}
                   onClick={() => navigate("/compare")}
                 >
-                  {paneSharedFrees.length} shared {paneSharedFrees.length === 1 ? "free" : "frees"}
+                  {tp("wh_shared_free_one", "wh_shared_free_other", paneSharedFrees.length)}
                 </button>
               )}
             </div>
@@ -963,9 +1054,9 @@ export function TimetableScreen({
 
         {paneConflicts.length > 0 && (
           <div className="tempo-bento-card" style={{ borderColor: "var(--md-sys-color-error)" }}>
-            <strong>{paneConflicts.length} schedule overlap{paneConflicts.length > 1 ? "s" : ""}</strong>
+            <strong>{tp("wh_schedule_overlap_one", "wh_schedule_overlap_other", paneConflicts.length)}</strong>
             <p className="tempo-muted" style={{ margin: "2px 0 0", fontSize: 13 }}>
-              Tap any block below to adjust times.
+              {t("wh_tap_block_adjust")}
             </p>
           </div>
         )}
@@ -981,13 +1072,13 @@ export function TimetableScreen({
             </SpinningShapeBadge>
             <strong style={{ fontSize: 18 }}>
               {paneException?.closed
-                ? "A day off"
+                ? t("wh_a_day_off")
                 : timetable.person
-                  ? `${timetable.person} is off`
-                  : "A little breathing room"}
+                  ? t("wh_person_is_off", { name: timetable.person })
+                  : t("wh_breathing_room")}
             </strong>
             <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>
-              No sessions or active day hours configured for {WEEKDAYS_FULL[isoDayOfWeek(paneDate) - 1]}.
+              {t("wh_no_sessions_for_day", { weekday: t(WEEKDAY_FULL_KEYS[isoDayOfWeek(paneDate) - 1]) })}
             </p>
           </div>
         ) : (
@@ -1002,7 +1093,7 @@ export function TimetableScreen({
                   className="tempo-stagger"
                   style={{ ["--i" as string]: index, display: "flex", flexDirection: "column", gap: 8 }}
                 >
-                  {showNowBefore && <div className="tempo-now-line">Now · {minuteLabel(minute)}</div>}
+                  {showNowBefore && <div className="tempo-now-line">{t("nav_now")} · {minuteLabel(minute)}</div>}
                   <div className="tempo-timeline-row">
                     <span className="tempo-time-gutter">{minuteLabel(block.time.start)}</span>
                     {renderBlock(block, isPast, paneDate, paneIsToday, paneDayDiff, paneSharedFrees)}
@@ -1011,7 +1102,7 @@ export function TimetableScreen({
               );
             })}
             {paneIsToday && !paneHasActiveNow && paneNowLineIndex === paneBlocks.length && (
-              <div className="tempo-now-line">Now · {minuteLabel(minute)}</div>
+              <div className="tempo-now-line">{t("nav_now")} · {minuteLabel(minute)}</div>
             )}
           </div>
         )}
@@ -1095,7 +1186,7 @@ export function TimetableScreen({
                 <div style={{ marginTop: 6 }}>
                   <FriendAvatarStack
                     names={peersSameSubject}
-                    suffixText={`${peersSameSubject.length} too`}
+                    suffixText={t("wh_count_too", { count: peersSameSubject.length })}
                   />
                 </div>
               )}
@@ -1114,7 +1205,7 @@ export function TimetableScreen({
                   color: "var(--md-sys-color-on-primary)",
                 }}
               >
-                Now
+                {t("nav_now")}
               </span>
             )}
             {canCheckInNow && (() => {
@@ -1129,7 +1220,7 @@ export function TimetableScreen({
                     color: checked ? (outlined ? "var(--md-sys-color-surface)" : bg) : ink,
                     border: checked ? "none" : `1.5px solid color-mix(in srgb, ${ink} 50%, transparent)`,
                   }}
-                  aria-label={checked ? "Attended. Undo check-in" : "Check in as attended"}
+                  aria-label={checked ? t("wh_attended_undo_checkin") : t("wh_checkin_as_attended")}
                   aria-pressed={checked}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -1203,7 +1294,7 @@ export function TimetableScreen({
                 zIndex: 1,
               }}
             >
-              Now
+              {t("nav_now")}
             </span>
           )}
         </button>
@@ -1222,9 +1313,9 @@ export function TimetableScreen({
         style={{ borderRadius: 18 }}
         onClick={() => onTapFree(paneDate, block.time)}
       >
-        <span style={{ fontWeight: 600, fontSize: 14 }}>+ {formatDuration(durMin)} free</span>
+        <span style={{ fontWeight: 600, fontSize: 14 }}>{t("wh_plus_dur_free", { duration: formatDuration(durMin) })}</span>
         {uniquePeople.length > 0 ? (
-          <FriendAvatarStack names={uniquePeople} suffixText={`${uniquePeople.length} too`} />
+          <FriendAvatarStack names={uniquePeople} suffixText={t("wh_count_too", { count: uniquePeople.length })} />
         ) : (
           <span style={{ fontSize: 12 }}>{minuteLabel(block.time.start)}–{minuteLabel(block.time.end)}</span>
         )}

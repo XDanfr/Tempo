@@ -15,6 +15,7 @@ import {
 } from "../core/model";
 import { overview, Progress, ScheduleBlock, ScheduleResolver, sharedFrees, weekOverview } from "../core/schedule";
 import { argbToHex, breakAccentArgb, subjectForeground } from "../design/theme";
+import { localizedAchievementDetail, localizedAchievementTitle, localizedSessionWord, t as translate, useI18n } from "../i18n";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
 import {
@@ -82,29 +83,59 @@ function useMinuteNow(): Date {
   return now;
 }
 
+const SHORT_WEEKDAY_KEYS = [
+  "weekday_short_sun",
+  "weekday_short_mon",
+  "weekday_short_tue",
+  "weekday_short_wed",
+  "weekday_short_thu",
+  "weekday_short_fri",
+  "weekday_short_sat",
+] as const;
+
+const SHORT_MONTH_KEYS = [
+  "wh_month_short_jan",
+  "wh_month_short_feb",
+  "wh_month_short_mar",
+  "wh_month_short_apr",
+  "wh_month_short_may",
+  "wh_month_short_jun",
+  "wh_month_short_jul",
+  "wh_month_short_aug",
+  "wh_month_short_sep",
+  "wh_month_short_oct",
+  "wh_month_short_nov",
+  "wh_month_short_dec",
+] as const;
+
 function formatShortHomeDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d));
-  const wd = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][dt.getUTCDay()];
-  const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][dt.getUTCMonth()];
-  return `${wd}, ${d} ${mon}`;
+  const wd = translate(SHORT_WEEKDAY_KEYS[dt.getUTCDay()]);
+  const mon = translate(SHORT_MONTH_KEYS[dt.getUTCMonth()]);
+  return translate("wh_home_short_date", { weekday: wd, day: d, month: mon });
 }
 
 function formatRemaining(minutes: number): string {
-  if (minutes < 60) return `${minutes} min left`;
+  if (minutes < 60) return translate("wh_remaining_min", { minutes });
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  return m === 0 ? `${h}h left` : `${h}h ${m}m left`;
+  return m === 0
+    ? translate("wh_remaining_h", { hours: h })
+    : translate("wh_remaining_hm", { hours: h, minutes: m });
 }
 
 function formatDur(minutes: number): string {
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 60) return translate("wh_dur_m", { minutes });
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+  return m === 0
+    ? translate("wh_dur_h", { hours: h })
+    : translate("wh_dur_hm", { hours: h, minutes: m });
 }
 
 export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: HomeScreenProps) {
+  const { t } = useI18n();
   const { collection, update, setSelectedDate, setTimetableIsWeek, setShowTimetables, info, showError } = useTempoStore();
   const { accountId, vaultKey } = useAccountStore();
 
@@ -159,8 +190,8 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
         if (cancelled) return;
         setGroupsSummary(gList.map((g) => ({ id: g.id, name: g.name })));
         setDefaultThreadId(gList[0]?.id ?? null);
-        const names: Record<string, string> = { [accountId]: collection?.profileName || "You" };
-        for (const f of fSnap.friends) names[f.accountId] = f.profile?.name || f.displayName || "Friend";
+        const names: Record<string, string> = { [accountId]: collection?.profileName || translate("profile_title") };
+        for (const f of fSnap.friends) names[f.accountId] = f.profile?.name || f.displayName || translate("wh_friend_fallback");
         for (const g of gList) {
           for (const m of g.members) {
             if (m.entry?.name) names[m.accountId] = m.entry.name;
@@ -177,7 +208,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
               threadTitle: g.name,
               place: ap.pin.name,
               goingCount: ap.goingIds.length,
-              creator: names[ap.creatorId] ?? "Member",
+              creator: names[ap.creatorId] ?? translate("wh_member_fallback"),
               note: ap.pin.note,
               expiresAt: ap.pin.untilEpochMs ?? ap.createdAt + 3_600_000,
             });
@@ -236,11 +267,11 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
 
   const toggleCheckIn = (sessionId: string) => {
     const already = timetable.checkIns.some((c) => c.date === todayIso && c.sessionId === sessionId);
-    void update(already ? "Removed check-in" : "Checked in", (t) => ({
-      ...t,
+    void update(already ? t("wh_undo_removed_checkin") : t("home_checked_in"), (tt) => ({
+      ...tt,
       checkIns: already
-        ? t.checkIns.filter((c) => !(c.date === todayIso && c.sessionId === sessionId))
-        : [...t.checkIns, { date: todayIso, sessionId }],
+        ? tt.checkIns.filter((c) => !(c.date === todayIso && c.sessionId === sessionId))
+        : [...tt.checkIns, { date: todayIso, sessionId }],
     }));
   };
 
@@ -358,8 +389,8 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                     }}
                   >
                     {timetable.checkIns.some((c) => c.date === todayIso && c.sessionId === current.session.id)
-                      ? "✓ Checked in"
-                      : "Check in"}
+                      ? `✓ ${t("home_checked_in")}`
+                      : t("home_check_in")}
                   </button>
                 )}
               </div>
@@ -370,16 +401,21 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
               <h2 style={{ margin: "10px 0 4px", fontSize: 23, fontWeight: 700 }}>{current.scheduled.name}</h2>
               <p style={{ margin: 0, opacity: 0.85, fontSize: 14 }}>
                 {minuteLabel(current.time.start)}–{minuteLabel(current.time.end)} · {formatRemaining(current.time.end - minute)}
-                {dayOverview.next ? ` · Next: ${dayOverview.next.lesson.subject.name}` : ""}
+                {dayOverview.next ? ` · ${t("wh_next_inline", { subject: dayOverview.next.lesson.subject.name })}` : ""}
               </p>
             </>
           ) : current?.kind === "free" ? (
             <>
               <CalendarIcon size={24} />
-              <h2 style={{ margin: "10px 0 4px", fontSize: 23, fontWeight: 700 }}>Free period</h2>
+              <h2 style={{ margin: "10px 0 4px", fontSize: 23, fontWeight: 700 }}>{t("wh_free_period")}</h2>
               <p style={{ margin: "0 0 10px", opacity: 0.85, fontSize: 14 }}>
-                Free until {minuteLabel(current.time.end)}
-                {dayOverview.next ? ` · Next: ${dayOverview.next.lesson.subject.name} at ${minuteLabel(dayOverview.next.startMinute)}` : ""}
+                {t("wh_free_until", { time: minuteLabel(current.time.end) })}
+                {dayOverview.next
+                  ? ` · ${t("wh_next_at_inline", {
+                      subject: dayOverview.next.lesson.subject.name,
+                      time: minuteLabel(dayOverview.next.startMinute),
+                    })}`
+                  : ""}
               </p>
               <button
                 type="button"
@@ -387,17 +423,17 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                 style={{ height: 34, fontSize: 13 }}
                 onClick={(e) => { e.stopPropagation(); onEditBlock(current); }}
               >
-                Fill this gap
+                {t("wh_fill_this_gap")}
               </button>
             </>
           ) : isDoneForToday ? (
             <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <CheckIcon size={24} />
-                <h2 style={{ margin: 0, fontSize: 23, fontWeight: 700 }}>Done for today</h2>
+                <h2 style={{ margin: 0, fontSize: 23, fontWeight: 700 }}>{t("wh_done_for_today")}</h2>
               </div>
               <p style={{ margin: 0, fontSize: 14, opacity: 0.85 }}>
-                Everything scheduled for today has finished.
+                {t("wh_done_for_today_desc")}
               </p>
               {signedIn && (
                 <button
@@ -406,7 +442,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                   style={{ alignSelf: "flex-start", height: 34, fontSize: 13 }}
                   onClick={(e) => { e.stopPropagation(); navigate("/meetups"); }}
                 >
-                  Meet-ups &amp; chat
+                  {t("wh_meetups_and_chat")}
                 </button>
               )}
             </div>
@@ -414,12 +450,18 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
             <>
               <CalendarIcon size={24} />
               <h2 style={{ margin: "10px 0 4px", fontSize: 23, fontWeight: 700 }}>
-                Up next: {dayOverview.next.lesson.subject.name}
+                {t("wh_up_next_subject", { subject: dayOverview.next.lesson.subject.name })}
               </h2>
               <p style={{ margin: 0, opacity: 0.85, fontSize: 14 }}>
                 {dayOverview.next.date === todayIso
-                  ? `Today at ${minuteLabel(dayOverview.next.startMinute)} (in ${dayOverview.next.startMinute - minute} min)`
-                  : `${displayDate(dayOverview.next.date)} at ${minuteLabel(dayOverview.next.startMinute)}`}
+                  ? t("wh_today_at_in_min", {
+                      time: minuteLabel(dayOverview.next.startMinute),
+                      minutes: dayOverview.next.startMinute - minute,
+                    })
+                  : t("wh_date_at_time", {
+                      date: displayDate(dayOverview.next.date),
+                      time: minuteLabel(dayOverview.next.startMinute),
+                    })}
                 {ownAppearance.showLocations && dayOverview.next.lesson.location ? ` · ${dayOverview.next.lesson.location}` : ""}
               </p>
             </>
@@ -427,7 +469,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               <CalendarIcon size={26} />
               <h2 style={{ margin: 0, fontSize: 23, fontWeight: 700, letterSpacing: "-0.02em" }}>
-                Nothing scheduled
+                {t("wh_nothing_scheduled")}
               </h2>
               {wkOverview.status === "EMPTY" && (
                 <button
@@ -436,7 +478,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                   style={{ alignSelf: "flex-start", height: 34, fontSize: 13 }}
                   onClick={(e) => { e.stopPropagation(); onAddSession(); }}
                 >
-                  Add {sessionWord(timetable)}
+                  {t("wh_add_session_word", { word: localizedSessionWord(sessionWord(timetable)) })}
                 </button>
               )}
             </div>
@@ -463,10 +505,14 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
             <FriendAvatarStack names={freeRightNowNames} maxVisible={3} />
             <div>
               <div style={{ fontWeight: 700, fontSize: 18 }}>
-                {freeRightNowNames.length > 0 ? `${freeRightNowNames.length} free` : "Meet-ups"}
+                {freeRightNowNames.length > 0
+                  ? t("wh_count_free", { count: freeRightNowNames.length })
+                  : t("nav_meetups")}
               </div>
               <div style={{ fontSize: 12, opacity: 0.85 }}>
-                {livePins.length > 0 ? `${livePins.length} pins live` : "Tap to ping friends"}
+                {livePins.length > 0
+                  ? t("wh_count_pins_live", { count: livePins.length })
+                  : t("wh_tap_to_ping_friends")}
               </div>
             </div>
           </button>
@@ -485,9 +531,9 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                 <CalendarIcon size={22} />
               </SpinningShapeBadge>
               <div style={{ flex: 1 }}>
-                <div style={{ fontWeight: 700, fontSize: 18 }}>Build your timetable</div>
+                <div style={{ fontWeight: 700, fontSize: 18 }}>{t("wh_build_timetable")}</div>
                 <div style={{ fontSize: 13, opacity: 0.85 }}>
-                  Add your first {sessionWord(timetable)} to bring your week to life.
+                  {t("wh_build_timetable_desc", { word: localizedSessionWord(sessionWord(timetable)) })}
                 </div>
               </div>
               <span style={{ fontSize: 18, fontWeight: 700 }}>→</span>
@@ -498,25 +544,25 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
           {!isDoneForToday && (
             <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 2 }}>
               <div className="tempo-section-head" style={{ marginTop: 0 }}>
-                <h2>Today&apos;s rhythm</h2>
+                <h2>{t("wh_todays_rhythm")}</h2>
                 <button
                   type="button"
                   className="tempo-text-action"
                   onClick={() => { setSelectedDate(todayIso); setTimetableIsWeek(false); navigate("/timetable"); }}
                 >
-                  Full timetable →
+                  {t("wh_full_timetable")}
                 </button>
               </div>
 
               {upcomingBlocks.length === 0 ? (
                 <div className="tempo-dashed-card" style={{ justifyContent: "space-between" }}>
-                  <span className="tempo-muted" style={{ fontSize: 14 }}>Nothing scheduled today</span>
+                  <span className="tempo-muted" style={{ fontSize: 14 }}>{t("home_nothing_scheduled")}</span>
                   <button
                     type="button"
                     className="tempo-text-action"
                     onClick={() => { setSelectedDate(todayIso); setTimetableIsWeek(false); navigate("/timetable"); }}
                   >
-                    Plan day
+                    {t("wh_plan_day")}
                   </button>
                 </div>
               ) : (
@@ -576,14 +622,14 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                         <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
                           <SendNavIcon size={15} />
                           <span>
-                            {formatDur(b.time.end - b.time.start)} free
-                            {overlapNames.length > 0 ? ` · ${overlapNames.length} too` : ""}
+                            {t("wh_dur_free", { duration: formatDur(b.time.end - b.time.start) })}
+                            {overlapNames.length > 0 ? ` · ${t("wh_count_too", { count: overlapNames.length })}` : ""}
                           </span>
                         </span>
                         {overlapNames.length > 0 ? (
                           <FriendAvatarStack names={overlapNames} />
                         ) : signedIn ? (
-                          <span className="tempo-muted" style={{ fontSize: 12 }}>Tap to pin spot</span>
+                          <span className="tempo-muted" style={{ fontSize: 12 }}>{t("wh_tap_to_pin_spot")}</span>
                         ) : null}
                       </button>
                     );
@@ -601,14 +647,14 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
             {!signedIn && people.length > 0 && (
         <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 1 }}>
           <div className="tempo-section-head" style={{ marginTop: 0 }}>
-            <h2>Shared frees</h2>
+            <h2>{t("wh_shared_frees")}</h2>
             <button type="button" className="tempo-text-action" onClick={() => navigate("/compare")}>
-              Compare →
+              {t("wh_compare_arrow")}
             </button>
           </div>
           {todaySharedFrees.length === 0 ? (
             <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>
-              No overlapping free time today with {people.map((p) => p.name).join(", ")}.
+              {t("wh_no_overlapping_today", { names: people.map((p) => p.name).join(", ") })}
             </p>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -627,10 +673,10 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
       {signedIn && (
         <section className="tempo-stagger" style={{ ["--i" as string]: 1 }}>
           <div className="tempo-section-head">
-            <h2>Favourites</h2>
+            <h2>{t("wh_favourites")}</h2>
             <button type="button" className="tempo-text-action" onClick={() => navigate("/friends")}>
               <StarIcon size={16} filled={favouriteFriends.length > 0} />
-              <span>Edit favourites</span>
+              <span>{t("wh_edit_favourites")}</span>
             </button>
           </div>
 
@@ -640,9 +686,9 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                 <StarIcon size={20} />
               </span>
               <div>
-                <div style={{ fontWeight: 700, fontSize: 15 }}>No favourites yet</div>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>{t("wh_no_favourites_yet")}</div>
                 <div className="tempo-muted" style={{ fontSize: 13 }}>
-                  Star friends in Friends to pin them here.
+                  {t("wh_star_friends_hint")}
                 </div>
               </div>
             </div>
@@ -652,12 +698,12 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                 const ov = overview(person.timetable, todayIso, minute);
                 const isFreeNow = ov.current?.kind === "free";
                 const statusText = isFreeNow
-                  ? "Free now"
+                  ? t("wh_free_now")
                   : ov.current?.kind === "lesson"
                     ? ov.current.subject.name
                     : ov.next
                       ? ov.next.lesson.subject.name
-                      : "Off today";
+                      : t("wh_off_today");
                 return (
                   <button
                     key={person.id}
@@ -701,7 +747,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
       {(signedIn || livePins.length > 0) && (
         <section className="tempo-stagger" style={{ ["--i" as string]: 2 }}>
           <div className="tempo-section-head">
-            <h2>Who&apos;s where right now</h2>
+            <h2>{t("wh_whos_where_now")}</h2>
             <button
               type="button"
               className="tempo-text-action"
@@ -711,7 +757,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
               }}
             >
               <AddLocationIcon size={16} />
-              <span>Drop pin</span>
+              <span>{t("wh_drop_pin")}</span>
             </button>
           </div>
 
@@ -721,9 +767,9 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                 <SendNavIcon size={18} />
               </span>
               <div>
-                <div style={{ fontWeight: 700, fontSize: 15 }}>No pins live right now</div>
+                <div style={{ fontWeight: 700, fontSize: 15 }}>{t("wh_no_pins_live")}</div>
                 <div className="tempo-muted" style={{ fontSize: 13 }}>
-                  Drop a quick spot for coffee or lunch when you&apos;re free.
+                  {t("wh_drop_pin_hint")}
                 </div>
               </div>
             </div>
@@ -759,7 +805,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                         {pin.creator}
                       </span>
                       <span className="tempo-shared-frees-pill" style={{ fontSize: 11, padding: "2px 8px" }}>
-                        {remMin}m
+                        {t("wh_dur_m", { minutes: remMin })}
                       </span>
                     </div>
                     <div style={{ fontWeight: 700, fontSize: 15, color: "var(--tempo-meetup-teal, #7DD3DB)" }}>
@@ -791,13 +837,19 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
         >
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
             <div>
-              <div style={{ fontWeight: 700, fontSize: 17 }}>Your progress</div>
+              <div style={{ fontWeight: 700, fontSize: 17 }}>{t("wh_your_progress")}</div>
               <div style={{ fontSize: 12, opacity: 0.85 }}>
-                Level {summary.level} · {summary.xp} XP · {summary.streak}-day streak · {recap.attended}/{recap.scheduled} this week
+                {t("wh_progress_summary", {
+                  level: summary.level,
+                  xp: summary.xp,
+                  streak: summary.streak,
+                  attended: recap.attended,
+                  scheduled: recap.scheduled,
+                })}
               </div>
             </div>
             <button type="button" className="tempo-pill-btn tonal" onClick={() => navigate("/you")}>
-              Profile
+              {t("wh_profile")}
             </button>
           </div>
           <div className="tempo-progress-track">
@@ -810,9 +862,9 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
       {showAchievementsCard && (
         <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 5 }}>
           <div className="tempo-section-head" style={{ marginTop: 0 }}>
-            <h2>Achievements · {unlockedList.length} of {achResult.items.length}</h2>
+            <h2>{t("wh_achievements_progress", { unlocked: unlockedList.length, total: achResult.items.length })}</h2>
             <button type="button" className="tempo-text-action" onClick={() => navigate("/you")}>
-              All →
+              {t("wh_all_arrow")}
             </button>
           </div>
 
@@ -842,9 +894,9 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                 <TrophyIcon size={20} />
               </ScallopedBadge>
               <div>
-                <div className="tempo-muted" style={{ fontSize: 12, fontWeight: 600 }}>Latest</div>
+                <div className="tempo-muted" style={{ fontSize: 12, fontWeight: 600 }}>{t("wh_latest")}</div>
                 <div style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>
-                  {latestUnlocked?.title ?? "Get started"}
+                  {latestUnlocked ? localizedAchievementTitle(latestUnlocked.id) : t("wh_get_started")}
                 </div>
               </div>
             </button>
@@ -875,13 +927,13 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                 <LockIcon size={18} />
               </ScallopedBadge>
               <div>
-                <div className="tempo-muted" style={{ fontSize: 12, fontWeight: 600 }}>Up next</div>
+                <div className="tempo-muted" style={{ fontSize: 12, fontWeight: 600 }}>{t("home_up_next")}</div>
                 <div style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>
-                  {nextLocked?.title ?? "All unlocked"}
+                  {nextLocked ? localizedAchievementTitle(nextLocked.id) : t("wh_all_unlocked")}
                 </div>
                 {nextLocked && (
                   <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>
-                    {nextLocked.detail}
+                    {localizedAchievementDetail(nextLocked.id)}
                   </div>
                 )}
               </div>
@@ -895,7 +947,7 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
 
       {mapPickerOpen && defaultThreadId && accountId && vaultKey && (
         <ErrorBoundary
-          title="Map picker couldn't load"
+          title={t("wh_map_picker_load_error")}
           onClose={() => setMapPickerOpen(false)}
         >
           <Suspense fallback={null}>
@@ -908,14 +960,14 @@ export function HomeScreen({ timetable, navigate, onEditBlock, onAddSession }: H
                   try {
                     const key = await resolveThreadKey(accountId, vaultKey, defaultThreadId);
                     if (!key) {
-                      showError("Missing encryption key for this thread.");
+                      showError(t("wh_missing_thread_key"));
                       return;
                     }
                     await sendThreadMessage(defaultThreadId, key, { v: 1, type: "pin", text: pin.name, pin });
-                    info(`Dropped pin at ${pin.name}`);
+                    info(t("wh_dropped_pin_at", { place: pin.name }));
                     setMapPickerOpen(false);
                   } catch (e) {
-                    showError(e instanceof Error ? e.message : "Couldn't drop pin.");
+                    showError(e instanceof Error ? e.message : t("wh_could_not_drop_pin"));
                   }
                 })();
               }}

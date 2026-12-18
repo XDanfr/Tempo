@@ -29,9 +29,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.model.ScheduledBreak
 import cc.xdan.tempo.model.Session
@@ -109,7 +111,7 @@ fun TimetableHubScreen(
                         modifier = Modifier.weight(1f),
                     ) {
                         Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                            Text("Day", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.action_day), style = MaterialTheme.typography.labelLarge)
                         }
                     }
                     ExpressiveSurface(
@@ -120,7 +122,7 @@ fun TimetableHubScreen(
                         modifier = Modifier.weight(1f),
                     ) {
                         Box(Modifier.fillMaxWidth().padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
-                            Text("Week", style = MaterialTheme.typography.labelLarge)
+                            Text(stringResource(R.string.action_week), style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -132,7 +134,7 @@ fun TimetableHubScreen(
                 modifier = Modifier.size(42.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Outlined.CollectionsBookmark, "Subjects", Modifier.size(18.dp))
+                    Icon(Icons.Outlined.CollectionsBookmark, stringResource(R.string.library_subjects), Modifier.size(18.dp))
                 }
             }
         }

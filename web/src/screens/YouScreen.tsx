@@ -24,8 +24,10 @@ import { ShareStore } from "../services/shareSync";
 import { getMyHandle } from "../services/social";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
+import { localizedAchievementDetail, localizedAchievementTitle, useI18n } from "../i18n";
 
 export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
+  const { t } = useI18n();
   const { collection, setProfileName, info } = useTempoStore();
   const {
     accountId,
@@ -109,13 +111,23 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
   const totalCheckIns = active.checkIns.length;
 
   const lastSyncedLabel = lastSyncedAt
-    ? `Encrypted on this device · last saved ${new Date(lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-    : "Encrypted on this device · not synced yet";
+    ? t("wy_you_synced_at", { time: new Date(lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })
+    : t("wy_you_not_synced");
 
-  const presetLabel = appearance.preset[0] + appearance.preset.slice(1).toLowerCase();
-  const modeLabel = appearance.mode[0] + appearance.mode.slice(1).toLowerCase();
+  const presetLabel =
+    appearance.preset === "FOREST" ? t("theme_preset_forest") :
+    appearance.preset === "OCEAN" ? t("theme_preset_ocean") :
+    appearance.preset === "AMBER" ? t("theme_preset_amber") :
+    appearance.preset === "RED" ? t("theme_preset_red") :
+    appearance.preset === "VIOLET" ? t("theme_preset_violet") :
+    appearance.preset === "ROSE" ? t("theme_preset_rose") :
+    t("theme_preset_material_you");
+  const modeLabel =
+    appearance.mode === "SYSTEM" ? t("theme_mode_system") :
+    appearance.mode === "LIGHT" ? t("theme_mode_light") :
+    t("theme_mode_dark");
   const progressLabel =
-    progressMode === "OFF" ? "Off" : progressMode === "CELEBRATIONS" ? "Celebrations" : "Streaks and XP";
+    progressMode === "OFF" ? t("progress_off") : progressMode === "CELEBRATIONS" ? t("progress_celebrations") : t("progress_streaks");
 
   const openSettingsSection = (section: string) => {
     try {
@@ -155,11 +167,13 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
               gap: 6,
             }}
           >
-            <span>{trimmedName || "Your name"}</span>
+            <span>{trimmedName || t("wy_you_your_name")}</span>
             <span className="tempo-muted" style={{ fontSize: 14 }}>✎</span>
           </button>
           <div style={{ fontSize: 13, fontWeight: 600, color: "var(--md-sys-color-primary)", marginTop: 2 }}>
-            {myHandle ? `@${myHandle} · ` : ""}Level {summary.level} · {unlockedList.length} badges
+            {myHandle
+              ? t("wy_you_meta_handle", { handle: myHandle, level: summary.level, count: unlockedList.length })
+              : t("wy_you_meta", { level: summary.level, count: unlockedList.length })}
           </div>
         </div>
 
@@ -170,7 +184,7 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
           onClick={() => openSettingsSection("appearance")}
         >
           <PaletteIcon size={16} />
-          <span>Themes</span>
+          <span>{t("wy_you_themes")}</span>
         </button>
       </div>
 
@@ -178,8 +192,8 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
       {progressMode === "STREAKS" && (
         <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 1, display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-            <strong style={{ fontSize: 22, color: "var(--md-sys-color-primary)" }}>+{xpToday} XP today</strong>
-            <span style={{ fontSize: 13, fontWeight: 700 }}>Level {summary.level}</span>
+            <strong style={{ fontSize: 22, color: "var(--md-sys-color-primary)" }}>{t("wy_you_xp_today", { xp: xpToday })}</strong>
+            <span style={{ fontSize: 13, fontWeight: 700 }}>{t("profile_level", { level: summary.level })}</span>
           </div>
           <div className="tempo-progress-track">
             <div
@@ -188,7 +202,11 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
             />
           </div>
           <div className="tempo-muted" style={{ fontSize: 12 }}>
-            {Math.max(0, summary.levelGoal - summary.levelXp)} XP to level {summary.level + 1} · Best streak {summary.bestStreak} days
+            {t("wy_you_xp_to_next", {
+              xp: Math.max(0, summary.levelGoal - summary.levelXp),
+              level: summary.level + 1,
+              best: summary.bestStreak,
+            })}
           </div>
         </section>
       )}
@@ -198,28 +216,28 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
         <div className="tempo-stat-card">
           <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--md-sys-color-primary)", fontSize: 12, fontWeight: 700 }}>
             <FlameIcon size={15} />
-            <span>Current streak</span>
+            <span>{t("wy_you_current_streak")}</span>
           </div>
-          <div className="tempo-stat-val" style={{ marginTop: 4 }}>{summary.streak} days</div>
+          <div className="tempo-stat-val" style={{ marginTop: 4 }}>{t("wy_you_days_value", { count: summary.streak })}</div>
         </div>
         <div className="tempo-stat-card">
           <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--tempo-meetup-teal, #7DD3DB)", fontSize: 12, fontWeight: 700 }}>
             <TrophyIcon size={15} />
-            <span>Achievements</span>
+            <span>{t("profile_achievements")}</span>
           </div>
-          <div className="tempo-stat-val" style={{ marginTop: 4 }}>{unlockedList.length} of {achResult.items.length}</div>
+          <div className="tempo-stat-val" style={{ marginTop: 4 }}>{t("wy_you_ratio", { count: unlockedList.length, total: achResult.items.length })}</div>
         </div>
         <div className="tempo-stat-card">
           <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--md-sys-color-on-surface-variant)", fontSize: 12, fontWeight: 700 }}>
             <CalendarIcon size={15} />
-            <span>Scheduled</span>
+            <span>{t("wy_you_scheduled")}</span>
           </div>
-          <div className="tempo-stat-val" style={{ marginTop: 4 }}>{scheduledThisWeek} / week</div>
+          <div className="tempo-stat-val" style={{ marginTop: 4 }}>{t("wy_you_per_week", { count: scheduledThisWeek })}</div>
         </div>
         <div className="tempo-stat-card">
           <div style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--md-sys-color-on-surface-variant)", fontSize: 12, fontWeight: 700 }}>
             <SendNavIcon size={14} />
-            <span>Total check-ins</span>
+            <span>{t("wy_you_total_checkins")}</span>
           </div>
           <div className="tempo-stat-val" style={{ marginTop: 4 }}>{totalCheckIns}</div>
         </div>
@@ -232,9 +250,9 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
           {collection.achievements && (
             <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 3 }}>
               <div className="tempo-section-head" style={{ marginTop: 0 }}>
-                <h2>Achievements · {unlockedList.length} of {achResult.items.length}</h2>
+                <h2>{t("wy_you_achievements_ratio", { count: unlockedList.length, total: achResult.items.length })}</h2>
                 <button type="button" className="tempo-text-action" onClick={() => setAllAchievementsOpen(true)}>
-                  View all {achResult.items.length} →
+                  {t("wy_you_view_all", { count: achResult.items.length })}
                 </button>
               </div>
               <div className="tempo-achievement-preview-grid">
@@ -259,9 +277,9 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
                 <TrophyIcon size={20} />
               </ScallopedBadge>
               <div>
-                <div className="tempo-muted" style={{ fontSize: 12, fontWeight: 600 }}>Latest</div>
+                <div className="tempo-muted" style={{ fontSize: 12, fontWeight: 600 }}>{t("wy_you_latest")}</div>
                 <div style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>
-                  {latestUnlocked?.title ?? "None yet"}
+                  {latestUnlocked ? localizedAchievementTitle(latestUnlocked.id) : t("wy_you_none_yet")}
                 </div>
               </div>
             </button>
@@ -287,11 +305,11 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
                 <LockIcon size={18} />
               </ScallopedBadge>
               <div>
-                <div className="tempo-muted" style={{ fontSize: 12, fontWeight: 600 }}>Up next</div>
+                <div className="tempo-muted" style={{ fontSize: 12, fontWeight: 600 }}>{t("wy_you_up_next")}</div>
                 <div style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>
-                  {nextLocked?.title ?? "All unlocked"}
+                  {nextLocked ? localizedAchievementTitle(nextLocked.id) : t("wy_you_all_unlocked")}
                 </div>
-                {nextLocked && <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>{nextLocked.detail}</div>}
+                {nextLocked && <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>{localizedAchievementDetail(nextLocked.id)}</div>}
               </div>
             </button>
           </div>
@@ -306,14 +324,14 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
           </span>
           <div>
             <h2 style={{ margin: 0, fontSize: 17 }}>
-              {!accountId ? "Tempo account" : vaultKey ? "Saved to your account" : "Cloud saving is off"}
+              {!accountId ? t("wy_you_account_signed_out") : vaultKey ? t("wy_you_account_saved") : t("wy_you_account_off")}
             </h2>
             <p className="tempo-muted" style={{ margin: "4px 0 0", fontSize: 13 }}>
               {!accountId
-                ? "Optional. Sign in with a passkey to save your timetables and use Meet-ups."
+                ? t("wy_you_account_desc_signed_out")
                 : vaultKey
                   ? lastSyncedLabel
-                  : "Sign in again or enter your recovery code to unlock your saved timetables."}
+                  : t("wy_you_account_desc_locked")}
             </p>
           </div>
         </div>
@@ -321,29 +339,29 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
         {!accountId ? (
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
             <button type="button" className="tempo-pill-btn" style={{ justifyContent: "center" }} onClick={() => setAccountModalOpen(true)}>
-              Create account
+              {t("wy_you_create_account")}
             </button>
             <button type="button" className="tempo-pill-btn outlined" style={{ justifyContent: "center" }} onClick={() => setAccountModalOpen(true)}>
-              Sign in
+              {t("wy_you_sign_in")}
             </button>
           </div>
         ) : (
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {!vaultKey && pendingRecoveryVault ? (
               <button type="button" className="tempo-pill-btn" onClick={() => setAccountModalOpen(true)}>
-                Unlock cloud saving
+                {t("wy_you_unlock_cloud")}
               </button>
             ) : (
               <button type="button" className="tempo-pill-btn" disabled={syncing} onClick={() => void syncNow(false)}>
-                {syncing ? "Syncing…" : "Save now"}
+                {syncing ? t("wy_you_syncing") : t("wy_you_save_now")}
               </button>
             )}
 
             <button type="button" className="tempo-settings-row" onClick={() => navigate("/friends")}>
               <div>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>Handle</div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{t("wy_you_handle")}</div>
                 <div className="tempo-muted" style={{ fontSize: 12 }}>
-                  {myHandle ? `@${myHandle} · Visible to friends` : "Not set · Claim on Friends"}
+                  {myHandle ? t("wy_you_handle_set", { handle: myHandle }) : t("wy_you_handle_unset")}
                 </div>
               </div>
               <span>→</span>
@@ -351,15 +369,15 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
 
             <button type="button" className="tempo-settings-row" onClick={() => setAccountModalOpen(true)}>
               <div>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>Passkeys &amp; devices</div>
-                <div className="tempo-muted" style={{ fontSize: 12 }}>Manage passkeys, active browsers &amp; recovery code</div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{t("wy_you_passkeys_devices")}</div>
+                <div className="tempo-muted" style={{ fontSize: 12 }}>{t("wy_you_passkeys_devices_desc")}</div>
               </div>
               <span>→</span>
             </button>
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, paddingTop: 4 }}>
               <button type="button" className="tempo-pill-btn outlined" onClick={() => void signOut()}>
-                Sign out
+                {t("wy_acc_sign_out")}
               </button>
               {!confirmDelete ? (
                 <button
@@ -368,7 +386,7 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
                   style={{ color: "var(--md-sys-color-error)" }}
                   onClick={() => setConfirmDelete(true)}
                 >
-                  Delete account
+                  {t("wy_acc_delete_account")}
                 </button>
               ) : (
                 <button
@@ -379,7 +397,7 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
                     void deleteAccount();
                   }}
                 >
-                  Confirm delete
+                  {t("library_confirm_delete")}
                 </button>
               )}
             </div>
@@ -392,12 +410,12 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
         <div className="tempo-bento-col">
           {/* 4 Direct Settings Shortcuts matching ProfileScreen.kt */}
           <section className="tempo-bento-card tempo-stagger" style={{ ["--i" as string]: 5, padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
-        <strong style={{ fontSize: 16, padding: "2px 4px" }}>Settings</strong>
+        <strong style={{ fontSize: 16, padding: "2px 4px" }}>{t("nav_settings")}</strong>
         <button type="button" className="tempo-settings-row" onClick={() => openSettingsSection("appearance")}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <PaletteIcon size={18} />
             <div>
-              <div style={{ fontWeight: 700 }}>Appearance</div>
+              <div style={{ fontWeight: 700 }}>{t("settings_appearance")}</div>
               <div className="tempo-muted" style={{ fontSize: 12 }}>{presetLabel} · {modeLabel}</div>
             </div>
           </div>
@@ -407,9 +425,12 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <CalendarIcon size={18} />
             <div>
-              <div style={{ fontWeight: 700 }}>Dates, weeks &amp; day hours</div>
+              <div style={{ fontWeight: 700 }}>{t("wy_you_dates_hours")}</div>
               <div className="tempo-muted" style={{ fontSize: 12 }}>
-                {active.cycle.weeks > 1 ? `${active.cycle.weeks}-week cycle` : "Single week"} · {active.days.length} active days
+                {t("wy_you_dates_hours_sub", {
+                  cycle: active.cycle.weeks > 1 ? t("settings_cycle_weeks", { count: active.cycle.weeks }) : t("wy_you_single_week"),
+                  count: active.days.length,
+                })}
               </div>
             </div>
           </div>
@@ -419,7 +440,7 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <FlameIcon size={18} />
             <div>
-              <div style={{ fontWeight: 700 }}>Progress &amp; celebrations</div>
+              <div style={{ fontWeight: 700 }}>{t("wy_you_progress_celebrations")}</div>
               <div className="tempo-muted" style={{ fontSize: 12 }}>{progressLabel}</div>
             </div>
           </div>
@@ -429,8 +450,8 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <SettingsIcon size={18} />
             <div>
-              <div style={{ fontWeight: 700 }}>All settings &amp; updates</div>
-              <div className="tempo-muted" style={{ fontSize: 12 }}>Backups, periods, About Tempo</div>
+              <div style={{ fontWeight: 700 }}>{t("wy_you_all_settings")}</div>
+              <div className="tempo-muted" style={{ fontSize: 12 }}>{t("wy_you_all_settings_desc")}</div>
             </div>
           </div>
           <span>→</span>
@@ -443,27 +464,27 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
       <ModalSheet
         open={nameSheetOpen}
         onClose={() => setNameSheetOpen(false)}
-        title="Your name"
-        subtitle="Shown to friends and on encrypted share links"
+        title={t("wy_you_your_name")}
+        subtitle={t("wy_you_name_subtitle")}
         footer={
           <>
-            <button type="button" className="tempo-pill-btn outlined" onClick={() => setNameSheetOpen(false)}>Cancel</button>
+            <button type="button" className="tempo-pill-btn outlined" onClick={() => setNameSheetOpen(false)}>{t("action_cancel")}</button>
             <button
               type="button"
               className="tempo-pill-btn"
               onClick={() => {
                 void setProfileName(nameInput);
                 setNameSheetOpen(false);
-                info("Saved display name");
+                info(t("wy_you_saved_name"));
               }}
             >
-              Save
+              {t("action_save")}
             </button>
           </>
         }
       >
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="you-name-input">Name</label>
+          <label className="tempo-field-label" htmlFor="you-name-input">{t("library_name")}</label>
           <input
             id="you-name-input"
             className="tempo-input"
@@ -478,8 +499,8 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
       <ModalSheet
         open={allAchievementsOpen}
         onClose={() => setAllAchievementsOpen(false)}
-        title={`Achievements · ${unlockedList.length} of ${achResult.items.length}`}
-        subtitle={`Level ${summary.level} · +25 XP per badge`}
+        title={t("wy_you_achievements_ratio", { count: unlockedList.length, total: achResult.items.length })}
+        subtitle={t("wy_you_achievements_sub", { level: summary.level })}
         maxWidth={620}
       >
         <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 10 }}>
@@ -500,8 +521,8 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
                 {item.unlocked ? <TrophyIcon size={18} /> : <LockIcon size={16} />}
               </ScallopedBadge>
               <div>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>{item.title}</div>
-                <div className="tempo-muted" style={{ fontSize: 12 }}>{item.detail}</div>
+                <div style={{ fontWeight: 700, fontSize: 14 }}>{localizedAchievementTitle(item.id)}</div>
+                <div className="tempo-muted" style={{ fontSize: 12 }}>{localizedAchievementDetail(item.id)}</div>
               </div>
               {item.target && item.currentProgress !== undefined && !item.unlocked && (
                 <div className="tempo-progress-track" style={{ height: 5 }}>
@@ -517,8 +538,8 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
       <ModalSheet
         open={selectedAch !== null}
         onClose={() => setSelectedAch(null)}
-        title={selectedAch?.title ?? ""}
-        subtitle={selectedAch?.unlocked ? "Unlocked · +25 XP" : "Locked · +25 XP"}
+        title={selectedAch ? localizedAchievementTitle(selectedAch.id) : ""}
+        subtitle={selectedAch?.unlocked ? t("wy_you_ach_unlocked_xp") : t("wy_you_ach_locked_xp")}
       >
         {selectedAch && (
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 12 }}>
@@ -530,7 +551,7 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
             >
               {selectedAch.unlocked ? <TrophyIcon size={28} /> : <LockIcon size={24} />}
             </ScallopedBadge>
-            <p style={{ margin: 0, fontSize: 15 }}>{selectedAch.detail}</p>
+            <p style={{ margin: 0, fontSize: 15 }}>{localizedAchievementDetail(selectedAch.id)}</p>
             {selectedAch.target && selectedAch.currentProgress !== undefined && (
               <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 6 }}>
                 <div className="tempo-progress-track">
@@ -543,7 +564,7 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
             )}
             {selectedAch.unlockedAt && (
               <span className="tempo-muted" style={{ fontSize: 12 }}>
-                Unlocked {displayDate(new Date(selectedAch.unlockedAt).toISOString().slice(0, 10))}
+                {t("wy_you_unlocked_date", { date: displayDate(new Date(selectedAch.unlockedAt).toISOString().slice(0, 10)) })}
               </span>
             )}
           </div>

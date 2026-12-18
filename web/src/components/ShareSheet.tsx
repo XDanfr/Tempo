@@ -10,6 +10,7 @@ import {
   updateShareOptions,
 } from "../services/shareSync";
 import { useAccountStore } from "../state/accountStore";
+import { useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
 import { PersonIcon } from "./Icons";
 import { ModalSheet } from "./ModalSheet";
@@ -22,6 +23,7 @@ interface ShareSheetProps {
 }
 
 export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheetProps) {
+  const { t } = useI18n();
   const { collection, setProfileName, info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
 
@@ -46,7 +48,7 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
         setNotes(existing?.notes ?? false);
       } catch (e) {
         if (!cancelled) {
-          setError(e instanceof Error ? e.message : "Couldn't load share settings.");
+          setError(e instanceof Error ? e.message : t("share_load_error"));
         }
       }
     })();
@@ -62,7 +64,7 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
   const handleCreateOrUpdate = async (nextRooms: boolean, nextNotes: boolean) => {
     const cleanName = sharerName.trim();
     if (!cleanName) {
-      setError("Enter your name before creating a share link.");
+      setError(t("share_name_required"));
       return;
     }
     setBusy(true);
@@ -80,7 +82,7 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
       setNotes(nextNotes);
       if (accountId && vaultKey) void syncNow(true);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not share timetable.");
+      setError(e instanceof Error ? e.message : t("share_error"));
     } finally {
       setBusy(false);
     }
@@ -93,11 +95,11 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
     try {
       await stopSharingTimetable(timetableId, share);
       setShare(null);
-      info("Stopped sharing link");
+      info(t("share_stopped"));
       if (accountId && vaultKey) void syncNow(true);
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not stop sharing.");
+      setError(e instanceof Error ? e.message : t("share_stop_error"));
     } finally {
       setBusy(false);
     }
@@ -107,9 +109,9 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
     if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
-      info("Copied share link");
+      info(t("share_copied"));
     } catch {
-      info("Copy failed — copy the link manually.");
+      info(t("share_copy_failed"));
     }
   };
 
@@ -129,31 +131,31 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
     <ModalSheet
       open={open}
       onClose={onClose}
-      title={`Share ${timetable.name}`}
-      subtitle="End-to-end encrypted — the decryption key stays in the #fragment"
+      title={t("share_modal_title", { name: timetable.name })}
+      subtitle={t("share_modal_subtitle")}
       footer={
         share ? (
           <>
             <button type="button" className="tempo-pill-btn danger" disabled={busy} onClick={() => void handleStop()} style={{ marginRight: "auto" }}>
-              Stop sharing
+              {t("share_stop")}
             </button>
             <button type="button" className="tempo-pill-btn outlined" disabled={busy || !sharerName.trim()} onClick={() => void handleCreateOrUpdate(rooms, notes)}>
-              Update now
+              {t("share_update_now")}
             </button>
             <button type="button" className="tempo-pill-btn tonal" onClick={() => void copyLink()}>
-              Copy link
+              {t("share_copy_link")}
             </button>
             {typeof navigator !== "undefined" && "share" in navigator && (
               <button type="button" className="tempo-pill-btn" onClick={() => void nativeShare()}>
-                Share
+                {t("action_share")}
               </button>
             )}
           </>
         ) : (
           <>
-            <button type="button" className="tempo-pill-btn outlined" onClick={onClose}>Cancel</button>
+            <button type="button" className="tempo-pill-btn outlined" onClick={onClose}>{t("action_cancel")}</button>
             <button type="button" className="tempo-pill-btn" disabled={busy || !sharerName.trim()} onClick={() => void handleCreateOrUpdate(rooms, notes)}>
-              {busy ? "Encrypting…" : "Create link"}
+              {busy ? t("share_encrypting") : t("share_create_link")}
             </button>
           </>
         )
@@ -168,18 +170,18 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
       <div className="tempo-field">
         <label className="tempo-field-label" htmlFor="share-your-name" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
           <PersonIcon size={15} />
-          <span>Your name</span>
+          <span>{t("share_your_name")}</span>
         </label>
         <input
           id="share-your-name"
           className="tempo-input"
-          placeholder="Your name…"
+          placeholder={t("share_your_name_placeholder")}
           maxLength={40}
           value={sharerName}
           onChange={(e) => setSharerName(e.target.value)}
         />
         <span className="tempo-muted" style={{ fontSize: 12 }}>
-          Shown to people you share with, e.g. &ldquo;Alex also has a free&rdquo;.
+          {t("share_name_hint")}
         </span>
       </div>
 
@@ -194,8 +196,8 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
         }}
       >
         <div>
-          <div style={{ fontWeight: 600 }}>Include rooms</div>
-          <div className="tempo-muted" style={{ fontSize: 12 }}>Subject and session locations</div>
+          <div style={{ fontWeight: 600 }}>{t("share_include_rooms")}</div>
+          <div className="tempo-muted" style={{ fontSize: 12 }}>{t("share_include_rooms_desc")}</div>
         </div>
         <span className={`tempo-switch ${rooms ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
       </button>
@@ -211,8 +213,8 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
         }}
       >
         <div>
-          <div style={{ fontWeight: 600 }}>Include notes</div>
-          <div className="tempo-muted" style={{ fontSize: 12 }}>Private notes on sessions</div>
+          <div style={{ fontWeight: 600 }}>{t("share_include_notes")}</div>
+          <div className="tempo-muted" style={{ fontSize: 12 }}>{t("share_include_notes_desc")}</div>
         </div>
         <span className={`tempo-switch ${notes ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
       </button>
@@ -235,7 +237,7 @@ export function ShareSheet({ open, timetableId, timetable, onClose }: ShareSheet
       )}
 
       <p className="tempo-muted" style={{ margin: 0, fontSize: 12, lineHeight: 1.45 }}>
-        Personal check-ins and streaks are never included. Shared snapshots stay encrypted on the server and expire 180 days after the last update.
+        {t("share_privacy_note")}
       </p>
     </ModalSheet>
   );

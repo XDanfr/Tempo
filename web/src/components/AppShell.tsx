@@ -16,6 +16,7 @@ import {
 import { achievementBonusXp } from "../core/achievements";
 import { Progress } from "../core/schedule";
 import { applyTempoTheme, resolveDarkMode } from "../design/theme";
+import { localizedSessionWord, t, useI18n } from "../i18n";
 import { publishDisplayName } from "../services/profilePublish";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
@@ -93,9 +94,9 @@ function shouldShowIosInstallHint(): boolean {
 
 function greetingWord(): string {
   const hour = new Date().getHours();
-  if (hour >= 5 && hour <= 11) return "Morning";
-  if (hour >= 12 && hour <= 17) return "Afternoon";
-  return "Evening";
+  if (hour >= 5 && hour <= 11) return t("greeting_morning");
+  if (hour >= 12 && hour <= 17) return t("greeting_afternoon");
+  return t("greeting_evening");
 }
 
 export function AppShell({
@@ -108,6 +109,7 @@ export function AppShell({
   overlay,
   children,
 }: AppShellProps) {
+  const { t: tr } = useI18n();
   const {
     collection,
     feedback,
@@ -231,33 +233,33 @@ export function AppShell({
 
           <M3eNavItem selected={routeKind === "now"} onClick={() => navigate("/")}>
             <span slot="icon"><ExploreIcon filled={routeKind === "now"} /></span>
-            Now
+            {tr("nav_now")}
           </M3eNavItem>
           <M3eNavItem selected={routeKind === "timetable" || routeKind === "library"} onClick={() => navigate("/timetable")}>
             <span slot="icon"><CalendarIcon filled={routeKind === "timetable" || routeKind === "library"} /></span>
-            Timetable
+            {tr("nav_timetable")}
           </M3eNavItem>
           <M3eNavItem selected={routeKind === "meetups"} onClick={() => navigate("/meetups")}>
             <span slot="icon"><LocationPinIcon filled={routeKind === "meetups"} /></span>
-            Meet-ups
+            {tr("nav_meetups")}
           </M3eNavItem>
           <M3eNavItem selected={routeKind === "friends"} onClick={() => navigate("/friends")}>
             <span slot="icon"><GroupIcon filled={routeKind === "friends"} /></span>
-            Friends
+            {tr("nav_friends")}
           </M3eNavItem>
 
           <div className="tempo-rail-end">
             <M3eNavItem selected={routeKind === "library"} onClick={() => navigate("/library")}>
               <span slot="icon"><BookmarksIcon /></span>
-              Subjects
+              {tr("library_subjects")}
             </M3eNavItem>
             <M3eNavItem selected={routeKind === "you"} onClick={() => navigate("/you")}>
               <span slot="icon"><PersonIcon /></span>
-              You
+              {tr("nav_you")}
             </M3eNavItem>
             <M3eNavItem selected={routeKind === "settings"} onClick={() => navigate("/settings")}>
               <span slot="icon"><SettingsIcon /></span>
-              Settings
+              {tr("nav_settings")}
             </M3eNavItem>
           </div>
         </M3eNavRail>
@@ -269,19 +271,19 @@ export function AppShell({
             <div className="tempo-topbar-left">
               {routeKind === "you" || routeKind === "library" || routeKind === "settings" || routeKind === "compare" ? (
                 <>
-                  <M3eIconButton aria-label="Back" onClick={handleBack}>
+                  <M3eIconButton aria-label={tr("action_back")} onClick={handleBack}>
                     <ArrowBackIcon />
                   </M3eIconButton>
                   <strong style={{ fontSize: "20px", fontWeight: 600 }}>
-                    {routeKind === "you" ? "You" : routeKind === "library" ? "Subjects" : routeKind === "compare" ? "Compare" : "Settings"}
+                    {routeKind === "you" ? tr("profile_title") : routeKind === "library" ? tr("library_subjects") : routeKind === "compare" ? "Compare" : tr("nav_settings")}
                   </strong>
                 </>
               ) : routeKind === "now" ? (
                 <h1 className="tempo-topbar-heading">{nowHeading}</h1>
               ) : routeKind === "meetups" ? (
-                <h1 className="tempo-topbar-heading">Meet-ups</h1>
+                <h1 className="tempo-topbar-heading">{tr("meetups_title")}</h1>
               ) : routeKind === "friends" ? (
-                <h1 className="tempo-topbar-heading">Friends</h1>
+                <h1 className="tempo-topbar-heading">{tr("friends_title")}</h1>
               ) : (
                 <button
                   type="button"
@@ -334,21 +336,21 @@ export function AppShell({
 
               {routeKind === "timetable" && (
                 <>
-                  <M3eIconButton aria-label="More options">
+                  <M3eIconButton aria-label={tr("action_more_options")}>
                     <MoreVertIcon />
                     <M3eMenuTrigger htmlFor="tempo-overflow-menu" />
                   </M3eIconButton>
                   <M3eMenu id="tempo-overflow-menu">
                     <M3eMenuItem disabled={!canUndo} onClick={() => void undo()}>
-                      Undo{undoLabel ? ` · ${undoLabel}` : ""}
+                      {tr("action_undo")}{undoLabel ? ` · ${undoLabel}` : ""}
                     </M3eMenuItem>
                     <M3eMenuItem disabled={!canRedo} onClick={() => void redo()}>
-                      Redo{redoLabel ? ` · ${redoLabel}` : ""}
+                      {tr("action_redo")}{redoLabel ? ` · ${redoLabel}` : ""}
                     </M3eMenuItem>
                     <M3eDivider />
-                    <M3eMenuItem onClick={() => navigate("/library")}>Subjects</M3eMenuItem>
+                    <M3eMenuItem onClick={() => navigate("/library")}>{tr("library_subjects")}</M3eMenuItem>
                     <M3eMenuItem onClick={() => setShowImageExport(true)}>
-                      Share as image
+                      {tr("export_title")}
                     </M3eMenuItem>
                   </M3eMenu>
                 </>
@@ -404,10 +406,10 @@ export function AppShell({
               type="button"
               className={`tempo-ext-fab${fabExtended ? "" : " is-collapsed"}`}
               onClick={() => onAddSession?.()}
-              aria-label={`Add ${sessionWord(active)}`}
+              aria-label={tr("fab_add_word", { word: localizedSessionWord(sessionWord(active)) })}
             >
               <AddIcon size={24} />
-              <span className="label">Add {sessionWord(active)}</span>
+              <span className="label">{tr("fab_add_word", { word: localizedSessionWord(sessionWord(active)) })}</span>
             </button>
           </div>
         )}
@@ -422,7 +424,7 @@ export function AppShell({
                 onClick={() => navigate("/")}
               >
                 <span className="tempo-nav-tab-pill"><ExploreIcon filled={routeKind === "now"} /></span>
-                <span>Now</span>
+                <span>{tr("nav_now")}</span>
               </button>
               <button
                 type="button"
@@ -431,7 +433,7 @@ export function AppShell({
                 onClick={() => navigate("/timetable")}
               >
                 <span className="tempo-nav-tab-pill"><CalendarIcon filled={routeKind === "timetable"} /></span>
-                <span>Timetable</span>
+                <span>{tr("nav_timetable")}</span>
               </button>
               <button
                 type="button"
@@ -440,7 +442,7 @@ export function AppShell({
                 onClick={() => navigate("/meetups")}
               >
                 <span className="tempo-nav-tab-pill"><LocationPinIcon filled={routeKind === "meetups"} /></span>
-                <span>Meet-ups</span>
+                <span>{tr("nav_meetups")}</span>
               </button>
               <button
                 type="button"
@@ -449,7 +451,7 @@ export function AppShell({
                 onClick={() => navigate("/friends")}
               >
                 <span className="tempo-nav-tab-pill"><GroupIcon filled={routeKind === "friends"} /></span>
-                <span>Friends</span>
+                <span>{tr("nav_friends")}</span>
               </button>
             </nav>
           </div>
@@ -460,25 +462,25 @@ export function AppShell({
             <div className="tempo-snackbar">
               <span>
                 {updateAvailable
-                  ? "A new version of Tempo is ready."
+                  ? tr("feedback_update_available")
                   : feedback?.kind === "changed"
                     ? feedback.label
                     : feedback?.kind === "undone"
-                      ? `Undid ${feedback.label}`
+                      ? tr("feedback_undone", { label: feedback.label })
                       : feedback?.text}
               </span>
               <div className="tempo-snackbar-actions">
                 {updateAvailable ? (
                   <button type="button" className="tempo-snackbar-btn" onClick={onApplyUpdate}>
-                    Reload
+                    {tr("feedback_reload")}
                   </button>
                 ) : feedback?.kind === "changed" ? (
                   <button type="button" className="tempo-snackbar-btn" onClick={() => void undo(feedback.revision)}>
-                    Undo
+                    {tr("action_undo")}
                   </button>
                 ) : feedback?.kind === "undone" ? (
                   <button type="button" className="tempo-snackbar-btn" onClick={() => void redo(feedback.revision)}>
-                    Redo
+                    {tr("action_redo")}
                   </button>
                 ) : null}
                 {feedback && !updateAvailable && (

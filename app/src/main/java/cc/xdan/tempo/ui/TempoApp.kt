@@ -59,7 +59,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import cc.xdan.tempo.R
+import cc.xdan.tempo.i18n.labelRes
 import cc.xdan.tempo.model.*
 import java.time.LocalDateTime
 import java.time.LocalDate
@@ -313,26 +316,26 @@ fun TempoApp(
                                 },
                             )
                             Destination.YOU -> TopAppBar(
-                                title = { Text("You") },
+                                title = { Text(stringResource(R.string.profile_title)) },
                                 navigationIcon = {
                                     IconButton(onClick = { destination = lastMainTab }) {
-                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                                     }
                                 },
                             )
                             Destination.LIBRARY -> TopAppBar(
-                                title = { Text("Subjects") },
+                                title = { Text(stringResource(R.string.library_subjects)) },
                                 navigationIcon = {
                                     IconButton(onClick = { destination = Destination.TIMETABLE }) {
-                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to timetable")
+                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                                     }
                                 },
                             )
                             Destination.SETTINGS -> TopAppBar(
-                                title = { Text(pendingSettingsPage?.label ?: "Settings") },
+                                title = { Text(stringResource(pendingSettingsPage?.labelRes() ?: R.string.nav_settings)) },
                                 navigationIcon = {
                                     IconButton(onClick = { pendingSettingsPage = null; destination = Destination.YOU }) {
-                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to You")
+                                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                                     }
                                 },
                             )
@@ -580,7 +583,7 @@ fun TempoApp(
                             },
                             navigationIcon = {
                                 IconButton(onClick = { viewingFriendTimetableId = null }) {
-                                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                                 }
                             },
                         )
@@ -642,16 +645,16 @@ private fun AppOverflowMenu(undoLabel: String?, redoLabel: String?, canUndo: Boo
     undo: () -> Unit, redo: () -> Unit, openSubjects: () -> Unit, shareImage: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, "More options") }
+        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.action_more_options)) }
         DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.medium) {
-            DropdownMenuItem(text = { MenuLabel("Undo", undoLabel) }, enabled = canUndo, onClick = { open = false; undo() },
+            DropdownMenuItem(text = { MenuLabel(stringResource(R.string.action_undo), undoLabel) }, enabled = canUndo, onClick = { open = false; undo() },
                 leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Undo, null) })
-            DropdownMenuItem(text = { MenuLabel("Redo", redoLabel) }, enabled = canRedo, onClick = { open = false; redo() },
+            DropdownMenuItem(text = { MenuLabel(stringResource(R.string.action_redo), redoLabel) }, enabled = canRedo, onClick = { open = false; redo() },
                 leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Redo, null) })
             HorizontalDivider()
-            DropdownMenuItem(text = { Text("Subjects") }, onClick = { open = false; openSubjects() },
+            DropdownMenuItem(text = { Text(stringResource(R.string.library_subjects)) }, onClick = { open = false; openSubjects() },
                 leadingIcon = { Icon(Icons.Outlined.CollectionsBookmark, null) })
-            DropdownMenuItem(text = { Text("Share as image") }, onClick = { open = false; shareImage() },
+            DropdownMenuItem(text = { Text(stringResource(R.string.export_title)) }, onClick = { open = false; shareImage() },
                 leadingIcon = { Icon(Icons.Outlined.Image, null) })
         }
     }
@@ -829,7 +832,7 @@ private fun FloatingNavItem(item: Destination, isSelected: Boolean, modifier: Mo
             )
         }
         Text(
-            item.label,
+            stringResource(item.labelRes()),
             style = MaterialTheme.typography.labelMedium,
             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             color = tint,

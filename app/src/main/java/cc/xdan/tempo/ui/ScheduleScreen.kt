@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -50,10 +51,12 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.rememberTempoHaptics
 import cc.xdan.tempo.design.subjectForeground
 import cc.xdan.tempo.design.subjectOutline
+import cc.xdan.tempo.i18n.weekdayNameRes
 import cc.xdan.tempo.model.*
 import cc.xdan.tempo.schedule.*
 import kotlinx.coroutines.delay
@@ -182,7 +185,7 @@ private fun rememberCollapsingHeader(): CollapsingHeader {
 private fun ScheduleHeader(timetable: Timetable, date: LocalDate, today: LocalDate, select: (LocalDate) -> Unit) {
     var choosing by remember { mutableStateOf(false) }
     val haptics = rememberTempoHaptics()
-    val spokenDate = "${weekdayNames[date.dayOfWeek.value - 1]}, ${friendlyDate(date)}. Choose a date"
+    val spokenDate = stringResource(R.string.ah_choose_date_a11y, stringResource(weekdayNameRes(date.dayOfWeek.value)), friendlyDate(date))
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             // The date is the jump-to-date control: one obvious place, no separate calendar button.
@@ -204,7 +207,7 @@ private fun ScheduleHeader(timetable: Timetable, date: LocalDate, today: LocalDa
             AnimatedVisibility(date != today, enter = fadeIn(TempoMotion.effects()) + scaleIn(TempoMotion.fastSpatial()),
                 exit = fadeOut(TempoMotion.exit()) + scaleOut(TempoMotion.exit())) {
                 FilledTonalButton(onClick = { select(today) }) {
-                    Icon(Icons.Outlined.Today, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Today", maxLines = 1, softWrap = false)
+                    Icon(Icons.Outlined.Today, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.action_today), maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -213,11 +216,12 @@ private fun ScheduleHeader(timetable: Timetable, date: LocalDate, today: LocalDa
     if (choosing) DateSelectionDialog(date, { choosing = false }) { haptics.tick(); select(it) }
 }
 
+@Composable
 private fun relativeDayName(date: LocalDate, today: LocalDate): String = when (date) {
-    today -> "Today"
-    today.plusDays(1) -> "Tomorrow"
-    today.minusDays(1) -> "Yesterday"
-    else -> weekdayNames[date.dayOfWeek.value - 1]
+    today -> stringResource(R.string.action_today)
+    today.plusDays(1) -> stringResource(R.string.ah_tomorrow)
+    today.minusDays(1) -> stringResource(R.string.ah_yesterday)
+    else -> stringResource(weekdayNameRes(date.dayOfWeek.value))
 }
 
 /** Monday-first week strip. Swipe it to change week; tap a day to open it. */
@@ -263,11 +267,14 @@ private fun DayCell(day: LocalDate, selected: Boolean, today: Boolean, dots: Lis
         if (selected) MaterialTheme.colorScheme.primary else Color.Transparent, TempoMotion.effects(), label = "day container")
     val content = if (selected) MaterialTheme.colorScheme.onPrimary else if (today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     val scale by animateFloatAsState(if (selected) 1f else .92f, TempoMotion.fastSpatial(), label = "day scale")
+    val dayName = stringResource(weekdayNameRes(day.dayOfWeek.value))
+    val dayDesc = if (today) stringResource(R.string.ah_day_cell_today_a11y, dayName, day.dayOfMonth) else stringResource(R.string.ah_day_cell_a11y, dayName, day.dayOfMonth)
+    val stateDesc = if (selected) stringResource(R.string.appearance_selected) else ""
     Column(modifier.clip(RoundedCornerShape(20.dp)).semantics {
-        contentDescription = "${weekdayNames[day.dayOfWeek.value - 1]} ${day.dayOfMonth}" + if (today) ", today" else ""
-        stateDescription = if (selected) "Selected" else ""
+        contentDescription = dayDesc
+        stateDescription = stateDesc
     }, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(weekdayNames[day.dayOfWeek.value - 1].take(1), style = MaterialTheme.typography.labelMedium,
+        Text(dayName.take(1), style = MaterialTheme.typography.labelMedium,
             color = if (today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(4.dp))
         Surface(onClick = onClick, shape = CircleShape, color = container, contentColor = content,
@@ -311,7 +318,7 @@ private fun DayTimeline(timetable: Timetable, date: LocalDate, now: LocalDateTim
             Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.medium) {
                 Row(Modifier.fillMaxWidth().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Outlined.WarningAmber, null, tint = MaterialTheme.colorScheme.onErrorContainer)
-                    Text("Some sessions or breaks overlap. Tap one to adjust its times.", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(R.string.ah_overlap_warning), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -355,14 +362,14 @@ private fun DaySummary(timetable: Timetable, date: LocalDate, lessons: List<Sche
     if (lessons.isEmpty() && timetable.cycle.weeks <= 1 && exception == null && holiday == null && sharedCount == 0) return
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         // Empty days say so once, in the empty state below; the summary only counts real sessions.
-        Text(if (lessons.isEmpty()) "" else "${countLabel(lessons.size, timetable.sessionWord)} · ${durationLabel(minutes)} scheduled",
+        Text(if (lessons.isEmpty()) "" else stringResource(R.string.ah_sessions_scheduled, countLabel(lessons.size, timetable.sessionWord), durationLabel(minutes)),
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-        if (sharedCount > 0) InfoPill("$sharedCount shared free${if (sharedCount == 1) "" else "s"}", meetupTeal().copy(alpha = 0.18f), meetupTeal())
+        if (sharedCount > 0) InfoPill(if (sharedCount == 1) stringResource(R.string.ah_one_shared_free) else stringResource(R.string.ah_many_shared_frees, sharedCount), meetupTeal().copy(alpha = 0.18f), meetupTeal())
         // Cycle weeks only matter when the timetable actually alternates.
-        if (timetable.cycle.weeks > 1) InfoPill("Week ${ScheduleResolver.cycleWeek(timetable, date)} of ${timetable.cycle.weeks}")
+        if (timetable.cycle.weeks > 1) InfoPill(stringResource(R.string.ah_cycle_week_of, ScheduleResolver.cycleWeek(timetable, date), timetable.cycle.weeks))
         when {
-            exception != null -> InfoPill(if (exception.closed) exception.name.ifBlank { "Day off" } else exception.name.ifBlank { "Changed day" }, MaterialTheme.colorScheme.tertiaryContainer)
-            holiday != null -> InfoPill(holiday.name.ifBlank { "Holiday" }, MaterialTheme.colorScheme.tertiaryContainer)
+            exception != null -> InfoPill(if (exception.closed) exception.name.ifBlank { stringResource(R.string.dates_day_off) } else exception.name.ifBlank { stringResource(R.string.ah_changed_day) }, MaterialTheme.colorScheme.tertiaryContainer)
+            holiday != null -> InfoPill(holiday.name.ifBlank { stringResource(R.string.ah_holiday) }, MaterialTheme.colorScheme.tertiaryContainer)
         }
     }
 }
@@ -386,16 +393,16 @@ private fun EmptyDay(timetable: Timetable, date: LocalDate) {
     val closed = timetable.exceptions.firstOrNull { it.date == date.toString() }?.closed == true
     val owner = timetable.person?.ifBlank { null }
     val title = when {
-        owner != null && closed -> "$owner is off"
-        owner != null -> "Nothing scheduled"
-        closed -> "A day off"
-        else -> "A little breathing room"
+        owner != null && closed -> stringResource(R.string.ah_person_is_off, owner)
+        owner != null -> stringResource(R.string.ah_nothing_scheduled)
+        closed -> stringResource(R.string.ah_a_day_off)
+        else -> stringResource(R.string.ah_breathing_room)
     }
     val subtitle = when {
-        owner != null && closed -> "Nothing scheduled for this day."
-        owner != null -> "$owner has nothing on this day."
-        closed -> "Enjoy the time off."
-        else -> "Tap Add session to plan something."
+        owner != null && closed -> stringResource(R.string.ah_nothing_for_day)
+        owner != null -> stringResource(R.string.ah_person_nothing_for_day, owner)
+        closed -> stringResource(R.string.ah_enjoy_time_off)
+        else -> stringResource(R.string.ah_tap_add_session)
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -410,7 +417,8 @@ private fun EmptyDay(timetable: Timetable, date: LocalDate) {
 @Composable
 private fun NowLine(minute: Int) {
     val colour = MaterialTheme.colorScheme.primary
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).semantics { contentDescription = "Now, ${minuteLabel(minute)}" },
+    val nowDesc = stringResource(R.string.ah_now_a11y, minuteLabel(minute))
+    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp).semantics { contentDescription = nowDesc },
         verticalAlignment = Alignment.CenterVertically) {
         Text(minuteLabel(minute), Modifier.width(RailWidth), style = MaterialTheme.typography.labelMedium, color = colour, fontWeight = FontWeight.Bold)
         Box(Modifier.size(8.dp).clip(CircleShape).background(colour))
@@ -456,8 +464,9 @@ private fun TimelineRow(block: ScheduleBlock, appearance: Appearance, past: Bool
 @Composable
 private fun FreeGap(block: ScheduleBlock.Free, appearance: Appearance, alsoFree: List<String> = emptyList(), fill: () -> Unit) {
     val outline = MaterialTheme.colorScheme.outline.copy(alpha = .45f)
+    val gapDesc = stringResource(R.string.ah_free_gap_a11y, durationLabel(block.time.minutes), minuteLabel(block.time.start), minuteLabel(block.time.end))
     Surface(onClick = fill, shape = RoundedCornerShape(18.dp), color = Color.Transparent,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = "${durationLabel(block.time.minutes)} free, ${minuteLabel(block.time.start)} to ${minuteLabel(block.time.end)}. Fill this gap" }
+        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { contentDescription = gapDesc }
             .drawWithContent {
                 drawContent()
                 val inset = 1.dp.toPx()
@@ -466,7 +475,7 @@ private fun FreeGap(block: ScheduleBlock.Free, appearance: Appearance, alsoFree:
             }) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             if (appearance.showIcons) Icon(Icons.Outlined.Add, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("${durationLabel(block.time.minutes)} free", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.ah_duration_free, durationLabel(block.time.minutes)), Modifier.weight(1f), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (alsoFree.isNotEmpty()) PeopleFree(alsoFree)
         }
     }
@@ -492,10 +501,12 @@ private fun BlockCard(block: ScheduleBlock, appearance: Appearance, current: Boo
     val compact = block.time.minutes < 40
     val name = when (block) { is ScheduleBlock.Lesson -> block.subject.name; is ScheduleBlock.Break -> block.scheduled.name; else -> "" }
     val elapsed = if (outlined) accent.copy(alpha = .14f) else Color.Black.copy(alpha = .10f)
+    val blockDesc = if (current) stringResource(R.string.ah_block_now_a11y, name, minuteLabel(block.time.start), minuteLabel(block.time.end))
+        else stringResource(R.string.ah_block_a11y, name, minuteLabel(block.time.start), minuteLabel(block.time.end))
     Surface(onClick = onClick, color = if (outlined) Color.Transparent else fill, contentColor = foreground,
         shape = RoundedCornerShape(if (compact) 18.dp else 24.dp), border = if (outlined) BorderStroke(if (current) 2.dp else 1.5.dp, accent) else null,
         modifier = Modifier.fillMaxWidth().heightIn(min = height).semantics {
-            contentDescription = "$name, ${minuteLabel(block.time.start)} to ${minuteLabel(block.time.end)}" + (if (current) ", happening now" else "") + ". Edit"
+            contentDescription = blockDesc
         }) {
         Box {
         // Elapsed part of the current block fills from the top, following the vertical time axis,
@@ -521,7 +532,7 @@ private fun BlockCard(block: ScheduleBlock, appearance: Appearance, current: Boo
             }
             if (checkedIn != null) CheckInButton(checkedIn, foreground, toggleCheckIn)
             else if (current) Surface(shape = CircleShape, color = foreground.copy(alpha = .14f), contentColor = foreground) {
-                Text("Now", Modifier.padding(horizontal = 10.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Text(stringResource(R.string.ah_now_badge), Modifier.padding(horizontal = 10.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
             }
         }
         }
@@ -605,7 +616,9 @@ internal fun NowCard(timetable: Timetable, blocks: List<ScheduleBlock>, date: Lo
                     .flatMap { s -> s.people.map { it to s.time.end } }.distinctBy { it.first }.takeIf { it.isNotEmpty() }?.let { free ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PeopleFree(free.map { it.first }, showText = false)
-                            Text("${peopleList(free.map { it.first })} ${if (free.size == 1) "is" else "are"} free too until ${minuteLabel(free.minOf { it.second })}",
+                            Text(
+                                if (free.size == 1) stringResource(R.string.ah_free_too_one, localizedPeopleList(free.map { it.first }), minuteLabel(free.minOf { it.second }))
+                                else stringResource(R.string.ah_free_too_many, localizedPeopleList(free.map { it.first }), minuteLabel(free.minOf { it.second })),
                                 style = MaterialTheme.typography.titleSmall)
                         }
                     }
@@ -626,33 +639,37 @@ internal fun NowCard(timetable: Timetable, blocks: List<ScheduleBlock>, date: Lo
  * The eyebrow names the moment and the title names the thing, so they never repeat each other.
  * "Done for today" needs no eyebrow at all.
  */
+@Composable
 private fun nowEyebrow(state: NowState): String? = when (state) {
-    is NowState.During -> "NOW"
-    is NowState.Upcoming -> "UP NEXT"
-    is NowState.Nothing -> "NEXT SESSION"
+    is NowState.During -> stringResource(R.string.ah_now_eyebrow)
+    is NowState.Upcoming -> stringResource(R.string.ah_up_next_eyebrow)
+    is NowState.Nothing -> stringResource(R.string.ah_next_session_eyebrow)
     is NowState.Done -> null
 }
 
+@Composable
 private fun nowTitle(state: NowState) = when (state) {
-    is NowState.During -> when (val b = state.block) { is ScheduleBlock.Lesson -> b.subject.name; is ScheduleBlock.Break -> b.scheduled.name; else -> "Free time" }
+    is NowState.During -> when (val b = state.block) { is ScheduleBlock.Lesson -> b.subject.name; is ScheduleBlock.Break -> b.scheduled.name; else -> stringResource(R.string.ah_free_time) }
     is NowState.Upcoming -> state.next.subject.name
-    is NowState.Done -> "Done for today"
+    is NowState.Done -> stringResource(R.string.ah_done_for_today)
     is NowState.Nothing -> state.nextDay.second.subject.name
 }
 
 /** "tomorrow at 09:00" or "Friday at 09:00". */
+@Composable
 private fun whenLabel(from: LocalDate, day: LocalDate, minute: Int) =
-    (if (day == from.plusDays(1)) "tomorrow" else weekdayNames[day.dayOfWeek.value - 1]) + " at ${minuteLabel(minute)}"
+    stringResource(R.string.ah_when_at, if (day == from.plusDays(1)) stringResource(R.string.ah_tomorrow_lower) else stringResource(weekdayNameRes(day.dayOfWeek.value)), minuteLabel(minute))
 
+@Composable
 private fun nowDetail(state: NowState, showLocations: Boolean, minute: Int): String? = when (state) {
     is NowState.During -> {
         val b = state.block
-        val place = if (b is ScheduleBlock.Lesson && showLocations && b.location.isNotBlank()) "${b.location} · " else ""
-        "${place}until ${minuteLabel(b.time.end)}"
+        if (b is ScheduleBlock.Lesson && showLocations && b.location.isNotBlank()) stringResource(R.string.ah_place_until, b.location, minuteLabel(b.time.end))
+        else stringResource(R.string.ah_until, minuteLabel(b.time.end))
     }
     is NowState.Upcoming -> {
-        val place = if (showLocations && state.next.location.isNotBlank()) " · ${state.next.location}" else ""
-        "Starts at ${minuteLabel(state.next.time.start)}$place"
+        if (showLocations && state.next.location.isNotBlank()) stringResource(R.string.ah_starts_at_place, minuteLabel(state.next.time.start), state.next.location)
+        else stringResource(R.string.ah_starts_at, minuteLabel(state.next.time.start))
     }
     // Done for today says just that; what's next follows below.
     is NowState.Done -> null
@@ -663,9 +680,10 @@ private fun nowDetail(state: NowState, showLocations: Boolean, minute: Int): Str
     }
 }
 
+@Composable
 private fun nowFollowing(state: NowState): String? = when (state) {
-    is NowState.During -> state.next?.let { "Then ${it.subject.name} at ${minuteLabel(it.time.start)}" }
-    is NowState.Done -> state.nextDay?.let { (day, lesson) -> "Next: ${lesson.subject.name}, ${whenLabel(state.date, day, lesson.time.start)}" }
+    is NowState.During -> state.next?.let { stringResource(R.string.ah_then_at, it.subject.name, minuteLabel(it.time.start)) }
+    is NowState.Done -> state.nextDay?.let { (day, lesson) -> stringResource(R.string.ah_next_session_when, lesson.subject.name, if (day == state.date.plusDays(1)) stringResource(R.string.ah_tomorrow_lower) else stringResource(weekdayNameRes(day.dayOfWeek.value)), minuteLabel(lesson.time.start)) }
     is NowState.Nothing, is NowState.Upcoming -> null
 }
 
@@ -683,10 +701,10 @@ private fun NowDial(state: NowState, seconds: Int, content: Color) {
                 // A wavy ring: the remaining time ripples gently, which reads as "live" at a glance.
                 CircularWavyProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize(), color = content,
                     trackColor = content.copy(alpha = .18f))
-                CountdownText(left, "left", content)
+                CountdownText(left, stringResource(R.string.ah_left), content)
             }
             is NowState.Upcoming -> Box(Modifier.fillMaxSize().border(2.dp, content.copy(alpha = .3f), CircleShape), contentAlignment = Alignment.Center) {
-                CountdownText((state.next.time.start * 60 - seconds).coerceAtLeast(0), "to go", content)
+                CountdownText((state.next.time.start * 60 - seconds).coerceAtLeast(0), stringResource(R.string.ah_to_go), content)
             }
             is NowState.Done -> DoneBadge(content)
             is NowState.Nothing -> Icon(Icons.Outlined.EventNote, null, Modifier.size(40.dp), tint = content)
@@ -718,7 +736,7 @@ internal fun DoneBadge(content: Color) {
     val rotation by animateFloatAsState(if (shown) 0f else -60f, TempoMotion.spatial(), label = "done rotation")
     Box(Modifier.size(68.dp).graphicsLayer { scaleX = scale; scaleY = scale; rotationZ = rotation }
         .clip(MaterialShapes.Cookie9Sided.toShape()).background(content.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
-        Icon(Icons.Outlined.Check, "Day complete", Modifier.size(34.dp), tint = content)
+        Icon(Icons.Outlined.Check, stringResource(R.string.ah_day_complete), Modifier.size(34.dp), tint = content)
     }
 }
 
@@ -795,12 +813,14 @@ private fun CheckInButton(checked: Boolean, ink: Color, toggle: (Boolean) -> Uni
     var burst by remember { mutableIntStateOf(0) }
     val haptics = rememberTempoHaptics()
     val scale by animateFloatAsState(if (checked) 1f else .9f, androidx.compose.animation.core.spring(dampingRatio = .4f, stiffness = 600f), label = "check scale")
+    val checkDesc = if (checked) stringResource(R.string.ah_attended_undo_a11y) else stringResource(R.string.ah_check_in_a11y)
+    val checkState = if (checked) stringResource(R.string.home_checked_in) else stringResource(R.string.ah_not_checked_in)
     Box(contentAlignment = Alignment.Center) {
         Surface(onClick = { if (!checked) { burst++; haptics.confirm() }; toggle(!checked) }, shape = CircleShape,
             color = if (checked) ink else ink.copy(alpha = .12f), contentColor = if (checked) subjectForeground(ink) else ink,
             border = if (checked) null else BorderStroke(1.5.dp, ink.copy(alpha = .5f)),
             modifier = Modifier.size(40.dp).graphicsLayer { scaleX = scale; scaleY = scale }.semantics {
-                contentDescription = if (checked) "Attended. Undo check-in" else "Check in as attended"; stateDescription = if (checked) "Checked in" else "Not checked in" }) {
+                contentDescription = checkDesc; stateDescription = checkState }) {
             Box(contentAlignment = Alignment.Center) { Icon(if (checked) Icons.Outlined.Check else Icons.Outlined.TaskAlt, null, Modifier.size(22.dp)) }
         }
     }
@@ -810,9 +830,12 @@ private fun CheckInButton(checked: Boolean, ink: Color, toggle: (Boolean) -> Uni
 @Composable
 fun StreakChip(summary: Progress.Summary, open: () -> Unit) {
     val active = summary.streak > 0 && !summary.paused
+    val pausedPart = if (summary.paused) stringResource(R.string.ah_comma_paused) else ""
+    val xpPart = if (summary.xpToday > 0) stringResource(R.string.ah_comma_xp_today, summary.xpToday) else ""
+    val streakDesc = stringResource(R.string.ah_streak_chip_a11y, summary.streak, pausedPart, xpPart, summary.level)
     Surface(onClick = open, shape = CircleShape, color = if (active) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         contentColor = if (active) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.semantics { contentDescription = "${summary.streak}-day streak" + (if (summary.paused) ", paused" else "") + (if (summary.xpToday > 0) ", ${summary.xpToday} XP today" else "") + ", level ${summary.level}. Open progress" }) {
+        modifier = Modifier.semantics { contentDescription = streakDesc }) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Icon(Icons.Outlined.LocalFireDepartment, null, Modifier.size(18.dp))
             AnimatedContent(summary.streak, label = "streak", transitionSpec = { (slideInVertically { it } + fadeIn()) togetherWith (slideOutVertically { -it } + fadeOut()) }) {
@@ -826,29 +849,34 @@ fun StreakChip(summary: Progress.Summary, open: () -> Unit) {
 @Composable
 fun ProgressSheet(timetable: Timetable, today: LocalDate, dismiss: () -> Unit, freezeToday: ((Boolean) -> Unit)? = null) {
     val summary = remember(timetable, today) { Progress.summary(timetable, today) }
-    EditorSheet("Your progress", dismiss) {
+    EditorSheet(stringResource(R.string.ah_your_progress), dismiss) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Box(Modifier.size(84.dp).clip(MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("LEVEL", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                    Text(stringResource(R.string.ah_level_upper), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                     Text(summary.level.toString(), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("${summary.xp} XP", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.ah_xp_value, summary.xp), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                     StreakBonusTag(summary.multiplier)
                 }
                 val fraction by animateFloatAsState(summary.levelXp.toFloat() / summary.levelGoal, TempoMotion.spatial(), label = "level")
                 // Still waves: the bar only moves when XP actually changes.
                 LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), waveSpeed = 0.dp)
-                Text("${summary.levelGoal - summary.levelXp} XP to level ${summary.level + 1}", style = MaterialTheme.typography.bodySmall,
+                Text(stringResource(R.string.ah_xp_to_level, summary.levelGoal - summary.levelXp, summary.level + 1), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Streak" to "${summary.streak} ${if (summary.streak == 1) "day" else "days"}", "Best" to "${summary.bestStreak} ${if (summary.bestStreak == 1) "day" else "days"}",
-                "Today" to "+${summary.xpToday} XP").forEach { (label, value) ->
+            val streakDays = if (summary.streak == 1) stringResource(R.string.ah_one_day, summary.streak) else stringResource(R.string.ah_many_days, summary.streak)
+            val bestDays = if (summary.bestStreak == 1) stringResource(R.string.ah_one_day, summary.bestStreak) else stringResource(R.string.ah_many_days, summary.bestStreak)
+            listOf(
+                stringResource(R.string.profile_streak) to streakDays,
+                stringResource(R.string.ah_best) to bestDays,
+                stringResource(R.string.action_today) to "+${summary.xpToday} XP",
+            ).forEach { (label, value) ->
                 Surface(Modifier.weight(1f), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Column(Modifier.padding(14.dp)) {
                         Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -862,25 +890,25 @@ fun ProgressSheet(timetable: Timetable, today: LocalDate, dismiss: () -> Unit, f
         val lessonsToday = remember(timetable, today) { ScheduleResolver.resolve(timetable, today).any { it is ScheduleBlock.Lesson } }
         if (freezeToday != null && (lessonsToday || frozenToday) && summary.checkedInToday == 0) {
             if (frozenToday) OutlinedButton(onClick = { freezeToday(false) }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.AcUnit, null); Spacer(Modifier.width(8.dp)); Text("Unfreeze today")
+                Icon(Icons.Outlined.AcUnit, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ah_unfreeze_today))
             } else FilledTonalButton(onClick = { freezeToday(true) }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Outlined.AcUnit, null); Spacer(Modifier.width(8.dp)); Text("Freeze today")
+                Icon(Icons.Outlined.AcUnit, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ah_freeze_today))
             }
-            if (frozenToday) Text("Today won't count against your streak or bonus.",
+            if (frozenToday) Text(stringResource(R.string.ah_frozen_desc),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (summary.paused) Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
-            Text("Your streak is paused after a missed day. Check in on your next ${timetable.sessionWord} day to keep it going.", Modifier.padding(14.dp))
+            Text(stringResource(R.string.ah_streak_paused_msg, timetable.sessionWord), Modifier.padding(14.dp))
         }
-        Text("How it works", style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.ah_how_it_works), style = MaterialTheme.typography.titleMedium)
         Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
             Column(Modifier.padding(vertical = 6.dp)) {
                 listOf(
-                    Icons.Outlined.CheckCircle to ("Check in" to "+${Progress.XP_PER_CHECK_IN} XP per ${timetable.sessionWord}, +${Progress.FULL_DAY_BONUS} for a full day"),
-                    Icons.Outlined.LocalFireDepartment to ("Streaks" to "Only days with ${timetable.sessionWord}s count. One miss pauses it"),
-                    Icons.Outlined.Bolt to ("Streak bonus" to "+10% XP a day, up to ×2. A miss resets it"),
-                    Icons.Outlined.AcUnit to ("Freeze" to "Ill or away? Freeze the day to keep both"),
-                    Icons.Outlined.MilitaryTech to ("Levels" to "Just for fun. They never lock anything"),
+                    Icons.Outlined.CheckCircle to (stringResource(R.string.ah_how_checkin_title) to stringResource(R.string.ah_how_checkin_desc, Progress.XP_PER_CHECK_IN, timetable.sessionWord, Progress.FULL_DAY_BONUS)),
+                    Icons.Outlined.LocalFireDepartment to (stringResource(R.string.ah_how_streaks_title) to stringResource(R.string.ah_how_streaks_desc, timetable.sessionWord)),
+                    Icons.Outlined.Bolt to (stringResource(R.string.ah_how_bonus_title) to stringResource(R.string.ah_how_bonus_desc)),
+                    Icons.Outlined.AcUnit to (stringResource(R.string.ah_how_freeze_title) to stringResource(R.string.ah_how_freeze_desc)),
+                    Icons.Outlined.MilitaryTech to (stringResource(R.string.ah_how_levels_title) to stringResource(R.string.ah_how_levels_desc)),
                 ).forEach { (icon, text) ->
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                         Box(Modifier.size(36.dp).clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
@@ -901,8 +929,9 @@ fun ProgressSheet(timetable: Timetable, today: LocalDate, dismiss: () -> Unit, f
 @Composable
 fun StreakBonusTag(multiplier: Float, showIcon: Boolean = true) {
     if (multiplier <= 1f) return
+    val bonusDesc = stringResource(R.string.ah_bonus_a11y, "%.1f".format(multiplier))
     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.tertiary, contentColor = MaterialTheme.colorScheme.onTertiary,
-        modifier = Modifier.semantics { contentDescription = "${"%.1f".format(multiplier)} times streak bonus" }) {
+        modifier = Modifier.semantics { contentDescription = bonusDesc }) {
         Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             if (showIcon) Icon(Icons.Outlined.Bolt, null, Modifier.size(14.dp))
             Text("×${"%.1f".format(multiplier)}", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
@@ -914,11 +943,20 @@ fun peopleList(names: List<String>): String = when (names.size) {
     0 -> ""; 1 -> names[0]; 2 -> "${names[0]} and ${names[1]}"; else -> "${names[0]}, ${names[1]} and ${names.size - 2} more"
 }
 
+@Composable
+internal fun localizedPeopleList(names: List<String>): String = when (names.size) {
+    0 -> ""
+    1 -> names[0]
+    2 -> stringResource(R.string.ah_people_two, names[0], names[1])
+    else -> stringResource(R.string.ah_people_more, names[0], names[1], names.size - 2)
+}
+
 /** Overlapping initials for people who share this free, with "Alex is free too". */
 @Composable
 fun PeopleFree(names: List<String>, showText: Boolean = true, textColour: Color = Color.Unspecified) {
+    val peopleTooDesc = stringResource(R.string.ah_people_too_a11y, localizedPeopleList(names))
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = "${peopleList(names)} too" }) {
+        modifier = Modifier.semantics(mergeDescendants = true) { contentDescription = peopleTooDesc }) {
         Box {
             names.take(3).forEachIndexed { i, name ->
                 Surface(shape = CircleShape, color = personColour(name), contentColor = subjectForeground(personColour(name)),
@@ -927,7 +965,7 @@ fun PeopleFree(names: List<String>, showText: Boolean = true, textColour: Color 
                 }
             }
         }
-        if (showText) Text(if (names.size == 1) "${names[0]} too" else "${names.size} too", style = MaterialTheme.typography.labelMedium, color = textColour.takeOrElse { MaterialTheme.colorScheme.tertiary }, maxLines = 1)
+        if (showText) Text(if (names.size == 1) stringResource(R.string.ah_people_too_a11y, names[0]) else stringResource(R.string.ah_count_too, names.size), style = MaterialTheme.typography.labelMedium, color = textColour.takeOrElse { MaterialTheme.colorScheme.tertiary }, maxLines = 1)
     }
 }
 

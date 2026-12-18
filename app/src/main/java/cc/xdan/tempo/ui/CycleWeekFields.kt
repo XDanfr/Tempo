@@ -10,7 +10,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 
 @Composable
 fun CycleWeekFields(weeks: String, change: (String) -> Unit) {
@@ -18,10 +20,10 @@ fun CycleWeekFields(weeks: String, change: (String) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         listOf(1, 2, 4).forEach { suggestion ->
-            FilterChip(weeks == suggestion.toString(), { change(suggestion.toString()) }, label = { Text(if (suggestion == 1) "1 week" else "$suggestion weeks") })
+            FilterChip(weeks == suggestion.toString(), { change(suggestion.toString()) }, label = { Text(if (suggestion == 1) stringResource(R.string.cycle_one_week) else stringResource(R.string.cycle_n_weeks, suggestion)) })
         }
     }
-    OutlinedTextField(weeks, change, label = { Text("Number of weeks") }, supportingText = { Text("Choose a suggestion or enter 1–52") },
+    OutlinedTextField(weeks, change, label = { Text(stringResource(R.string.cycle_num_weeks)) }, supportingText = { Text(stringResource(R.string.cycle_num_weeks_hint)) },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
         keyboardActions = KeyboardActions(onDone = { focus.clearFocus(); keyboard?.hide() }),
         singleLine = true, modifier = Modifier.fillMaxWidth())

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { displayDate } from "../core/model";
+import { useI18n } from "../i18n";
 import {
   addPasskey,
   isWebAuthnSupported,
@@ -22,6 +23,7 @@ interface AccountFlowModalProps {
 }
 
 export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
+  const { t } = useI18n();
   const { collection, info } = useTempoStore();
   const {
     accountId,
@@ -62,7 +64,7 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
       setSessions(sessList);
     } catch (e) {
       if (!isCancelled?.()) {
-        setLocalError(e instanceof Error ? e.message : "Couldn't load passkeys and sessions.");
+        setLocalError(e instanceof Error ? e.message : t("wy_acc_load_error"));
       }
     } finally {
       if (!isCancelled?.()) setLoadingManage(false);
@@ -91,9 +93,9 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
   const copyText = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text);
-      info(`Copied ${label}`);
+      info(t("wy_acc_copied", { label }));
     } catch {
-      info("Copy failed — select and copy manually.");
+      info(t("wy_acc_copy_failed"));
     }
   };
 
@@ -103,15 +105,15 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
       <ModalSheet
         open={open}
         onClose={dismissNewRecoveryCode}
-        title="Save your recovery code"
-        subtitle="This code protects your cloud vault. You'll need it to sign in on devices where your passkey can't unlock it by itself."
+        title={t("wy_acc_save_recovery_title")}
+        subtitle={t("wy_acc_save_recovery_subtitle")}
         footer={
           <>
-            <button type="button" className="tempo-pill-btn tonal" onClick={() => void copyText(newRecoveryCodeToShow, "recovery code")}>
-              Copy code
+            <button type="button" className="tempo-pill-btn tonal" onClick={() => void copyText(newRecoveryCodeToShow, t("wy_acc_recovery_label"))}>
+              {t("wy_acc_copy_code")}
             </button>
             <button type="button" className="tempo-pill-btn" onClick={() => { dismissNewRecoveryCode(); onClose(); }}>
-              I&apos;ve saved it
+              {t("wy_acc_saved_it")}
             </button>
           </>
         }
@@ -132,7 +134,7 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
           {newRecoveryCodeToShow}
         </div>
         <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>
-          Tempo&apos;s servers never store this code. You&apos;ll need it if you sign in on another device without PRF.
+          {t("wy_acc_recovery_server_note")}
         </p>
       </ModalSheet>
     );
@@ -144,12 +146,12 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
       <ModalSheet
         open={open}
         onClose={onClose}
-        title="Unlock your cloud vault"
-        subtitle="Enter the 20-character recovery code for this account"
+        title={t("wy_acc_unlock_title")}
+        subtitle={t("wy_acc_unlock_subtitle")}
         footer={
           <>
             <button type="button" className="tempo-pill-btn outlined" onClick={() => void signOut()}>
-              Sign out
+              {t("wy_acc_sign_out")}
             </button>
             <button
               type="button"
@@ -163,7 +165,7 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
                 }
               }}
             >
-              Unlock
+              {t("wy_acc_unlock")}
             </button>
           </>
         }
@@ -174,7 +176,7 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
           </div>
         )}
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="rec-code">Recovery code</label>
+          <label className="tempo-field-label" htmlFor="rec-code">{t("wy_acc_recovery_code")}</label>
           <input
             id="rec-code"
             className="tempo-input"
@@ -194,8 +196,8 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
       <ModalSheet
         open={open}
         onClose={onClose}
-        title="Tempo Account"
-        subtitle="Optional passkey sync & end-to-end encrypted backup"
+        title={t("wy_acc_modal_title")}
+        subtitle={t("wy_acc_modal_subtitle")}
       >
         {combinedError && (
           <div style={{ padding: "8px 12px", borderRadius: 12, background: "var(--md-sys-color-error-container)", color: "var(--md-sys-color-on-error-container)", fontSize: 13 }}>
@@ -204,19 +206,19 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
         )}
         {!webAuthnReady && (
           <div style={{ padding: "10px 12px", borderRadius: 12, background: "var(--md-sys-color-error-container)", color: "var(--md-sys-color-on-error-container)", fontSize: 13 }}>
-            WebAuthn passkeys are not available in this browser context.
+            {t("wy_acc_webauthn_unavailable")}
           </div>
         )}
         <p className="tempo-muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
-          Your timetables, share tokens, and friend keys are encrypted on your device before reaching Tempo&apos;s EU servers. No passwords or email required.
+          {t("wy_acc_privacy_desc")}
         </p>
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="acc-name">Display name (for your passkey)</label>
+          <label className="tempo-field-label" htmlFor="acc-name">{t("wy_acc_display_name_label")}</label>
           <input
             id="acc-name"
             className="tempo-input"
             maxLength={40}
-            placeholder="Your name…"
+            placeholder={t("wy_acc_your_name_placeholder")}
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
           />
@@ -232,7 +234,7 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
               if (ok && !st.newRecoveryCodeToShow && !st.accountError) onClose();
             }}
           >
-            {syncing ? "Working…" : "Create passkey account"}
+            {syncing ? t("wy_acc_working") : t("wy_acc_create_passkey_account")}
           </button>
           <button
             type="button"
@@ -244,7 +246,7 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
               if (ok && st.vaultKey && !st.newRecoveryCodeToShow && !st.accountError) onClose();
             }}
           >
-            Sign in with passkey
+            {t("wy_acc_sign_in_passkey")}
           </button>
         </div>
       </ModalSheet>
@@ -258,12 +260,12 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
       <ModalSheet
         open={open}
         onClose={onClose}
-        title="Unlock your cloud vault"
-        subtitle="One more step on your phone"
+        title={t("wy_acc_unlock_title")}
+        subtitle={t("wy_acc_unlock_phone_subtitle")}
         footer={
           <>
             <button type="button" className="tempo-pill-btn outlined" onClick={() => void signOut()}>
-              Sign out
+              {t("wy_acc_sign_out")}
             </button>
             <button
               type="button"
@@ -273,20 +275,16 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
                 await signIn();
               }}
             >
-              {syncing ? "Working…" : "Sign in again"}
+              {syncing ? t("wy_acc_working") : t("wy_acc_sign_in_again")}
             </button>
           </>
         }
       >
         <p className="tempo-muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
-          Your timetable is locked with your passkey, but this sign-in couldn&apos;t unlock it —
-          signing in by scanning a QR code doesn&apos;t pass the encryption secret across, and this
-          account doesn&apos;t have a recovery code yet.
+          {t("wy_acc_qr_locked_p1")}
         </p>
         <p className="tempo-muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
-          Open Tempo on your phone, go to <strong>Profile → account &amp; security</strong>, create a
-          recovery code, then sign in here again and enter it. Your timetable itself is safe — nothing
-          has been changed or overwritten.
+          {t("wy_acc_qr_locked_p2_prefix")}<strong>{t("wy_acc_qr_locked_p2_bold")}</strong>{t("wy_acc_qr_locked_p2_suffix")}
         </p>
       </ModalSheet>
     );
@@ -297,8 +295,8 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
     <ModalSheet
       open={open}
       onClose={onClose}
-      title="Account & security"
-      subtitle={`Account ID: ${accountId.slice(0, 8)}…`}
+      title={t("wy_acc_security_title")}
+      subtitle={t("wy_acc_account_id", { id: accountId.slice(0, 8) })}
       maxWidth={580}
     >
       {combinedError && (
@@ -309,7 +307,7 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
 
       {/* Passkeys */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-        <strong style={{ fontSize: 15 }}>Passkeys ({passkeys.length})</strong>
+        <strong style={{ fontSize: 15 }}>{t("wy_acc_passkeys_count", { count: passkeys.length })}</strong>
         <button
           type="button"
           className="tempo-choice-chip"
@@ -319,14 +317,14 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
             setLocalError(null);
             try {
               await addPasskey(accountId, vaultKey);
-              info("Added passkey");
+              info(t("wy_acc_added_passkey"));
               await refreshManageLists();
             } catch (e) {
-              setLocalError(e instanceof Error ? e.message : "Could not add passkey.");
+              setLocalError(e instanceof Error ? e.message : t("wy_acc_add_passkey_error"));
             }
           }}
         >
-          + Add passkey
+          {t("wy_acc_add_passkey")}
         </button>
       </div>
 
@@ -334,10 +332,10 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
         {passkeys.map((pk) => (
           <div key={pk.id} className="tempo-settings-row" style={{ cursor: "default" }}>
             <div>
-              <div style={{ fontWeight: 600 }}>{pk.label || "Passkey"}</div>
+              <div style={{ fontWeight: 600 }}>{pk.label || t("wy_acc_passkey_fallback")}</div>
               <div className="tempo-muted" style={{ fontSize: 12 }}>
-                Added {displayDate(new Date(pk.createdAt).toISOString().slice(0, 10))}
-                {pk.hasWrappedVault ? " · PRF vault unlock" : ""}
+                {t("wy_acc_added_date", { date: displayDate(new Date(pk.createdAt).toISOString().slice(0, 10)) })}
+                {pk.hasWrappedVault ? t("wy_acc_prf_unlock") : ""}
               </div>
             </div>
             {passkeys.length > 1 && (
@@ -347,14 +345,14 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
                 onClick={async () => {
                   try {
                     await removePasskey(pk.id);
-                    info("Removed passkey");
+                    info(t("wy_acc_removed_passkey"));
                     await refreshManageLists();
                   } catch (e) {
-                    setLocalError(e instanceof Error ? e.message : "Could not remove passkey.");
+                    setLocalError(e instanceof Error ? e.message : t("wy_acc_remove_passkey_error"));
                   }
                 }}
               >
-                Remove
+                {t("wy_acc_remove")}
               </button>
             )}
           </div>
@@ -365,9 +363,9 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
       {vaultKey && (
         <div className="tempo-settings-row" style={{ cursor: "default" }}>
           <div>
-            <div style={{ fontWeight: 600 }}>Recovery code</div>
+            <div style={{ fontWeight: 600 }}>{t("wy_acc_recovery_code")}</div>
             <div className="tempo-muted" style={{ fontSize: 12 }}>
-              Generates a new 20-character backup code for unlocking without PRF
+              {t("wy_acc_recovery_desc")}
             </div>
           </div>
           <button
@@ -378,18 +376,18 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
                 const code = await regenerateRecoveryCode(accountId, vaultKey);
                 setNewRecoveryCodeToShow(code);
               } catch (e) {
-                setLocalError(e instanceof Error ? e.message : "Could not generate recovery code.");
+                setLocalError(e instanceof Error ? e.message : t("wy_acc_recovery_error"));
               }
             }}
           >
-            New code
+            {t("wy_acc_new_code")}
           </button>
         </div>
       )}
 
       {/* Sessions */}
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 6 }}>
-        <strong style={{ fontSize: 15 }}>Signed-in devices ({sessions.length})</strong>
+        <strong style={{ fontSize: 15 }}>{t("wy_acc_devices_count", { count: sessions.length })}</strong>
         {sessions.length > 1 && (
           <button
             type="button"
@@ -397,14 +395,14 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
             onClick={async () => {
               try {
                 await revokeOtherSessions();
-                info("Signed out other devices");
+                info(t("wy_acc_signed_out_others"));
                 await refreshManageLists();
               } catch (e) {
-                setLocalError(e instanceof Error ? e.message : "Could not revoke sessions.");
+                setLocalError(e instanceof Error ? e.message : t("wy_acc_revoke_sessions_error"));
               }
             }}
           >
-            Sign out others
+            {t("wy_acc_sign_out_others")}
           </button>
         )}
       </div>
@@ -414,10 +412,12 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
           <div key={s.id} className="tempo-settings-row" style={{ cursor: "default" }}>
             <div>
               <div style={{ fontWeight: 600 }}>
-                {s.deviceName} {s.current ? "· This device" : ""}
+                {s.deviceName} {s.current ? t("wy_acc_this_device") : ""}
               </div>
               <div className="tempo-muted" style={{ fontSize: 12 }}>
-                Last active {s.lastUsedAt ? displayDate(new Date(s.lastUsedAt).toISOString().slice(0, 10)) : "recently"}
+                {t("wy_acc_last_active", {
+                  when: s.lastUsedAt ? displayDate(new Date(s.lastUsedAt).toISOString().slice(0, 10)) : t("wy_acc_recently"),
+                })}
               </div>
             </div>
             {!s.current && (
@@ -429,11 +429,11 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
                     await revokeSession(s.id);
                     await refreshManageLists();
                   } catch (e) {
-                    setLocalError(e instanceof Error ? e.message : "Could not revoke session.");
+                    setLocalError(e instanceof Error ? e.message : t("wy_acc_revoke_session_error"));
                   }
                 }}
               >
-                Revoke
+                {t("wy_acc_revoke")}
               </button>
             )}
           </div>
@@ -450,17 +450,17 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
             onClose();
           }}
         >
-          Sign out
+          {t("wy_acc_sign_out")}
         </button>
 
         {!confirmDelete ? (
           <button type="button" className="tempo-pill-btn danger" onClick={() => setConfirmDelete(true)}>
-            Delete account
+            {t("wy_acc_delete_account")}
           </button>
         ) : (
           <div style={{ display: "flex", gap: 8 }}>
             <button type="button" className="tempo-pill-btn outlined" onClick={() => setConfirmDelete(false)}>
-              Cancel
+              {t("action_cancel")}
             </button>
             <button
               type="button"
@@ -471,7 +471,7 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
                 onClose();
               }}
             >
-              Confirm delete forever
+              {t("wy_acc_confirm_delete_forever")}
             </button>
           </div>
         )}

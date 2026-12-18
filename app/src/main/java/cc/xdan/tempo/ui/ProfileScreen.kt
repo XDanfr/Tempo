@@ -77,14 +77,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cc.xdan.tempo.R
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.subjectForeground
+import cc.xdan.tempo.i18n.labelRes
+import cc.xdan.tempo.i18n.weekdayShortRes
 import cc.xdan.tempo.model.ProgressMode
 import cc.xdan.tempo.model.Timetable
 import cc.xdan.tempo.model.TimetableCollection
@@ -193,13 +197,13 @@ fun ProfileScreen(
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        profileName.ifBlank { "Add your name" },
+                                        profileName.ifBlank { stringResource(R.string.ap_profile_add_name) },
                                         style = MaterialTheme.typography.headlineSmall,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Icon(Icons.Outlined.Edit, "Edit name", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Icon(Icons.Outlined.Edit, stringResource(R.string.ap_profile_edit_name), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             ExpressiveSurface(
@@ -213,11 +217,13 @@ fun ProfileScreen(
                                 shape = CircleShape,
                                 color = Color.Transparent,
                             ) {
+                                val levelText = stringResource(R.string.profile_level, summary.level)
+                                val badgesText = stringResource(R.string.ap_profile_badges_count, unlocked.size)
                                 Text(
                                     buildString {
                                         if (!headerHandle.isNullOrBlank()) append("@$headerHandle · ")
-                                        if (timetable.progress == ProgressMode.STREAKS) append("Level ${summary.level} · ")
-                                        append("${unlocked.size} badges")
+                                        if (timetable.progress == ProgressMode.STREAKS) append("$levelText · ")
+                                        append(badgesText)
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.primary,
@@ -239,7 +245,7 @@ fun ProfileScreen(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Icon(Icons.Outlined.Palette, null, Modifier.size(16.dp))
-                        Text("Themes", style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.ap_profile_themes), style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }
@@ -254,12 +260,12 @@ fun ProfileScreen(
                     Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
-                                "+${summary.xpToday} XP today",
+                                stringResource(R.string.ap_profile_xp_today, summary.xpToday),
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,
                             )
-                            Text("Level ${summary.level}", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.profile_level, summary.level), style = MaterialTheme.typography.titleMedium)
                         }
                         val fraction by animateFloatAsState(
                             summary.levelXp.toFloat() / summary.levelGoal,
@@ -274,7 +280,7 @@ fun ProfileScreen(
                             trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
                         )
                         Text(
-                            "${summary.levelGoal - summary.levelXp} XP to level ${summary.level + 1} · Best streak ${summary.bestStreak} days",
+                            stringResource(R.string.ap_profile_xp_best_streak, summary.levelGoal - summary.levelXp, summary.level + 1, summary.bestStreak),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -293,8 +299,8 @@ fun ProfileScreen(
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Outlined.LocalFireDepartment, null, tint = MaterialTheme.colorScheme.primary)
-                            Text("${summary.streak} days", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("Current streak", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.ap_profile_days_count, summary.streak), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.ap_profile_current_streak), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Surface(
@@ -305,8 +311,8 @@ fun ProfileScreen(
                     ) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Outlined.MilitaryTech, null, tint = meetupTeal())
-                            Text("${unlocked.size} of ${Achievement.entries.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("Achievements", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.ap_profile_of_count, unlocked.size, Achievement.entries.size), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.profile_achievements), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -319,7 +325,7 @@ fun ProfileScreen(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Outlined.Schedule, null, tint = MaterialTheme.colorScheme.secondary)
                             Text(durationLabel(weeklyMinutes), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("Scheduled this week", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.ap_profile_scheduled_week), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                     Surface(
@@ -330,7 +336,7 @@ fun ProfileScreen(
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Icon(Icons.Outlined.NearMe, null, tint = MaterialTheme.colorScheme.tertiary)
                             Text("${timetable.checkIns.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("Total check-ins", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.ap_profile_total_checkins), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -343,9 +349,9 @@ fun ProfileScreen(
             Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Achievements", style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.profile_achievements), style = MaterialTheme.typography.titleMedium)
                         TextButton(onClick = { showAllAchievements = true }) {
-                            Text("View all ${Achievement.entries.size} →")
+                            Text(stringResource(R.string.ap_profile_view_all, Achievement.entries.size))
                         }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -359,11 +365,11 @@ fun ProfileScreen(
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     AchievementBadge(achievement, done, size = 44.dp)
                                     Text(
-                                        if (done) "Latest" else "Up next",
+                                        if (done) stringResource(R.string.ap_profile_latest) else stringResource(R.string.home_up_next),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (done) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    Text(achievement.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(stringResource(achievement.titleRes), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -377,37 +383,38 @@ fun ProfileScreen(
         }
 
         item(key = "settings") {
+            val appearance = collection?.ownAppearance ?: timetable.appearance
+            val presetText = stringResource(appearance.selectedPreset.labelRes())
+            val modeText = stringResource(appearance.mode.labelRes())
+            val daysText = timetable.days.sortedBy { it.day }.let { days ->
+                if (days.isEmpty()) stringResource(R.string.action_off) else days.map { stringResource(weekdayShortRes(it.day)) }.joinToString(" ")
+            }
+            val progressText = stringResource((collection?.progressMode ?: timetable.progress).labelRes())
             Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Settings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 4.dp))
+                    Text(stringResource(R.string.nav_settings), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 4.dp))
                     YouSettingsRow(
                         icon = Icons.Outlined.Palette,
-                        title = "Appearance",
-                        subtitle = "${(collection?.ownAppearance ?: timetable.appearance).selectedPreset.label()} · ${(collection?.ownAppearance ?: timetable.appearance).mode.name.lowercase().replaceFirstChar { it.titlecase() }}",
+                        title = stringResource(R.string.settings_appearance),
+                        subtitle = "$presetText · $modeText",
                         onClick = { openSettings(SettingsPage.APPEARANCE) },
                     )
                     YouSettingsRow(
                         icon = Icons.Outlined.DateRange,
-                        title = "Dates, weeks & day hours",
-                        subtitle = timetable.days.sortedBy { it.day }.let { days ->
-                            if (days.isEmpty()) "Off" else days.joinToString(" ") { weekdayNames[it.day - 1].take(3) }
-                        },
+                        title = stringResource(R.string.ap_profile_dates_hours),
+                        subtitle = daysText,
                         onClick = { openSettings(SettingsPage.HOURS) },
                     )
                     YouSettingsRow(
                         icon = Icons.Outlined.Celebration,
-                        title = "Progress & celebrations",
-                        subtitle = when (collection?.progressMode ?: timetable.progress) {
-                            ProgressMode.OFF -> "Off"
-                            ProgressMode.CELEBRATIONS -> "Celebrations"
-                            ProgressMode.STREAKS -> "Streaks & XP"
-                        },
+                        title = stringResource(R.string.ap_profile_progress_celebrations),
+                        subtitle = progressText,
                         onClick = { openSettings(SettingsPage.CELEBRATIONS) },
                     )
                     YouSettingsRow(
                         icon = Icons.Outlined.SystemUpdate,
-                        title = "All settings & updates",
-                        subtitle = "Periods, exceptions, holidays & app info",
+                        title = stringResource(R.string.ap_profile_all_settings),
+                        subtitle = stringResource(R.string.ap_profile_all_settings_desc),
                         onClick = { openSettings(null) },
                     )
                 }
@@ -449,17 +456,17 @@ fun ProfileScreen(
 
     if (editing) AlertDialog(
         onDismissRequest = { editing = false },
-        title = { Text("Your name") },
+        title = { Text(stringResource(R.string.share_your_name)) },
         text = {
             OutlinedTextField(
                 draft,
                 { draft = it.take(40) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
-                supportingText = { Text("Shown to people you share with. Stays on this device.") },
+                supportingText = { Text(stringResource(R.string.ap_profile_name_hint)) },
             )
         },
-        confirmButton = { Button(onClick = { setProfileName(draft); editing = false }) { Text("Save") } },
+        confirmButton = { Button(onClick = { setProfileName(draft); editing = false }) { Text(stringResource(R.string.action_save)) } },
     )
 }
 
@@ -507,12 +514,12 @@ private fun AllAchievementsDialog(
                 TopAppBar(
                     title = {
                         Column {
-                            Text("Achievements")
-                            Text("${unlocked.size} of ${Achievement.entries.size} unlocked", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(R.string.profile_achievements))
+                            Text(stringResource(R.string.ap_ach_unlocked_count, unlocked.size, Achievement.entries.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
                     },
                     navigationIcon = {
-                        IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                        IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back)) }
                     },
                     actions = {
                         Surface(
@@ -521,7 +528,7 @@ private fun AllAchievementsDialog(
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.padding(end = 12.dp),
                         ) {
-                            Text("Level $level", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
+                            Text(stringResource(R.string.profile_level, level), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp))
                         }
                     },
                 )
@@ -547,8 +554,8 @@ private fun AllAchievementsDialog(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             AchievementBadge(achievement, done, size = 56.dp)
-                            Text(achievement.title, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 2)
-                            Text(achievement.detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
+                            Text(stringResource(achievement.titleRes), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 2)
+                            Text(stringResource(achievement.detailRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
                         }
                     }
                 }
@@ -559,27 +566,27 @@ private fun AllAchievementsDialog(
     opened?.let { achievement ->
         val done = achievement in unlocked
         val progress = remember(timetable, achievement) { achievementProgress(achievement, timetable) }
-        EditorSheet(achievement.title, { opened = null }) {
+        EditorSheet(stringResource(achievement.titleRes), { opened = null }) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AchievementBadge(achievement, done, size = 88.dp) }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(achievement.detail, textAlign = TextAlign.Center)
+                Text(stringResource(achievement.detailRes), textAlign = TextAlign.Center)
                 val showXp = timetable.progress == ProgressMode.STREAKS
-                if (done) Text(
-                    buildString {
-                        append("Unlocked ")
-                        append(java.time.Instant.ofEpochMilli(unlocked.getValue(achievement)).atZone(java.time.ZoneId.systemDefault()).toLocalDate().let { friendlyDate(it) })
-                        if (showXp) append(" · +${Achievements.XP} XP")
-                    },
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    textAlign = TextAlign.Center,
-                )
+                if (done) {
+                    val dateText = java.time.Instant.ofEpochMilli(unlocked.getValue(achievement)).atZone(java.time.ZoneId.systemDefault()).toLocalDate().let { friendlyDate(it) }
+                    Text(
+                        if (showXp) stringResource(R.string.ap_ach_unlocked_on_xp, dateText, Achievements.XP)
+                        else stringResource(R.string.ap_ach_unlocked_on, dateText),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                    )
+                }
                 else {
                     progress?.let { (have, need) ->
                         LinearWavyProgressIndicator(progress = { have.coerceAtMost(need).toFloat() / need }, modifier = Modifier.fillMaxWidth(), waveSpeed = 0.dp)
-                        Text("${have.coerceAtMost(need)} of $need", style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.ap_profile_of_count, have.coerceAtMost(need), need), style = MaterialTheme.typography.labelLarge)
                     }
-                    if (showXp) Text("Worth ${Achievements.XP} XP", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (showXp) Text(stringResource(R.string.ap_ach_worth_xp, Achievements.XP), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -638,18 +645,18 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
                     Column(Modifier.weight(1f)) {
                         Text(
                             when {
-                                account == null -> "Tempo account"
-                                account.vaultKey == null -> "Cloud saving is off"
-                                else -> "Saved to your account"
+                                account == null -> stringResource(R.string.ap_account_title)
+                                account.vaultKey == null -> stringResource(R.string.ap_account_cloud_off)
+                                else -> stringResource(R.string.ap_account_saved)
                             },
                             style = MaterialTheme.typography.titleMedium,
                         )
                         Text(
                             when {
-                                account == null -> "Optional. Sign in with a passkey to save your timetables and use Meet-ups."
-                                account.vaultKey == null -> "Sign in again on this phone to unlock your saved timetables."
-                                synced > 0 -> "Encrypted on this phone · last saved ${java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(synced))}"
-                                else -> "Encrypted on this phone before saving."
+                                account == null -> stringResource(R.string.ap_account_signed_out_desc)
+                                account.vaultKey == null -> stringResource(R.string.ap_account_cloud_off_desc)
+                                synced > 0 -> stringResource(R.string.ap_account_last_saved, java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(synced)))
+                                else -> stringResource(R.string.ap_account_encrypted_desc)
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -667,16 +674,16 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
                             modifier = squishWeight(createPress, base = 1.65f),
                             interactionSource = createPress,
                             contentPadding = PaddingValues(horizontal = 12.dp),
-                        ) { Text("Create account", maxLines = 1, softWrap = false) }
+                        ) { Text(stringResource(R.string.ap_account_create), maxLines = 1, softWrap = false) }
                         OutlinedButton(
                             onClick = flow::signInAccount,
                             modifier = squishWeight(signInPress, base = 1f),
                             interactionSource = signInPress,
                             contentPadding = PaddingValues(horizontal = 12.dp),
-                        ) { Text("Sign in", maxLines = 1, softWrap = false) }
+                        ) { Text(stringResource(R.string.ap_account_sign_in), maxLines = 1, softWrap = false) }
                     }
                 } else {
-                    if (account.vaultKey == null) Button(onClick = flow::signInAccount, modifier = Modifier.fillMaxWidth()) { Text("Unlock cloud saving") }
+                    if (account.vaultKey == null) Button(onClick = flow::signInAccount, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ap_account_unlock_cloud)) }
                     Surface(
                         onClick = { editingHandle = true },
                         shape = RoundedCornerShape(18.dp),
@@ -689,9 +696,9 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
                         ) {
                             Icon(Icons.Outlined.AlternateEmail, null, tint = MaterialTheme.colorScheme.primary)
                             Column(Modifier.weight(1f)) {
-                                Text("Handle", style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(R.string.ap_account_handle), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    myHandle?.let { "@$it · Visible to friends" } ?: "Set a @handle so friends can add you",
+                                    myHandle?.let { stringResource(R.string.ap_account_handle_visible, it) } ?: stringResource(R.string.ap_account_handle_empty),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -713,9 +720,9 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
                         ) {
                             Icon(Icons.Outlined.Key, null, tint = MaterialTheme.colorScheme.primary)
                             Column(Modifier.weight(1f)) {
-                                Text("Passkeys & devices", style = MaterialTheme.typography.titleSmall)
+                                Text(stringResource(R.string.ap_account_security_title), style = MaterialTheme.typography.titleSmall)
                                 Text(
-                                    "Add passkeys, rotate recovery code, or sign out other devices",
+                                    stringResource(R.string.ap_account_security_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -736,12 +743,12 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
                                 }
                             },
                             modifier = Modifier.weight(1f),
-                        ) { Text("Sign out") }
+                        ) { Text(stringResource(R.string.ap_account_sign_out)) }
                         TextButton(
                             onClick = { confirmDelete = true },
                             modifier = Modifier.weight(1f),
                             colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        ) { Text("Delete account") }
+                        ) { Text(stringResource(R.string.ap_account_delete)) }
                     }
                 }
             }
@@ -765,11 +772,8 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
             onDismiss = { managingSecurity = false },
         )
     }
-    if (confirmDelete) EditorSheet("Delete your account?", { confirmDelete = false }) {
-        Text(
-            "This removes your profile, your saved timetables in the cloud and every link your account owns, straight away. Friends' copies of your timetables disappear the next time they open Tempo. " +
-                "Your timetables stay on this phone. Remove the passkey from your password manager afterwards if you like.",
-        )
+    if (confirmDelete) EditorSheet(stringResource(R.string.ap_account_delete_confirm_title), { confirmDelete = false }) {
+        Text(stringResource(R.string.ap_account_delete_confirm_body))
         Button(
             onClick = {
                 val signedIn = account!!
@@ -786,7 +790,7 @@ private fun AccountCard(profileName: String, timetable: Timetable, achievements:
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = MaterialTheme.colorScheme.onError),
         ) {
-            Text("Delete account")
+            Text(stringResource(R.string.ap_account_delete))
         }
     }
 }
@@ -811,7 +815,7 @@ private fun AccountSecuritySheet(account: cc.xdan.tempo.account.SignedIn, onDism
                 passkeys = cc.xdan.tempo.account.Accounts.passkeys(account).passkeys
                 sessions = cc.xdan.tempo.account.Accounts.sessions(account)
             } catch (e: Exception) {
-                error = e.message ?: "Couldn't load security settings"
+                error = e.message ?: context.getString(R.string.ap_account_sec_load_error)
             } finally {
                 busy = false
             }
@@ -820,27 +824,27 @@ private fun AccountSecuritySheet(account: cc.xdan.tempo.account.SignedIn, onDism
 
     LaunchedEffect(account.accountId) { reload() }
 
-    EditorSheet("Passkeys & devices", onDismiss) {
+    EditorSheet(stringResource(R.string.ap_account_security_title), onDismiss) {
         error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         newRecoveryCode?.let { code ->
             Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("New recovery code (save this now)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.ap_account_sec_new_code_label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                     Text(code, style = MaterialTheme.typography.titleMedium, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace, fontWeight = FontWeight.Bold)
-                    OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(code)) }, modifier = Modifier.fillMaxWidth()) { Text("Copy code") }
+                    OutlinedButton(onClick = { clipboard.setText(androidx.compose.ui.text.AnnotatedString(code)) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ap_account_sec_copy_code)) }
                 }
             }
         }
         if (busy) {
             LoadingIndicator(Modifier.size(32.dp).align(Alignment.CenterHorizontally))
         } else {
-            Text("Passkeys", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.ap_account_sec_passkeys), style = MaterialTheme.typography.titleSmall)
             passkeys.forEach { pk ->
                 Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(pk.label ?: "Passkey", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(if (pk.hasWrappedVault) "Unlocks vault automatically" else "Requires recovery code", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(pk.label ?: stringResource(R.string.ap_account_sec_passkey), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(if (pk.hasWrappedVault) stringResource(R.string.ap_account_sec_unlocks_auto) else stringResource(R.string.ap_account_sec_requires_code), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (passkeys.size > 1) {
                             TextButton(onClick = {
@@ -850,11 +854,11 @@ private fun AccountSecuritySheet(account: cc.xdan.tempo.account.SignedIn, onDism
                                         cc.xdan.tempo.account.Accounts.removePasskey(account, pk.id)
                                         reload()
                                     } catch (e: Exception) {
-                                        error = e.message ?: "Couldn't remove passkey"
+                                        error = e.message ?: context.getString(R.string.ap_account_sec_remove_pk_error)
                                         busy = false
                                     }
                                 }
-                            }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
+                            }) { Text(stringResource(R.string.ap_account_sec_remove), color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }
@@ -872,13 +876,13 @@ private fun AccountSecuritySheet(account: cc.xdan.tempo.account.SignedIn, onDism
                                 if (!e.cancelled) error = e.message
                                 busy = false
                             } catch (e: Exception) {
-                                error = e.message ?: "Couldn't add passkey"
+                                error = e.message ?: context.getString(R.string.ap_account_sec_add_pk_error)
                                 busy = false
                             }
                         }
                     },
                     modifier = Modifier.weight(1f),
-                ) { Text("Add passkey") }
+                ) { Text(stringResource(R.string.ap_account_sec_add_passkey)) }
                 if (account.vaultKey != null) {
                     OutlinedButton(
                         onClick = {
@@ -887,25 +891,25 @@ private fun AccountSecuritySheet(account: cc.xdan.tempo.account.SignedIn, onDism
                                 try {
                                     newRecoveryCode = cc.xdan.tempo.account.Accounts.regenerateRecoveryCode(account)
                                 } catch (e: Exception) {
-                                    error = e.message ?: "Couldn't generate recovery code"
+                                    error = e.message ?: context.getString(R.string.ap_account_sec_gen_code_error)
                                 } finally {
                                     busy = false
                                 }
                             }
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("New recovery code") }
+                    ) { Text(stringResource(R.string.ap_account_sec_new_recovery_code)) }
                 }
             }
             Spacer(Modifier.size(4.dp))
-            Text("Signed-in devices", style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.ap_account_sec_devices), style = MaterialTheme.typography.titleSmall)
             sessions.forEach { sess ->
                 Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(if (sess.current) "${sess.deviceName} (This device)" else sess.deviceName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(if (sess.current) stringResource(R.string.ap_account_sec_this_device, sess.deviceName) else sess.deviceName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             val date = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(sess.lastUsedAt.takeIf { it > 0 } ?: sess.createdAt))
-                            Text("Last active $date", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(stringResource(R.string.ap_account_sec_last_active, date), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         if (!sess.current) {
                             TextButton(onClick = {
@@ -915,11 +919,11 @@ private fun AccountSecuritySheet(account: cc.xdan.tempo.account.SignedIn, onDism
                                         cc.xdan.tempo.account.Accounts.revokeSession(account, sess.id)
                                         reload()
                                     } catch (e: Exception) {
-                                        error = e.message ?: "Couldn't sign out device"
+                                        error = e.message ?: context.getString(R.string.ap_account_sec_signout_dev_error)
                                         busy = false
                                     }
                                 }
-                            }) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
+                            }) { Text(stringResource(R.string.ap_account_sign_out), color = MaterialTheme.colorScheme.error) }
                         }
                     }
                 }

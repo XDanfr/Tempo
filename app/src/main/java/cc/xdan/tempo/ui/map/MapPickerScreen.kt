@@ -66,10 +66,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.ui.Button
 import cc.xdan.tempo.ui.IconButton
 import cc.xdan.tempo.ui.Surface
@@ -85,7 +87,7 @@ internal fun readLastCoarseLocation(context: Context): MapPlace? {
     val providers = listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER)
     val best: Location = providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
         .maxByOrNull { it.time } ?: return null
-    return MapPlace("you", "Current area", best.latitude, best.longitude)
+    return MapPlace("you", context.getString(R.string.as_current_area), best.latitude, best.longitude)
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -143,14 +145,14 @@ fun MapPickerScreen(
         scope.launch {
             try {
                 searchResults = searchPlaces(text, nearby = reference)
-                if (searchResults.isEmpty()) searchError = "No places found near here"
+                if (searchResults.isEmpty()) searchError = context.getString(R.string.as_no_places_found)
                 else if (selected == null || searchResults.none { it.id == selected?.id }) {
                     selected = searchResults.minByOrNull {
                         distanceMetres(reference.latitude, reference.longitude, it.latitude, it.longitude)
                     }
                 }
             } catch (_: Exception) {
-                searchError = "Search failed — check your connection and try again"
+                searchError = context.getString(R.string.as_search_failed)
             } finally {
                 isSearching = false
             }
@@ -175,10 +177,10 @@ fun MapPickerScreen(
                     modifier = Modifier.size(40.dp),
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                     }
                 }
-                Text("Pick a spot", style = MaterialTheme.typography.headlineSmall)
+                Text(stringResource(R.string.as_pick_a_spot), style = MaterialTheme.typography.headlineSmall)
                 Surface(
                     onClick = { selected?.let(onPlacePicked) },
                     enabled = selected != null,
@@ -187,7 +189,7 @@ fun MapPickerScreen(
                     contentColor = if (selected != null) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                 ) {
                     Text(
-                        "Use spot",
+                        stringResource(R.string.as_use_spot),
                         style = MaterialTheme.typography.labelLarge,
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                     )
@@ -205,7 +207,7 @@ fun MapPickerScreen(
                 ) {
                     Icon(Icons.Outlined.PinDrop, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(selected?.let { "Select ${it.name}" } ?: "Select a place", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(selected?.let { stringResource(R.string.as_select_place_name, it.name) } ?: stringResource(R.string.as_select_a_place), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         },
@@ -230,7 +232,7 @@ fun MapPickerScreen(
                         Box(Modifier.weight(1f)) {
                             if (query.isEmpty()) {
                                 Text(
-                                    "Search nearby places",
+                                    stringResource(R.string.as_search_nearby_places),
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -255,7 +257,7 @@ fun MapPickerScreen(
                             color = MaterialTheme.colorScheme.surfaceContainer,
                         ) {
                             Text(
-                                if (deviceLocation != null) "GPS active" else "Nearby first",
+                                if (deviceLocation != null) stringResource(R.string.as_gps_active) else stringResource(R.string.as_nearby_first),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = meetupTeal(),
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -284,7 +286,7 @@ fun MapPickerScreen(
                                 onMapTap = { lat, lng ->
                                     selected = MapPlace(
                                         id = "pin:%.4f,%.4f".format(lat, lng),
-                                        name = "Pinned spot",
+                                        name = context.getString(R.string.as_pinned_spot),
                                         latitude = lat,
                                         longitude = lng,
                                         detail = "%.4f, %.4f".format(lat, lng),
@@ -322,7 +324,7 @@ fun MapPickerScreen(
                                 modifier = Modifier.size(36.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Outlined.MyLocation, "Recenter map", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                                    Icon(Icons.Outlined.MyLocation, stringResource(R.string.as_recenter_map), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -358,7 +360,7 @@ fun MapPickerScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        "Favourite spots",
+                        stringResource(R.string.as_favourite_spots),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -373,7 +375,7 @@ fun MapPickerScreen(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Icon(Icons.Outlined.Edit, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
-                            Text("Edit", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(R.string.action_edit), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
@@ -382,7 +384,7 @@ fun MapPickerScreen(
             item(key = "favRow") {
                 if (savedSpots.isEmpty()) {
                     Text(
-                        "Star any search result below to save favourite meet-up spots.",
+                        stringResource(R.string.as_star_result_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -440,7 +442,7 @@ fun MapPickerScreen(
 
             item(key = "resultsHeader") {
                 Text(
-                    if (query.isBlank()) "Saved & closest spots" else "Closest results for \"${query.trim()}\"",
+                    if (query.isBlank()) stringResource(R.string.as_saved_closest_spots) else stringResource(R.string.as_closest_results_for, query.trim()),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -513,7 +515,7 @@ fun MapPickerScreen(
                         ) {
                             Icon(
                                 if (isFav) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                if (isFav) "Remove from favourites" else "Save to favourites",
+                                if (isFav) stringResource(R.string.as_remove_from_favourites) else stringResource(R.string.as_save_to_favourites),
                                 tint = if (isFav) breakAmber() else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }

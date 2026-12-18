@@ -95,11 +95,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import cc.xdan.tempo.R
 import cc.xdan.tempo.account.ActivePin
 import cc.xdan.tempo.account.AccountStore
 import cc.xdan.tempo.account.Accounts
@@ -242,13 +244,13 @@ fun GroupDetailDialog(
                         modifier = Modifier.size(40.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                         }
                     }
                     Column(Modifier.weight(1f)) {
                         Text(group.name, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            "${group.members.size} members · $freeNowCount free now",
+                            stringResource(R.string.as_group_members_free_now, group.members.size, freeNowCount),
                             style = MaterialTheme.typography.labelMedium,
                             color = meetupTeal(),
                         )
@@ -261,10 +263,10 @@ fun GroupDetailDialog(
                     ) {
                         Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Drop pin")
+                        Text(stringResource(R.string.as_drop_pin))
                     }
                     IconButton(onClick = { showGroupInfo = true }) {
-                        Icon(Icons.Outlined.Info, "Group info")
+                        Icon(Icons.Outlined.Info, stringResource(R.string.as_group_info))
                     }
                 }
             },
@@ -282,7 +284,7 @@ fun GroupDetailDialog(
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(
-                                "Waiting for encryption keys — this fixes itself once you've both opened the latest Tempo.",
+                                stringResource(R.string.as_waiting_keys),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(16.dp),
@@ -293,7 +295,7 @@ fun GroupDetailDialog(
                 item(key = "frees") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            "Shared free windows today",
+                            stringResource(R.string.as_shared_free_windows),
                             style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -304,7 +306,7 @@ fun GroupDetailDialog(
                                 modifier = Modifier.fillMaxWidth().dashedBorder(MaterialTheme.colorScheme.outlineVariant, 20.dp),
                             ) {
                                 Text(
-                                    "No overlapping free windows left today — drop a pin anytime.",
+                                    stringResource(R.string.as_no_overlaps_today),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(16.dp),
@@ -325,7 +327,7 @@ fun GroupDetailDialog(
                                         ) {
                                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text(if (activeNow) "Active now" else "Next overlap", style = MaterialTheme.typography.labelMedium)
+                                                    Text(if (activeNow) stringResource(R.string.as_active_now) else stringResource(R.string.as_next_overlap), style = MaterialTheme.typography.labelMedium)
                                                     Icon(Icons.Outlined.Bolt, null, Modifier.size(16.dp))
                                                 }
                                                 Text(
@@ -334,7 +336,7 @@ fun GroupDetailDialog(
                                                     fontWeight = FontWeight.Bold,
                                                 )
                                                 Text(
-                                                    "${free.freePeople.size + 1} of ${free.totalMembers + 1} free",
+                                                    stringResource(R.string.as_n_of_m_free, free.freePeople.size + 1, free.totalMembers + 1),
                                                     style = MaterialTheme.typography.labelMedium,
                                                 )
                                             }
@@ -349,7 +351,7 @@ fun GroupDetailDialog(
                                         ) {
                                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text("Later · Pin spot", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                                                    Text(stringResource(R.string.as_later_pin_spot), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                                                     Icon(Icons.Outlined.AddLocationAlt, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                                                 }
                                                 Text(
@@ -358,8 +360,8 @@ fun GroupDetailDialog(
                                                     fontWeight = FontWeight.Bold,
                                                 )
                                                 Text(
-                                                    if (free.everyoneFree) "All ${free.totalMembers + 1} free"
-                                                    else "${free.freePeople.size + 1} free",
+                                                    if (free.everyoneFree) stringResource(R.string.as_all_n_free, free.totalMembers + 1)
+                                                    else stringResource(R.string.as_n_free, free.freePeople.size + 1),
                                                     style = MaterialTheme.typography.labelMedium,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )
@@ -390,14 +392,14 @@ fun GroupDetailDialog(
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             Icon(Icons.Outlined.LocationOn, null, Modifier.size(16.dp), tint = teal)
                                             Text(
-                                                "Live meet-up · ${latestPin.pin.name}",
+                                                stringResource(R.string.as_live_meetup_name, latestPin.pin.name),
                                                 style = MaterialTheme.typography.labelLarge,
                                                 color = teal,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
-                                        val timeMeta = if (latestPin.pin.untilEpochMs > 0) "Until ${formatEpochTime(latestPin.pin.untilEpochMs)}" else "No expiry"
+                                        val timeMeta = if (latestPin.pin.untilEpochMs > 0) stringResource(R.string.as_until_time, formatEpochTime(latestPin.pin.untilEpochMs)) else stringResource(R.string.as_no_expiry)
                                         val distMeta = if (deviceLocation != null && latestPin.pin.latitude != null && latestPin.pin.longitude != null) {
                                             formatDistance(deviceLocation, MapPlace("p", latestPin.pin.name, latestPin.pin.latitude, latestPin.pin.longitude))
                                         } else null
@@ -405,7 +407,7 @@ fun GroupDetailDialog(
                                             listOfNotNull(
                                                 timeMeta,
                                                 distMeta,
-                                                if (latestPin.pin.kind == "spot") "Spot" else "${latestPin.goingIds.size} going",
+                                                if (latestPin.pin.kind == "spot") stringResource(R.string.as_spot) else stringResource(R.string.as_n_going, latestPin.goingIds.size),
                                             ).joinToString(" · "),
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -415,21 +417,21 @@ fun GroupDetailDialog(
                             } else {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                                    Text("Group thread", style = MaterialTheme.typography.titleMedium)
+                                    Text(stringResource(R.string.as_group_thread), style = MaterialTheme.typography.titleMedium)
                                 }
                             }
 
                             val previewMsgs = messages.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }.takeLast(3)
                             if (previewMsgs.isEmpty()) {
                                 Text(
-                                    "No messages yet. Say hi or drop a meet-up spot for the group.",
+                                    stringResource(R.string.as_no_messages_yet),
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             } else {
                                 previewMsgs.forEach { msg ->
-                                    val senderName = if (msg.senderId == account.accountId) "You"
-                                    else group.members.firstOrNull { it.accountId == msg.senderId }?.displayLabel() ?: "Member"
+                                    val senderName = if (msg.senderId == account.accountId) stringResource(R.string.as_you)
+                                    else group.members.firstOrNull { it.accountId == msg.senderId }?.displayLabel()?.takeIf { it != "Member" } ?: stringResource(R.string.as_member)
                                     val isMe = msg.senderId == account.accountId
                                     Surface(
                                         shape = if (isMe) RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
@@ -457,7 +459,7 @@ fun GroupDetailDialog(
                                 ) {
                                     Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Open thread")
+                                    Text(stringResource(R.string.as_open_thread))
                                 }
                                 if (latestPin != null) {
                                     Surface(
@@ -472,7 +474,7 @@ fun GroupDetailDialog(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
                                             Icon(Icons.Outlined.Directions, null, Modifier.size(18.dp), tint = teal)
-                                            Text("Directions", style = MaterialTheme.typography.labelLarge, color = teal)
+                                            Text(stringResource(R.string.as_directions), style = MaterialTheme.typography.labelLarge, color = teal)
                                         }
                                     }
                                 }
@@ -484,22 +486,24 @@ fun GroupDetailDialog(
                 item(key = "members") {
                     Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Members", style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.as_members), style = MaterialTheme.typography.titleMedium)
                             group.members.forEach { member ->
                                 val isMe = member.accountId == account.accountId
-                                val name = member.displayLabel().takeIf { it != "Member" } ?: if (isMe) profileName.ifBlank { "You" } else "Member"
+                                val name = member.displayLabel().takeIf { it != "Member" } ?: if (isMe) profileName.ifBlank { stringResource(R.string.as_you) } else stringResource(R.string.as_member)
                                 val ttId = if (isMe) collection?.activeId else GroupStore.timetableFor(context, group.id, member.accountId)
                                 val memberTt = if (isMe) timetable else ttId?.let { byId[it]?.timetable }
+                                val curBlock = memberTt?.let { overview(it, now).current }
+                                val isFree = memberTt != null && (curBlock is ScheduleBlock.Free || curBlock == null)
                                 val statusText = when {
-                                    memberTt == null -> "Timetable not shared"
-                                    else -> when (val cur = overview(memberTt, now).current) {
+                                    memberTt == null -> stringResource(R.string.as_timetable_not_shared)
+                                    else -> when (curBlock) {
                                         is ScheduleBlock.Lesson -> {
-                                            val room = cur.location.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
-                                            "In ${cur.subject.name}$room"
+                                            if (curBlock.location.isNotBlank()) stringResource(R.string.as_in_subject_room, curBlock.subject.name, curBlock.location)
+                                            else stringResource(R.string.as_in_subject, curBlock.subject.name)
                                         }
-                                        is ScheduleBlock.Break -> "On ${cur.scheduled.name.lowercase()}"
-                                        is ScheduleBlock.Free -> "Free ${durationLabel((cur.time.end - minuteNow).coerceAtLeast(1))}"
-                                        null -> "Free now"
+                                        is ScheduleBlock.Break -> stringResource(R.string.as_on_break, curBlock.scheduled.name.lowercase())
+                                        is ScheduleBlock.Free -> stringResource(R.string.as_free_duration, durationLabel((curBlock.time.end - minuteNow).coerceAtLeast(1)))
+                                        null -> stringResource(R.string.as_free_now)
                                     }
                                 }
                                 val going = latestPin?.goingIds?.contains(member.accountId) == true
@@ -516,11 +520,11 @@ fun GroupDetailDialog(
                                     ) {
                                         PersonAvatar(name)
                                         Column(Modifier.weight(1f)) {
-                                            Text(if (isMe) "$name (You)" else name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(if (isMe) stringResource(R.string.as_name_you, name) else name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
                                                 statusText,
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = if (statusText.startsWith("Free")) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                color = if (isFree) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
@@ -531,7 +535,7 @@ fun GroupDetailDialog(
                                                 color = MaterialTheme.colorScheme.primaryContainer,
                                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                             ) {
-                                                Text("Going", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                                Text(stringResource(R.string.as_going), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                                             }
                                         }
                                     }
@@ -592,7 +596,7 @@ internal suspend fun suggestConversationReplies(
                 ConversationActions.Message.PERSON_USER_SELF
             } else {
                 Person.Builder()
-                    .setName(memberNames[msg.senderId] ?: "Friend")
+                    .setName(memberNames[msg.senderId] ?: context.getString(R.string.as_friend))
                     .setKey(msg.senderId)
                     .build()
             }
@@ -693,7 +697,7 @@ internal fun ThreadCardActions(
         ) {
             Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Open thread", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.as_open_thread), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         AnimatedVisibility(
             visible = quickReply != null && account != null,
@@ -833,7 +837,7 @@ fun MeetupThreadDialog(
         memberTimetables.firstNotNullOfOrNull { (name, tt) ->
             val cur = overview(tt, now).current as? ScheduleBlock.Lesson ?: return@firstNotNullOfOrNull null
             val left = cur.time.end - minuteNow
-            if (left in 1..25) "$name's ${cur.subject.name} ends in ${left}m" else null
+            if (left in 1..25) context.getString(R.string.as_lesson_ends_in, name, cur.subject.name, left) else null
         }
     }
 
@@ -847,7 +851,7 @@ fun MeetupThreadDialog(
         scope.launch {
             try {
                 runCatching { ChatClient.send(context, account, threadId, ChatPayload(type = "text", text = clean)) }
-                    .onFailure { sendError = it.message ?: "Couldn't send message" }
+                    .onFailure { sendError = it.message ?: context.getString(R.string.as_couldnt_send_message) }
             } finally {
                 sending = false
             }
@@ -900,7 +904,7 @@ fun MeetupThreadDialog(
                         modifier = Modifier.size(40.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
                         }
                     }
                     val titleHeader: @Composable () -> Unit = {
@@ -914,7 +918,7 @@ fun MeetupThreadDialog(
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                                 if (onOpenGroupInfo != null) {
-                                    Icon(Icons.Outlined.Info, "Group info", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Icon(Icons.Outlined.Info, stringResource(R.string.as_group_info), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             Text(
@@ -957,7 +961,7 @@ fun MeetupThreadDialog(
                     }
                     if (keyMissing) {
                         Text(
-                            "Waiting for encryption keys — this fixes itself once you've both opened the latest Tempo.",
+                            stringResource(R.string.as_waiting_keys),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1011,7 +1015,7 @@ fun MeetupThreadDialog(
                                 Box(Modifier.weight(1f)) {
                                     if (composer.isEmpty()) {
                                         Text(
-                                            "Message $title...",
+                                            stringResource(R.string.as_message_placeholder, title),
                                             style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -1029,7 +1033,7 @@ fun MeetupThreadDialog(
                                     )
                                 }
                                 IconButton(onClick = { droppingPin = true }, enabled = !keyMissing, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Outlined.AddLocationAlt, "Attach location pin", tint = teal)
+                                    Icon(Icons.Outlined.AddLocationAlt, stringResource(R.string.as_attach_location_pin), tint = teal)
                                 }
                             }
                         }
@@ -1061,7 +1065,7 @@ fun MeetupThreadDialog(
                                     if (isSending) {
                                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                                     } else {
-                                        Icon(Icons.AutoMirrored.Outlined.Send, "Send", Modifier.size(20.dp))
+                                        Icon(Icons.AutoMirrored.Outlined.Send, stringResource(R.string.as_send), Modifier.size(20.dp))
                                     }
                                 }
                             }
@@ -1100,9 +1104,9 @@ fun MeetupThreadDialog(
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 SpinningShapeBadge(Icons.AutoMirrored.Outlined.Chat)
-                                Text("End-to-end encrypted thread", style = MaterialTheme.typography.titleMedium)
+                                Text(stringResource(R.string.as_e2ee_thread_title), style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Send a message or drop a meet-up pin. Only members of this thread can read it.",
+                                    stringResource(R.string.as_e2ee_thread_desc),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -1113,7 +1117,7 @@ fun MeetupThreadDialog(
 
                 items(displayMessages, key = { it.id }) { msg ->
                     val isMe = msg.senderId == account.accountId
-                    val senderName = if (isMe) "You" else memberNames[msg.senderId] ?: "Friend"
+                    val senderName = if (isMe) stringResource(R.string.as_you) else memberNames[msg.senderId] ?: stringResource(R.string.as_friend)
                     AnimatedMessageBubble(
                         isNew = msg.id !in initialMessageIds,
                         isMe = isMe,
@@ -1182,7 +1186,7 @@ fun MeetupThreadDialog(
                                                     ) {
                                                         Icon(Icons.Outlined.Directions, null, Modifier.size(16.dp), tint = teal)
                                                         Spacer(Modifier.width(6.dp))
-                                                        Text("Directions", style = MaterialTheme.typography.labelMedium, color = teal)
+                                                        Text(stringResource(R.string.as_directions), style = MaterialTheme.typography.labelMedium, color = teal)
                                                     }
                                                 }
                                             }
@@ -1298,8 +1302,8 @@ private fun StickyPinStack(
                         (fadeOut(TempoMotion.exit()) + scaleOut(targetScale = 0.96f))
                 },
             ) { ap ->
-                val creatorName = if (ap.creatorId == account.accountId) "You"
-                else memberNames[ap.creatorId] ?: "Someone"
+                val creatorName = if (ap.creatorId == account.accountId) stringResource(R.string.as_you)
+                else memberNames[ap.creatorId] ?: stringResource(R.string.as_someone)
                 val isSpot = ap.pin.kind == "spot"
                 val myRsvp = when (account.accountId) {
                     in ap.goingIds -> "going"
@@ -1314,7 +1318,7 @@ private fun StickyPinStack(
                     "${minuteLabel(ap.pin.spanStartMin)}–${minuteLabel(ap.pin.spanEndMin)}"
                 } else null
                 val goingNames = ap.goingIds.map { id ->
-                    if (id == account.accountId) "You" else memberNames[id] ?: "Member"
+                    if (id == account.accountId) stringResource(R.string.as_you) else memberNames[id] ?: stringResource(R.string.as_member)
                 }
 
                 Surface(
@@ -1345,14 +1349,19 @@ private fun StickyPinStack(
                                         contentColor = teal,
                                     ) {
                                         Text(
-                                            if (isSpot) "Spot" else "${ap.goingIds.size} going",
+                                            if (isSpot) stringResource(R.string.as_spot) else stringResource(R.string.as_n_going, ap.goingIds.size),
                                             style = MaterialTheme.typography.labelSmall,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                         )
                                     }
                                 }
+                                val remText = if (ap.pin.untilEpochMs <= 0L) stringResource(R.string.as_no_expiry)
+                                else {
+                                    val mins = ((ap.pin.untilEpochMs - System.currentTimeMillis()) / 60_000L).toInt().coerceAtLeast(0)
+                                    if (mins == 0) stringResource(R.string.as_ending) else stringResource(R.string.as_duration_left, durationLabel(mins))
+                                }
                                 Text(
-                                    listOfNotNull(spanLabel, distMeta, remainingLabel(ap.pin.untilEpochMs), "by $creatorName").joinToString(" · "),
+                                    listOfNotNull(spanLabel, distMeta, remText, stringResource(R.string.as_by_creator, creatorName)).joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -1370,7 +1379,7 @@ private fun StickyPinStack(
                                 modifier = Modifier.size(34.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Outlined.Directions, "Directions", Modifier.size(16.dp), tint = teal)
+                                    Icon(Icons.Outlined.Directions, stringResource(R.string.as_directions), Modifier.size(16.dp), tint = teal)
                                 }
                             }
                             if (ap.creatorId == account.accountId) {
@@ -1381,7 +1390,7 @@ private fun StickyPinStack(
                                     modifier = Modifier.size(34.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Outlined.Close, "Remove pin", Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Icon(Icons.Outlined.Close, stringResource(R.string.as_remove_pin), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
                             }
@@ -1389,7 +1398,7 @@ private fun StickyPinStack(
 
                         if (!isSpot) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("going" to "Going", "maybe" to "Maybe", "cant_go" to "Can't go").forEach { (key, label) ->
+                                listOf("going" to stringResource(R.string.as_going), "maybe" to stringResource(R.string.as_maybe), "cant_go" to stringResource(R.string.as_cant_go)).forEach { (key, label) ->
                                     val picked = myRsvp == key
                                     val pillColor by animateColorAsState(
                                         targetValue = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -1434,7 +1443,7 @@ private fun StickyPinStack(
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 ) {
                                     Text(
-                                        "${safeIdx + 1} of ${activePins.size} · Next",
+                                        stringResource(R.string.as_n_of_m_next, safeIdx + 1, activePins.size),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),

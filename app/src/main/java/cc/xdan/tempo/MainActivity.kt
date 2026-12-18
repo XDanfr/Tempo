@@ -1,5 +1,6 @@
 package cc.xdan.tempo
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -46,6 +47,10 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) cc.xdan.tempo.widgets.WidgetRefresh.refreshNow(applicationContext)
+    }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(cc.xdan.tempo.i18n.LocaleStore.wrapContext(newBase))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

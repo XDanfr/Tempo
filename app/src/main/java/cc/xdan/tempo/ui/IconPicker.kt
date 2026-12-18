@@ -10,7 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.model.SubjectIcon
 
 @Composable
@@ -24,12 +26,19 @@ fun IconPicker(selected: SubjectIcon, dismiss: () -> Unit, choose: (SubjectIcon)
     }
     val gridState = rememberLazyGridState()
     LaunchedEffect(query, category) { gridState.scrollToItem(0) }
-    EditorSheet("Choose an icon", dismiss, confirm = { choose(pending) }, confirmLabel = "Use icon", scrollContent = false) {
-        OutlinedTextField(query, { query = it }, label = { Text("Search ${iconOptions.size} icons") },
+    val catLabels = mapOf(
+        "All" to stringResource(R.string.icon_cat_all),
+        "Study" to stringResource(R.string.icon_cat_study),
+        "Creative" to stringResource(R.string.icon_cat_creative),
+        "Work" to stringResource(R.string.icon_cat_work),
+        "Everyday" to stringResource(R.string.icon_cat_everyday),
+    )
+    EditorSheet(stringResource(R.string.icon_picker_title), dismiss, confirm = { choose(pending) }, confirmLabel = stringResource(R.string.icon_picker_use), scrollContent = false) {
+        OutlinedTextField(query, { query = it }, label = { Text(stringResource(R.string.icon_picker_search, iconOptions.size)) },
             leadingIcon = { Icon(Icons.Outlined.Search, null) }, modifier = Modifier.fillMaxWidth(), singleLine = true,
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, "Clear search") } })
-        ChoiceField("Category", category, listOf("All", "Study", "Creative", "Work", "Everyday"), { it }, { category = it })
-        if (matches.isEmpty()) Text("No matching icons. Try another word or category.")
+            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Outlined.Close, stringResource(R.string.icon_picker_clear)) } })
+        ChoiceField(stringResource(R.string.icon_picker_category), category, listOf("All", "Study", "Creative", "Work", "Everyday"), { catLabels[it] ?: it }, { category = it })
+        if (matches.isEmpty()) Text(stringResource(R.string.icon_picker_empty))
         LazyVerticalGrid(state = gridState, columns = GridCells.Adaptive(88.dp), modifier = Modifier.fillMaxWidth().weight(1f),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(matches, key = { it.icon.name }) { option ->

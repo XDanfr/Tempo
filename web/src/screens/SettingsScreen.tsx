@@ -19,28 +19,60 @@ import {
 } from "../core/model";
 import { PeriodPlanner } from "../core/schedule";
 import { presetColorScheme } from "../design/theme";
+import { LOCALE_OPTIONS, LocalePreference, TranslationKey, useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
 import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, FlameIcon, PaletteIcon } from "../components/Icons";
 
-type SubPage = "root" | "appearance" | "progress" | "dates" | "hours" | "periods";
+type SubPage = "root" | "appearance" | "progress" | "language" | "dates" | "hours" | "periods";
 
-const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const DAY_ABBR = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const DAY_ABBR_KEYS: TranslationKey[] = [
+  "weekday_short_mon",
+  "weekday_short_tue",
+  "weekday_short_wed",
+  "weekday_short_thu",
+  "weekday_short_fri",
+  "weekday_short_sat",
+  "weekday_short_sun",
+];
+const DAY_NAME_KEYS: TranslationKey[] = [
+  "weekday_mon",
+  "weekday_tue",
+  "weekday_wed",
+  "weekday_thu",
+  "weekday_fri",
+  "weekday_sat",
+  "weekday_sun",
+];
 const PRESETS: ThemePreset[] = ["FOREST", "OCEAN", "AMBER", "RED", "VIOLET", "ROSE"];
 
-function humanPreset(p: ThemePreset): string {
-  return p === "MATERIAL_YOU" ? "Material You" : p[0] + p.slice(1).toLowerCase();
-}
+const PRESET_KEYS: Record<ThemePreset, TranslationKey> = {
+  FOREST: "theme_preset_forest",
+  OCEAN: "theme_preset_ocean",
+  AMBER: "theme_preset_amber",
+  MATERIAL_YOU: "theme_preset_material_you",
+  RED: "theme_preset_red",
+  VIOLET: "theme_preset_violet",
+  ROSE: "theme_preset_rose",
+};
 
-function humanMode(m: ThemeMode): string {
-  return m[0] + m.slice(1).toLowerCase();
-}
+const MODE_KEYS: Record<ThemeMode, TranslationKey> = {
+  SYSTEM: "theme_mode_system",
+  LIGHT: "theme_mode_light",
+  DARK: "theme_mode_dark",
+};
 
-function humanProgress(p: ProgressMode): string {
-  if (p === "OFF") return "Off";
-  if (p === "CELEBRATIONS") return "Celebrations";
-  return "Streaks and XP";
-}
+const PURPOSE_KEYS: Record<TimetablePurpose, TranslationKey> = {
+  SCHOOL: "purpose_school",
+  COLLEGE: "purpose_college",
+  WORK: "purpose_work",
+  PERSONAL: "purpose_personal",
+};
+
+const PROGRESS_KEYS: Record<ProgressMode, TranslationKey> = {
+  OFF: "progress_off",
+  CELEBRATIONS: "progress_celebrations",
+  STREAKS: "progress_streaks",
+};
 
 export function SettingsScreen({
   timetable,
@@ -49,6 +81,14 @@ export function SettingsScreen({
   timetable: Timetable;
   readOnly: boolean;
 }) {
+  const { t, tp, preference: localePref, setPreference: setLocalePref } = useI18n();
+  const humanPreset = (p: ThemePreset) => t(PRESET_KEYS[p]);
+  const humanMode = (m: ThemeMode) => t(MODE_KEYS[m]);
+  const humanProgress = (p: ProgressMode) => t(PROGRESS_KEYS[p]);
+  const localeLabel = (code: LocalePreference) =>
+    code === "system" ? t("language_system") : code === "en" ? t("language_en") : t("language_zh");
+  const DAY_NAMES = DAY_NAME_KEYS.map((k) => t(k));
+  const DAY_ABBR = DAY_ABBR_KEYS.map((k) => t(k));
   const {
     collection,
     update,
@@ -61,7 +101,7 @@ export function SettingsScreen({
     try {
       const target = sessionStorage.getItem("tempo-settings-section");
       if (target) sessionStorage.removeItem("tempo-settings-section");
-      if (target === "appearance" || target === "progress" || target === "dates" || target === "hours" || target === "periods") {
+      if (target === "appearance" || target === "progress" || target === "language" || target === "dates" || target === "hours" || target === "periods") {
         return target;
       }
     } catch {
@@ -119,13 +159,13 @@ export function SettingsScreen({
             style={{ alignSelf: "flex-start" }}
             onClick={() => setPage("root")}
           >
-            ← Settings
+            ← {t("nav_settings")}
           </button>
           <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          <h2 style={{ margin: 0 }}>Appearance</h2>
+          <h2 style={{ margin: 0 }}>{t("settings_appearance")}</h2>
 
           <div className="tempo-field">
-            <span className="tempo-field-label">Theme preset</span>
+            <span className="tempo-field-label">{t("appearance_preset_label")}</span>
             <div className="tempo-preset-grid">
               {PRESETS.map((p) => {
                 const scheme = presetColorScheme(p, isDark);
@@ -160,7 +200,7 @@ export function SettingsScreen({
                     </div>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" }}>
                       <strong style={{ fontSize: 14 }}>{humanPreset(p)}</strong>
-                      <span className="tempo-muted" style={{ fontSize: 11 }}>{selected ? "Selected" : "Preset"}</span>
+                      <span className="tempo-muted" style={{ fontSize: 11 }}>{selected ? t("appearance_selected") : t("appearance_preset_badge")}</span>
                     </div>
                   </button>
                 );
@@ -169,7 +209,7 @@ export function SettingsScreen({
           </div>
 
           <div className="tempo-field">
-            <span className="tempo-field-label">Brightness</span>
+            <span className="tempo-field-label">{t("appearance_brightness")}</span>
             <div className="tempo-segmented">
               {(["SYSTEM", "LIGHT", "DARK"] as ThemeMode[]).map((m) => (
                 <button key={m} type="button" className={`tempo-segmented-btn ${appearance.mode === m ? "is-active" : ""}`} onClick={() => patchAppearance({ mode: m })}>
@@ -180,11 +220,11 @@ export function SettingsScreen({
           </div>
 
           <div className="tempo-field">
-            <span className="tempo-field-label">Feel &amp; motion</span>
+            <span className="tempo-field-label">{t("appearance_feel")}</span>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
               {([
-                ["EXPRESSIVE", "Expressive", "Bouncy springs & playful shapes"],
-                ["CALM", "Calm", "Crisp motion & quieter surfaces"],
+                ["EXPRESSIVE", t("feel_expressive"), t("feel_expressive_desc")],
+                ["CALM", t("feel_calm"), t("feel_calm_desc")],
               ] as Array<[ExpressiveFeel, string, string]>).map(([f, title, desc]) => (
                 <button
                   key={f}
@@ -207,37 +247,71 @@ export function SettingsScreen({
           </div>
 
           <div className="tempo-field">
-            <span className="tempo-field-label">Subject blocks</span>
+            <span className="tempo-field-label">{t("appearance_subject_blocks")}</span>
             <div className="tempo-segmented">
               {(["FILLED", "OUTLINED"] as BlockStyle[]).map((s) => (
                 <button key={s} type="button" className={`tempo-segmented-btn ${appearance.blockStyle === s ? "is-active" : ""}`} onClick={() => patchAppearance({ blockStyle: s })}>
-                  {s === "FILLED" ? "Filled" : "Outlines"}
+                  {s === "FILLED" ? t("appearance_filled") : t("appearance_outlined")}
                 </button>
               ))}
             </div>
           </div>
 
           <div className="tempo-field">
-            <span className="tempo-field-label">Break blocks</span>
+            <span className="tempo-field-label">{t("appearance_break_blocks")}</span>
             <div className="tempo-segmented">
               {(["FILLED", "OUTLINED"] as BlockStyle[]).map((s) => (
                 <button key={s} type="button" className={`tempo-segmented-btn ${effectiveBreakStyle(appearance) === s ? "is-active" : ""}`} onClick={() => patchAppearance({ breakStyle: s })}>
-                  {s === "FILLED" ? "Filled" : "Outlines"}
+                  {s === "FILLED" ? t("appearance_filled") : t("appearance_outlined")}
                 </button>
               ))}
             </div>
           </div>
 
           <button type="button" className="tempo-settings-row" onClick={() => patchAppearance({ showIcons: !appearance.showIcons })}>
-            <span>Show icons</span>
+            <span>{t("appearance_show_icons")}</span>
             <span className={`tempo-switch ${appearance.showIcons ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
           </button>
 
           <button type="button" className="tempo-settings-row" onClick={() => patchAppearance({ showLocations: !appearance.showLocations })}>
-            <span>Show locations</span>
+            <span>{t("appearance_show_locations")}</span>
             <span className={`tempo-switch ${appearance.showLocations ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
           </button>
         </section>
+        </>
+      );
+    }
+
+    if (activeSection === "language") {
+      return (
+        <>
+          <button
+            type="button"
+            className="tempo-pill-btn outlined tempo-mobile-only-back"
+            style={{ alignSelf: "flex-start" }}
+            onClick={() => setPage("root")}
+          >
+            ← {t("nav_settings")}
+          </button>
+          <p className="tempo-muted" style={{ margin: "0 0 8px", fontSize: 13 }}>
+            {t("language_description")}
+          </p>
+          <div className="tempo-settings-list">
+            {LOCALE_OPTIONS.map((option) => (
+              <button
+                key={option.code}
+                type="button"
+                className="tempo-settings-row"
+                style={localePref === option.code ? { borderColor: "var(--md-sys-color-primary)", borderWidth: 2 } : undefined}
+                onClick={() => setLocalePref(option.code)}
+              >
+                <span style={{ fontWeight: 700 }}>{localeLabel(option.code)}</span>
+                {localePref === option.code && (
+                  <span style={{ color: "var(--md-sys-color-primary)" }}><CheckIcon size={18} /></span>
+                )}
+              </button>
+            ))}
+          </div>
         </>
       );
     }
@@ -251,13 +325,13 @@ export function SettingsScreen({
             style={{ alignSelf: "flex-start" }}
             onClick={() => setPage("root")}
           >
-            ← Settings
+            ← {t("nav_settings")}
           </button>
           <div className="tempo-settings-list">
           {([
-            ["OFF", "Off"],
-            ["CELEBRATIONS", "Celebrations"],
-            ["STREAKS", "Streaks and XP"],
+            ["OFF", t("progress_off")],
+            ["CELEBRATIONS", t("progress_celebrations")],
+            ["STREAKS", t("progress_streaks")],
           ] as const).map(([val, title]) => (
             <button
               key={val}
@@ -281,7 +355,7 @@ export function SettingsScreen({
             disabled={progressMode === "OFF"}
             onClick={() => void setAchievements(!achievementsOn)}
           >
-            <span>Achievement notices</span>
+            <span>{t("settings_achievement_notices")}</span>
             <span className={`tempo-switch ${achievementsOn && progressMode !== "OFF" ? "is-on" : ""}`}><span className="tempo-switch-thumb" /></span>
           </button>
           </div>
@@ -304,11 +378,11 @@ export function SettingsScreen({
             style={{ alignSelf: "flex-start" }}
             onClick={() => setPage("root")}
           >
-            ← Settings
+            ← {t("nav_settings")}
           </button>
 
         <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <h2 style={{ margin: 0 }}>Week cycle</h2>
+          <h2 style={{ margin: 0 }}>{t("dates_week_cycle")}</h2>
           {cycleWarn && (
             <div style={{ padding: "8px 12px", borderRadius: 12, background: "var(--md-sys-color-error-container)", color: "var(--md-sys-color-on-error-container)", fontSize: 13 }}>
               {cycleWarn}
@@ -316,7 +390,7 @@ export function SettingsScreen({
           )}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             <div className="tempo-field">
-              <label className="tempo-field-label" htmlFor="cyc-weeks">Cycle length (1–52 weeks)</label>
+              <label className="tempo-field-label" htmlFor="cyc-weeks">{t("dates_cycle_length")}</label>
               <input
                 id="cyc-weeks"
                 type="number"
@@ -327,7 +401,7 @@ export function SettingsScreen({
                 onChange={(e) => {
                   const w = Math.max(1, Math.min(52, Number(e.target.value) || 1));
                   if (highestAssignedWeek > w) {
-                    setCycleWarn(`Sessions or breaks are assigned to Week ${highestAssignedWeek}. Move or clear them before shortening the cycle.`);
+                    setCycleWarn(t("dates_cycle_warn", { week: highestAssignedWeek }));
                     return;
                   }
                   setCycleWarn(null);
@@ -339,7 +413,7 @@ export function SettingsScreen({
               />
             </div>
             <div className="tempo-field">
-              <label className="tempo-field-label" htmlFor="cyc-anchor">Week 1 anchor date</label>
+              <label className="tempo-field-label" htmlFor="cyc-anchor">{t("dates_anchor_date")}</label>
               <input
                 id="cyc-anchor"
                 type="date"
@@ -358,9 +432,9 @@ export function SettingsScreen({
         </section>
 
         <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <h2 style={{ margin: 0 }}>Holidays</h2>
+          <h2 style={{ margin: 0 }}>{t("dates_holidays")}</h2>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <input className="tempo-input" style={{ flex: "1 1 160px" }} placeholder="Holiday name…" value={holidayName} onChange={(e) => setHolidayName(e.target.value)} />
+            <input className="tempo-input" style={{ flex: "1 1 160px" }} placeholder={t("dates_holiday_placeholder")} value={holidayName} onChange={(e) => setHolidayName(e.target.value)} />
             <input type="date" className="tempo-input" style={{ width: "auto" }} value={holidayStart} onChange={(e) => setHolidayStart(e.target.value)} />
             <input type="date" className="tempo-input" style={{ width: "auto" }} value={holidayEnd} onChange={(e) => setHolidayEnd(e.target.value)} />
             <button
@@ -381,7 +455,7 @@ export function SettingsScreen({
                 setEditingHolidayId(null);
               }}
             >
-              {editingHolidayId ? "Save" : "Add"}
+              {editingHolidayId ? t("action_save") : t("action_add")}
             </button>
           </div>
           {timetable.holidays.map((h) => (
@@ -404,23 +478,23 @@ export function SettingsScreen({
                 className="tempo-choice-chip"
                 onClick={() => void update(`Removed ${h.name}`, (t) => ({ ...t, holidays: t.holidays.filter((x) => x.id !== h.id) }))}
               >
-                Delete
+                {t("action_delete")}
               </button>
             </div>
           ))}
         </section>
 
         <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <h2 style={{ margin: 0 }}>Dated exceptions &amp; days off</h2>
+          <h2 style={{ margin: 0 }}>{t("dates_exceptions_title")}</h2>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
             <input type="date" className="tempo-input" style={{ width: "auto" }} value={dayOffDate} onChange={(e) => setDayOffDate(e.target.value)} />
-            <input className="tempo-input" style={{ flex: "1 1 160px" }} placeholder="Label (optional)…" value={dayOffName} onChange={(e) => setDayOffName(e.target.value)} />
+            <input className="tempo-input" style={{ flex: "1 1 160px" }} placeholder={t("dates_label_placeholder")} value={dayOffName} onChange={(e) => setDayOffName(e.target.value)} />
             <button
               type="button"
               className={`tempo-choice-chip ${dayOffClosed ? "is-selected" : ""}`}
               onClick={() => setDayOffClosed((v) => !v)}
             >
-              {dayOffClosed ? "Day off" : "Custom schedule"}
+              {dayOffClosed ? t("dates_day_off") : t("dates_custom_schedule")}
             </button>
             <button
               type="button"
@@ -443,7 +517,7 @@ export function SettingsScreen({
                 setDayOffName("");
               }}
             >
-              Save date
+              {t("dates_save_date")}
             </button>
           </div>
           {timetable.exceptions.map((ex) => (
@@ -459,7 +533,7 @@ export function SettingsScreen({
               >
                 <strong>{displayDate(ex.date)}</strong>
                 <div className="tempo-muted" style={{ fontSize: 12 }}>
-                  {ex.closed ? `Closed${ex.name ? ` · ${ex.name}` : ""}` : `${ex.sessions.length} custom session(s)${ex.name ? ` · ${ex.name}` : ""}`}
+                  {ex.closed ? `${t("dates_closed")}${ex.name ? ` · ${ex.name}` : ""}` : `${t("dates_custom_sessions", { count: ex.sessions.length })}${ex.name ? ` · ${ex.name}` : ""}`}
                 </div>
               </button>
               <button
@@ -467,7 +541,7 @@ export function SettingsScreen({
                 className="tempo-choice-chip"
                 onClick={() => void update("Removed exception", (t) => ({ ...t, exceptions: t.exceptions.filter((x) => x.date !== ex.date) }))}
               >
-                Clear
+                {t("action_clear")}
               </button>
             </div>
           ))}
@@ -485,7 +559,7 @@ export function SettingsScreen({
             style={{ alignSelf: "flex-start" }}
             onClick={() => setPage("root")}
           >
-            ← Settings
+            ← {t("nav_settings")}
           </button>
           <div className="tempo-settings-list">
           {DAY_NAMES.map((dayName, idx) => {
@@ -529,7 +603,7 @@ export function SettingsScreen({
                     />
                   </div>
                 ) : (
-                  <span className="tempo-muted">Off</span>
+                  <span className="tempo-muted">{t("action_off")}</span>
                 )}
                 <button
                   type="button"
@@ -561,10 +635,10 @@ export function SettingsScreen({
           style={{ alignSelf: "flex-start" }}
           onClick={() => setPage("root")}
         >
-          ← Settings
+          ← {t("nav_settings")}
         </button>
         <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-          <h2 style={{ margin: 0 }}>Periods</h2>
+          <h2 style={{ margin: 0 }}>{t("settings_periods")}</h2>
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             <input
               type="number"
@@ -587,12 +661,12 @@ export function SettingsScreen({
                 }
               }}
             >
-              Generate periods
+              {t("periods_generate")}
             </button>
           </div>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", borderTop: "1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)", paddingTop: 10 }}>
-            <input className="tempo-input" style={{ flex: "1 1 120px" }} placeholder={`Period ${timetable.periods.length + 1}`} value={customPeriodName} onChange={(e) => setCustomPeriodName(e.target.value)} />
+            <input className="tempo-input" style={{ flex: "1 1 120px" }} placeholder={t("periods_placeholder", { number: timetable.periods.length + 1 })} value={customPeriodName} onChange={(e) => setCustomPeriodName(e.target.value)} />
             <input type="time" className="tempo-input" style={{ width: "auto" }} value={customPeriodStart} onChange={(e) => setCustomPeriodStart(e.target.value)} />
             <input type="time" className="tempo-input" style={{ width: "auto" }} value={customPeriodEnd} onChange={(e) => setCustomPeriodEnd(e.target.value)} />
             <button
@@ -602,7 +676,7 @@ export function SettingsScreen({
                 const s = parseMinute(customPeriodStart);
                 const en = parseMinute(customPeriodEnd);
                 if (s === null || en === null || en <= s) return;
-                const pName = customPeriodName.trim() || `Period ${timetable.periods.length + 1}`;
+                const pName = customPeriodName.trim() || t("periods_placeholder", { number: timetable.periods.length + 1 });
                 void update(`Added ${pName}`, (t) => ({
                   ...t,
                   periods: [...t.periods, { id: crypto.randomUUID(), name: pName, time: { start: s, end: en }, location: "", colour: null }],
@@ -610,7 +684,7 @@ export function SettingsScreen({
                 setCustomPeriodName("");
               }}
             >
-              Add period
+              {t("periods_add")}
             </button>
           </div>
 
@@ -625,7 +699,7 @@ export function SettingsScreen({
                 className="tempo-choice-chip"
                 onClick={() => void update(`Removed ${p.name}`, (t) => ({ ...t, periods: t.periods.filter((x) => x.id !== p.id) }))}
               >
-                Delete
+                {t("action_delete")}
               </button>
             </div>
           ))}
@@ -637,7 +711,7 @@ export function SettingsScreen({
   return (
     <div className={`tempo-two-pane ${page === "root" ? "is-root" : "has-detail"}`}>
       <div className="tempo-two-pane-list">
-        <div className="tempo-field-label" style={{ color: "var(--md-sys-color-primary)", marginBottom: -4 }}>App</div>
+        <div className="tempo-field-label" style={{ color: "var(--md-sys-color-primary)", marginBottom: -4 }}>{t("settings_section_app")}</div>
         <div className="tempo-settings-list">
           <button
             type="button"
@@ -647,7 +721,7 @@ export function SettingsScreen({
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <PaletteIcon size={19} />
               <div>
-                <div style={{ fontWeight: 700 }}>Appearance</div>
+                <div style={{ fontWeight: 700 }}>{t("settings_appearance")}</div>
                 <div className="tempo-muted" style={{ fontSize: 13 }}>
                   {humanPreset(appearance.preset)} · {humanMode(appearance.mode)}
                 </div>
@@ -663,8 +737,22 @@ export function SettingsScreen({
             <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <FlameIcon size={19} />
               <div>
-                <div style={{ fontWeight: 700 }}>Progress</div>
+                <div style={{ fontWeight: 700 }}>{t("settings_progress")}</div>
                 <div className="tempo-muted" style={{ fontSize: 13 }}>{humanProgress(progressMode)}</div>
+              </div>
+            </div>
+            <span>→</span>
+          </button>
+          <button
+            type="button"
+            className={`tempo-settings-row ${activeSection === "language" ? "is-active-desktop" : ""}`}
+            onClick={() => setPage("language")}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <span aria-hidden="true" style={{ fontSize: 18, lineHeight: 1 }}>🌐</span>
+              <div>
+                <div style={{ fontWeight: 700 }}>{t("settings_language")}</div>
+                <div className="tempo-muted" style={{ fontSize: 13 }}>{localeLabel(localePref)}</div>
               </div>
             </div>
             <span>→</span>
@@ -675,7 +763,7 @@ export function SettingsScreen({
           <div className="tempo-settings-list">
             <div className="tempo-field-label" style={{ color: "var(--md-sys-color-primary)", marginTop: 8 }}>{timetable.name}</div>
             <div className="tempo-bento-card" style={{ padding: 14 }}>
-              <span className="tempo-field-label">Timetable for</span>
+              <span className="tempo-field-label">{t("settings_timetable_for")}</span>
               <div className="tempo-chip-row" style={{ marginTop: 8 }}>
                 {(["SCHOOL", "COLLEGE", "WORK", "PERSONAL"] as TimetablePurpose[]).map((p) => (
                   <button
@@ -684,7 +772,7 @@ export function SettingsScreen({
                     className={`tempo-choice-chip ${timetable.purpose === p ? "is-selected" : ""}`}
                     onClick={() => void update(`Changed purpose to ${PURPOSE_META[p].label}`, (t) => ({ ...t, purpose: p }))}
                   >
-                    {PURPOSE_META[p].label}
+                    {t(PURPOSE_KEYS[p])}
                   </button>
                 ))}
               </div>
@@ -697,9 +785,9 @@ export function SettingsScreen({
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <CalendarIcon size={19} />
                 <div>
-                  <div style={{ fontWeight: 700 }}>Dates and weeks</div>
+                  <div style={{ fontWeight: 700 }}>{t("settings_schedule")}</div>
                   <div className="tempo-muted" style={{ fontSize: 13 }}>
-                    {timetable.cycle.weeks > 1 ? `${timetable.cycle.weeks}-week cycle` : "1-week cycle"} · {timetable.holidays.length} holidays
+                    {t("settings_cycle_weeks", { count: timetable.cycle.weeks })} · {t("settings_holidays_count", { count: timetable.holidays.length })}
                   </div>
                 </div>
               </div>
@@ -713,8 +801,8 @@ export function SettingsScreen({
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <ClockIcon size={19} />
                 <div>
-                  <div style={{ fontWeight: 700 }}>Day hours</div>
-                  <div className="tempo-muted" style={{ fontSize: 13 }}>{activeDayAbbrs || "No active days"}</div>
+                  <div style={{ fontWeight: 700 }}>{t("settings_hours")}</div>
+                  <div className="tempo-muted" style={{ fontSize: 13 }}>{activeDayAbbrs || t("action_off")}</div>
                 </div>
               </div>
               <span>→</span>
@@ -727,8 +815,10 @@ export function SettingsScreen({
               <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                 <BookmarksIcon size={19} />
                 <div>
-                  <div style={{ fontWeight: 700 }}>Periods</div>
-                  <div className="tempo-muted" style={{ fontSize: 13 }}>{timetable.periods.length} periods</div>
+                  <div style={{ fontWeight: 700 }}>{t("settings_periods")}</div>
+                  <div className="tempo-muted" style={{ fontSize: 13 }}>
+                    {timetable.periods.length === 0 ? t("action_off") : tp("count_periods_one", "count_periods_other", timetable.periods.length)}
+                  </div>
                 </div>
               </div>
               <span>→</span>
@@ -738,20 +828,20 @@ export function SettingsScreen({
 
         <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: 17 }}>Made by XDan</h2>
+            <h2 style={{ margin: 0, fontSize: 17 }}>{t("settings_about_author")}</h2>
             <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>
-              Tempo Web · Part of Axis · Works offline on your device
+              {t("settings_about_web_subtitle")}
             </div>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             <a className="tempo-pill-btn outlined" href="https://github.com/sponsors/XDanfr" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
-              Sponsor XDan
+              {t("settings_sponsor")}
             </a>
             <a className="tempo-text-action" href="https://github.com/XDanfr/Tempo" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
-              Tempo on GitHub ↗
+              {t("settings_github")}
             </a>
             <a className="tempo-text-action" href="https://xdan.cc/tempo/privacy/" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
-              Privacy Policy ↗
+              {t("settings_privacy")}
             </a>
           </div>
         </section>

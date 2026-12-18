@@ -1,4 +1,5 @@
 import { Component, ErrorInfo, ReactNode } from "react";
+import { t } from "../i18n";
 
 export interface ErrorBoundaryProps {
   children: ReactNode;
@@ -65,9 +66,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
     }
 
     const {
-      title = "Something went wrong",
-      description = "An unexpected error occurred while rendering this section.",
-      resetLabel = "Try again",
+      title = t("error_title"),
+      description = t("error_description"),
+      resetLabel = t("error_try_again"),
       onClose,
       showReload = false,
     } = this.props;
@@ -96,12 +97,12 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           </button>
           {onClose && (
             <button type="button" className="tempo-pill-btn outlined" onClick={this.handleClose}>
-              Close
+              {t("action_close")}
             </button>
           )}
           {showReload && (
             <button type="button" className="tempo-pill-btn outlined" onClick={this.handleReload}>
-              Reload page
+              {t("error_reload")}
             </button>
           )}
         </div>

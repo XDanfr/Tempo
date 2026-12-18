@@ -3,6 +3,7 @@ package cc.xdan.tempo.ui
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -18,11 +19,13 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.rememberTempoHaptics
 import cc.xdan.tempo.model.*
@@ -46,23 +49,23 @@ import java.time.LocalDate
  * Permanent discovery achievements. They reward finding useful parts of Tempo, never coming back
  * daily, and never unlock or gate anything. Stored only on this device.
  */
-enum class Achievement(val title: String, val detail: String, val icon: ImageVector) {
-    FIRST_TIMETABLE("Your week, in view", "Finish setting up a timetable", Icons.Outlined.CalendarToday),
-    FIRST_SESSION("Off to a start", "Add your first session", Icons.Outlined.AddTask),
-    FULL_LIBRARY("Well stocked", "Have five subjects or activities", Icons.Outlined.CollectionsBookmark),
-    MAKE_IT_YOURS("Make it yours", "Pick a theme or mode other than the default", Icons.Outlined.Palette),
-    WEEK_AT_A_GLANCE("Week at a glance", "Open the Week tab", Icons.Outlined.ViewWeek),
-    SECOND_THOUGHTS("Second thoughts", "Undo a change", Icons.Outlined.Undo),
-    TIME_OFF("Time off", "Add a holiday or a day off", Icons.Outlined.BeachAccess),
-    IN_ROTATION("In rotation", "Set up alternating weeks", Icons.Outlined.Autorenew),
-    ON_THE_HOME_SCREEN("On the home screen", "Add a Tempo widget", Icons.Outlined.Widgets),
-    SAFE_KEEPING("Safe keeping", "Export a backup of a timetable", Icons.Outlined.SaveAlt),
-    SHARE_THE_LOVE("Share the love", "Share a timetable link", Icons.Outlined.Link),
-    FRIEND_ADDED("Better together", "Add a friend's timetable", Icons.Outlined.Group),
-    FREE_TOGETHER("Free together", "Have a free that lines up with a friend's", Icons.Outlined.Diversity3),
-    FIRST_CHECK_IN("Present", "Check in to a session", Icons.Outlined.TaskAlt),
-    ON_A_ROLL("On a roll", "Reach a 5-day streak", Icons.Outlined.LocalFireDepartment),
-    LEVEL_THREE("Levelling up", "Reach level 3", Icons.Outlined.MilitaryTech),
+enum class Achievement(val title: String, val detail: String, val icon: ImageVector, @StringRes val titleRes: Int, @StringRes val detailRes: Int) {
+    FIRST_TIMETABLE("Your week, in view", "Finish setting up a timetable", Icons.Outlined.CalendarToday, R.string.ap_ach_first_timetable_title, R.string.ap_ach_first_timetable_detail),
+    FIRST_SESSION("Off to a start", "Add your first session", Icons.Outlined.AddTask, R.string.ap_ach_first_session_title, R.string.ap_ach_first_session_detail),
+    FULL_LIBRARY("Well stocked", "Have five subjects or activities", Icons.Outlined.CollectionsBookmark, R.string.ap_ach_full_library_title, R.string.ap_ach_full_library_detail),
+    MAKE_IT_YOURS("Make it yours", "Pick a theme or mode other than the default", Icons.Outlined.Palette, R.string.ap_ach_make_it_yours_title, R.string.ap_ach_make_it_yours_detail),
+    WEEK_AT_A_GLANCE("Week at a glance", "Open the Week tab", Icons.Outlined.ViewWeek, R.string.ap_ach_week_at_a_glance_title, R.string.ap_ach_week_at_a_glance_detail),
+    SECOND_THOUGHTS("Second thoughts", "Undo a change", Icons.Outlined.Undo, R.string.ap_ach_second_thoughts_title, R.string.ap_ach_second_thoughts_detail),
+    TIME_OFF("Time off", "Add a holiday or a day off", Icons.Outlined.BeachAccess, R.string.ap_ach_time_off_title, R.string.ap_ach_time_off_detail),
+    IN_ROTATION("In rotation", "Set up alternating weeks", Icons.Outlined.Autorenew, R.string.ap_ach_in_rotation_title, R.string.ap_ach_in_rotation_detail),
+    ON_THE_HOME_SCREEN("On the home screen", "Add a Tempo widget", Icons.Outlined.Widgets, R.string.ap_ach_on_home_screen_title, R.string.ap_ach_on_home_screen_detail),
+    SAFE_KEEPING("Safe keeping", "Export a backup of a timetable", Icons.Outlined.SaveAlt, R.string.ap_ach_safe_keeping_title, R.string.ap_ach_safe_keeping_detail),
+    SHARE_THE_LOVE("Share the love", "Share a timetable link", Icons.Outlined.Link, R.string.ap_ach_share_the_love_title, R.string.ap_ach_share_the_love_detail),
+    FRIEND_ADDED("Better together", "Add a friend's timetable", Icons.Outlined.Group, R.string.ap_ach_friend_added_title, R.string.ap_ach_friend_added_detail),
+    FREE_TOGETHER("Free together", "Have a free that lines up with a friend's", Icons.Outlined.Diversity3, R.string.ap_ach_free_together_title, R.string.ap_ach_free_together_detail),
+    FIRST_CHECK_IN("Present", "Check in to a session", Icons.Outlined.TaskAlt, R.string.ap_ach_first_check_in_title, R.string.ap_ach_first_check_in_detail),
+    ON_A_ROLL("On a roll", "Reach a 5-day streak", Icons.Outlined.LocalFireDepartment, R.string.ap_ach_on_a_roll_title, R.string.ap_ach_on_a_roll_detail),
+    LEVEL_THREE("Levelling up", "Reach level 3", Icons.Outlined.MilitaryTech, R.string.ap_ach_level_three_title, R.string.ap_ach_level_three_detail),
 }
 
 object Achievements {
@@ -164,14 +167,14 @@ private fun XpFill(from: Int, to: Int, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("+${to - from} XP", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            Text("Level $level", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.profile_level, level), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
         }
         LinearWavyProgressIndicator(progress = { fill.value }, modifier = Modifier.fillMaxWidth(), waveSpeed = 0.dp)
         // Counts down with the bar, with a tick for each point.
         val left = goal - kotlin.math.round(fill.value * goal).toInt()
         val haptics = rememberTempoHaptics()
         LaunchedEffect(Unit) { snapshotFlow { left }.drop(1).collect { haptics.count() } }
-        Text("$left XP to level ${level + 1}", style = MaterialTheme.typography.labelSmall)
+        Text(stringResource(R.string.ap_xp_to_level, left, level + 1), style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -203,6 +206,7 @@ fun AchievementNotices(queue: List<Celebration>, consumed: () -> Unit, modifier:
         val shown = current ?: return@AnimatedVisibility
         val scheme = MaterialTheme.colorScheme
         val confetti = listOf(scheme.primary, scheme.secondary, scheme.tertiary, scheme.inversePrimary, scheme.tertiaryContainer, scheme.secondaryContainer)
+        val dismissLabel = stringResource(R.string.ap_common_dismiss)
         val swipe = Modifier
             .graphicsLayer { translationY = drag.value; alpha = 1f - (-drag.value / 400f).coerceIn(0f, .6f) }
             .pointerInput(shown) {
@@ -211,7 +215,7 @@ fun AchievementNotices(queue: List<Celebration>, consumed: () -> Unit, modifier:
                     onDragCancel = { scope.launch { drag.animateTo(0f, TempoMotion.fastSpatial()) } },
                 ) { change, amount -> change.consume(); scope.launch { drag.snapTo((drag.value + amount).coerceAtMost(0f)) } }
             }
-            .semantics { liveRegion = LiveRegionMode.Polite; customActions = listOf(CustomAccessibilityAction("Dismiss") { dismissed = true; true }) }
+            .semantics { liveRegion = LiveRegionMode.Polite; customActions = listOf(CustomAccessibilityAction(dismissLabel) { dismissed = true; true }) }
         when (shown) {
             is Celebration.XpGain -> Surface(shape = RoundedCornerShape(28.dp), color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer,
                 shadowElevation = 10.dp, border = androidx.compose.foundation.BorderStroke(1.5.dp, scheme.primary), modifier = swipe.width(280.dp)) {
@@ -231,11 +235,11 @@ fun AchievementNotices(queue: List<Celebration>, consumed: () -> Unit, modifier:
                         AchievementBadge(shown.achievement, true, size = 44.dp)
                         Column {
                             Text(
-                                if (shown.xpAfter != null) "Achievement unlocked · +${Achievements.XP} XP" else "Achievement unlocked",
+                                if (shown.xpAfter != null) stringResource(R.string.ap_ach_unlocked_xp, Achievements.XP) else stringResource(R.string.ap_ach_unlocked),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = scheme.primary,
                             )
-                            Text(shown.achievement.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Text(stringResource(shown.achievement.titleRes), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         }
                     } }
                 }
@@ -254,8 +258,8 @@ fun AchievementNotices(queue: List<Celebration>, consumed: () -> Unit, modifier:
                             Box(Modifier.matchParentSize().graphicsLayer { rotationZ = angle }.clip(MaterialShapes.Sunny.toShape()).background(scheme.tertiary))
                             Text(shown.level.toString(), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black, color = scheme.onTertiary)
                         }
-                        Text("Level up!", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("You've reached level ${shown.level}", style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.ap_level_up_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.ap_level_up_body, shown.level), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }

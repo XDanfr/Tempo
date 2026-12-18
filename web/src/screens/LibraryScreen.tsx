@@ -10,11 +10,13 @@ import {
 } from "../core/model";
 import { removeSubject } from "../core/schedule";
 import { argbToHex, SUBJECT_COLOURS, subjectForeground, subjectOutline } from "../design/theme";
+import { localizedSubjectWord, useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
 import { ModalSheet } from "../components/ModalSheet";
 import { formatIconName, SubjectIconSvg } from "../components/SubjectIconSvg";
 
 export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; readOnly: boolean }) {
+  const { t, tp } = useI18n();
   const { collection, update } = useTempoStore();
   const [editing, setEditing] = useState<Subject | null>(null);
   const [isNew, setIsNew] = useState(false);
@@ -26,7 +28,7 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [iconQuery, setIconQuery] = useState("");
 
-  const word = subjectWord(timetable);
+  const word = localizedSubjectWord(subjectWord(timetable));
   const appearance = collection ? collectionOwnAppearance(collection) : timetable.appearance;
   const outlined = appearance.blockStyle === "OUTLINED";
   const isDark =
@@ -107,28 +109,28 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
       : [...SUBJECT_ICONS];
   }, [iconQuery]);
 
-  const selectedSwatchName = SUBJECT_COLOURS.find((sw) => sw.argb === colour)?.name ?? "Custom";
+  const selectedSwatchName = SUBJECT_COLOURS.find((sw) => sw.argb === colour)?.name ?? t("library_colour_custom");
   const editingSessionsCount = editing ? sessionCounts.get(editing.id) ?? 0 : 0;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
       <div>
-        <h1 className="tempo-hero-title" style={{ margin: 0 }}>Make it yours</h1>
+        <h1 className="tempo-hero-title" style={{ margin: 0 }}>{t("library_hero_title")}</h1>
         <p className="tempo-muted" style={{ margin: "4px 0 12px", fontSize: 14 }}>
-          Subjects, work activities and the places you go.
+          {t("library_hero_subtitle")}
         </p>
         {!readOnly && (
           <button type="button" className="tempo-pill-btn" onClick={openCreate}>
-            Add {word}
+            {t("library_add_item", { word })}
           </button>
         )}
       </div>
 
       {timetable.subjects.length === 0 ? (
         <div className="tempo-bento-card">
-          <strong>No {word}s yet</strong>
+          <strong>{t("library_no_subjects")}</strong>
           <p className="tempo-muted" style={{ margin: "4px 0 0" }}>
-            Add your first {word} to start scheduling sessions.
+            {t("library_empty_hint")}
           </p>
         </div>
       ) : (
@@ -166,12 +168,12 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
                   <div>
                     <div style={{ fontWeight: 700, fontSize: 15 }}>{s.name}</div>
                     <div className="tempo-muted" style={{ fontSize: 13 }}>
-                      {count} session{count === 1 ? "" : "s"}
+                      {tp("count_sessions_one", "count_sessions_other", count)}
                       {s.location ? ` · ${s.location}` : ""}
                     </div>
                   </div>
                 </div>
-                {!readOnly && <span className="tempo-muted">Edit</span>}
+                {!readOnly && <span className="tempo-muted">{t("action_edit")}</span>}
               </button>
             );
           })}
@@ -181,32 +183,32 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
       <ModalSheet
         open={editing !== null}
         onClose={() => { setEditing(null); setConfirmDelete(false); }}
-        title={isNew ? `Add ${word}` : `Edit ${word}`}
+        title={isNew ? t("library_add_item", { word }) : t("library_edit_item", { word })}
         footer={
           <>
             {!isNew && !confirmDelete && (
               <button type="button" className="tempo-pill-btn danger" onClick={() => setConfirmDelete(true)} style={{ marginRight: "auto" }}>
-                Delete
+                {t("action_delete")}
               </button>
             )}
             {!isNew && confirmDelete && (
               <button type="button" className="tempo-pill-btn danger" onClick={handleDelete} style={{ marginRight: "auto" }}>
-                Confirm delete
+                {t("library_confirm_delete")}
               </button>
             )}
-            <button type="button" className="tempo-pill-btn outlined" onClick={() => { setEditing(null); setConfirmDelete(false); }}>Cancel</button>
-            <button type="button" className="tempo-pill-btn" disabled={!name.trim()} onClick={handleSave}>Save</button>
+            <button type="button" className="tempo-pill-btn outlined" onClick={() => { setEditing(null); setConfirmDelete(false); }}>{t("action_cancel")}</button>
+            <button type="button" className="tempo-pill-btn" disabled={!name.trim()} onClick={handleSave}>{t("action_save")}</button>
           </>
         }
       >
         {confirmDelete && (
           <div style={{ padding: "10px 12px", borderRadius: 14, background: "var(--md-sys-color-error-container)", color: "var(--md-sys-color-on-error-container)", fontSize: 13 }}>
-            Deleting also removes {editingSessionsCount} scheduled session{editingSessionsCount === 1 ? "" : "s"}. You can undo it.
+            {t("library_delete_warning", { count: editingSessionsCount })}
           </div>
         )}
 
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="lib-name">Name</label>
+          <label className="tempo-field-label" htmlFor="lib-name">{t("library_name")}</label>
           <input
             id="lib-name"
             className="tempo-input"
@@ -222,12 +224,12 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
         </div>
 
         <div className="tempo-field">
-          <label className="tempo-field-label" htmlFor="lib-loc">Default room / location</label>
-          <input id="lib-loc" className="tempo-input" value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Optional…" />
+          <label className="tempo-field-label" htmlFor="lib-loc">{t("library_default_location")}</label>
+          <input id="lib-loc" className="tempo-input" value={location} onChange={(e) => setLocation(e.target.value)} placeholder={t("library_optional_placeholder")} />
         </div>
 
         <div className="tempo-field">
-          <span className="tempo-field-label">Colour · {selectedSwatchName}</span>
+          <span className="tempo-field-label">{t("library_colour_label", { name: selectedSwatchName })}</span>
           <div className="tempo-swatch-grid">
             {SUBJECT_COLOURS.map((sw) => (
               <button
@@ -245,10 +247,10 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
         </div>
 
         <div className="tempo-field">
-          <span className="tempo-field-label">Icon ({formatIconName(icon)})</span>
+          <span className="tempo-field-label">{t("library_icon_label", { name: formatIconName(icon) })}</span>
           <input
             className="tempo-input"
-            placeholder="Search 63 icons…"
+            placeholder={t("library_search_icons")}
             value={iconQuery}
             onChange={(e) => setIconQuery(e.target.value)}
           />
@@ -264,7 +266,7 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
                   setManualIcon(true);
                 }}
               >
-                {ic === "NONE" ? "None" : <SubjectIconSvg icon={ic} size={20} />}
+                {ic === "NONE" ? t("library_icon_none") : <SubjectIconSvg icon={ic} size={20} />}
               </button>
             ))}
           </div>
