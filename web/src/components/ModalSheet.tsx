@@ -1,5 +1,11 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CloseIcon } from "./Icons";
+import {
+  acquireScrollLock,
+  registerEscapeHandler,
+  releaseScrollLock,
+  unregisterEscapeHandler,
+} from "./modalStack";
 
 interface ModalSheetProps {
   open: boolean;
@@ -28,6 +34,14 @@ export function ModalSheet({
   const [dragging, setDragging] = useState(false);
   const dragStartY = useRef<number | null>(null);
   const dragStartTime = useRef<number>(0);
+  const modalIdRef = useRef<symbol | null>(null);
+  if (modalIdRef.current === null) {
+    modalIdRef.current = Symbol("ModalSheet");
+  }
+  const onCloseRef = useRef(onClose);
+  useLayoutEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (open) {
@@ -49,17 +63,21 @@ export function ModalSheet({
 
   useEffect(() => {
     if (!rendered) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && open) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
+    const id = modalIdRef.current!;
+    acquireScrollLock(id);
     return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown);
+      releaseScrollLock(id);
     };
-  }, [rendered, open, onClose]);
+  }, [rendered]);
+
+  useEffect(() => {
+    if (!open) return;
+    const id = modalIdRef.current!;
+    registerEscapeHandler(id, () => onCloseRef.current());
+    return () => {
+      unregisterEscapeHandler(id);
+    };
+  }, [open]);
 
   if (!rendered) return null;
 
