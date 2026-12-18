@@ -165,6 +165,7 @@ describe("AppShell desktop viewport gating", () => {
 
     expect(container.querySelector(".tempo-rail")).not.toBeNull();
     expect(container.querySelector(".tempo-topbar")).not.toBeNull();
+    expect(container.querySelector(".tempo-content")?.classList.contains("is-immersive-meetups")).toBe(false);
   });
 
   it("does not treat landscape phone dimensions (844x390) as desktop and hides immersive Meet-ups chrome", () => {
@@ -233,5 +234,6 @@ describe("AppShell desktop viewport gating", () => {
     expect(container.querySelector(".tempo-rail")).toBeNull();
     expect(container.querySelector(".tempo-topbar")).toBeNull();
     expect(container.querySelector(".tempo-floating-nav-wrap")).toBeNull();
+    expect(container.querySelector(".tempo-content")?.classList.contains("is-immersive-meetups")).toBe(true);
   });
 });

@@ -118,4 +118,42 @@ describe("screens/FriendsScreen", () => {
       expect(syncNowSpy).toHaveBeenCalledTimes(2);
     });
   });
+
+  it("navigates to URL-encoded /meetups/:threadId when onOpenThread is not provided", async () => {
+    seedCollection();
+    useAccountStore.setState({
+      accountId: "acc-me",
+      vaultKey: "vk-me",
+      accountReady: true,
+    });
+
+    vi.spyOn(socialSvc, "fetchFriends").mockResolvedValue({
+      friends: [
+        {
+          accountId: "acc-alex",
+          profile: { name: "Alex", level: 2, achievements: 3 },
+          handle: "alex",
+          displayName: "Alex",
+          identityPub: null,
+        },
+      ],
+      incoming: [],
+      outgoing: [],
+    });
+    vi.spyOn(socialSvc, "fetchGroups").mockResolvedValue([]);
+    vi.spyOn(socialSvc, "getMyHandle").mockResolvedValue({ handle: "dan", displayName: "Dan" });
+    vi.spyOn(socialSvc, "syncFriendAndGroupTimetables").mockResolvedValue({ failures: [] });
+
+    const navigate = vi.fn();
+    const user = userEvent.setup();
+
+    render(<FriendsScreen navigate={navigate} />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Alex")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "Ping Alex" }));
+    expect(navigate).toHaveBeenCalledWith("/meetups/dm%3Aacc-alex%3Aacc-me");
+  });
 });

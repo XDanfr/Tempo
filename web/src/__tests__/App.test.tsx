@@ -1,12 +1,20 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { ACHIEVEMENT_UNLOCKED_EVENT } from "../core/achievements";
+import * as chatSvc from "../services/chat";
+import * as keyExchangeSvc from "../services/keyExchange";
+import * as socialSvc from "../services/social";
+import { useAccountStore } from "../state/accountStore";
 import { updateCollectionAtomic } from "../storage/db";
 import { useTempoStore } from "../state/store";
 
 describe("App routing and shell integration", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it("shows OnboardingScreen when active timetable is not yet onboarded", async () => {
     render(<App />);
 
@@ -109,5 +117,143 @@ describe("App routing and shell integration", () => {
 
     // Celebration toast remains mounted and visible after switching tabs
     expect(screen.getByText(/Achievement unlocked/i)).toBeInTheDocument();
+  });
+
+  it("opens encoded DM thread from Friends via URL, returns to /meetups hub on Back, and does not reopen stale thread later", async () => {
+    window.history.replaceState(null, "", "/friends");
+    await updateCollectionAtomic((c) => ({
+      ...c,
+      profileName: "Dan",
+      timetables: c.timetables.map((t) => ({
+        ...t,
+        timetable: { ...t.timetable, onboarded: true, name: "College" },
+      })),
+    }));
+    vi.spyOn(useAccountStore.getState(), "restore").mockImplementation(async () => {
+      useAccountStore.setState({ accountId: "acc-me", vaultKey: "vk-me", accountReady: true });
+    });
+    vi.spyOn(useAccountStore.getState(), "syncNow").mockResolvedValue(undefined);
+    vi.spyOn(socialSvc, "fetchFriends").mockResolvedValue({
+      friends: [
+        {
+          accountId: "acc-alex",
+          profile: { name: "Alex", level: 2, achievements: 1 },
+          handle: "alex",
+          displayName: "Alex",
+          identityPub: null,
+        },
+      ],
+      incoming: [],
+      outgoing: [],
+    });
+    vi.spyOn(socialSvc, "fetchGroups").mockResolvedValue([]);
+    vi.spyOn(socialSvc, "getMyHandle").mockResolvedValue({ handle: "dan", displayName: "Dan" });
+    vi.spyOn(socialSvc, "syncFriendAndGroupTimetables").mockResolvedValue({ failures: [] });
+    vi.spyOn(socialSvc, "refreshOwnGroupEntries").mockResolvedValue(undefined);
+    vi.spyOn(keyExchangeSvc, "runKeyExchange").mockResolvedValue({
+      unavailable: false,
+      skipped: false,
+      appliedProfileKeys: 0,
+      appliedGroupKeys: 0,
+      deposited: 0,
+      pinningWarnings: [],
+    });
+    vi.spyOn(chatSvc, "resolveThreadKey").mockResolvedValue("dm-key-1");
+    vi.spyOn(chatSvc, "fetchThreadMessages").mockResolvedValue([
+      {
+        id: "m-1",
+        threadId: "dm:acc-alex:acc-me",
+        senderId: "acc-alex",
+        createdAt: Date.now() - 5_000,
+        payload: { v: 1, type: "text", text: "Coffee after class?" },
+      },
+    ]);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(
+      () => {
+        expect(screen.getByRole("button", { name: "Ping Alex" })).toBeInTheDocument();
+      },
+      { timeout: 4000 },
+    );
+
+    await user.click(screen.getByRole("button", { name: "Ping Alex" }));
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/meetups/dm%3Aacc-alex%3Aacc-me");
+      expect(screen.getByPlaceholderText("Message Alex...")).toBeInTheDocument();
+      expect(screen.getByText("Coffee after class?")).toBeInTheDocument();
+    });
+    // Mobile viewport (jsdom default matchMedia returns false for desktop) hides global nav during resolved thread
+    expect(screen.queryByRole("navigation", { name: "Tempo sections" })).not.toBeInTheDocument();
+
+    // Press Back -> returns to /meetups hub with global navigation visible
+    await user.click(screen.getByRole("button", { name: "Back to Meet-ups" }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/meetups");
+      expect(screen.getByRole("navigation", { name: "Tempo sections" })).toBeInTheDocument();
+    });
+
+    // Leave Meet-ups for Timetable, then revisit Meet-ups -> stays on hub (never reopens Alex's thread)
+    const nav = screen.getByRole("navigation", { name: "Tempo sections" });
+    await user.click(within(nav).getByRole("button", { name: "Timetable" }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/timetable");
+    });
+
+    await user.click(within(screen.getByRole("navigation", { name: "Tempo sections" })).getByRole("button", { name: "Meet-ups" }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/meetups");
+      expect(screen.getByRole("heading", { level: 1, name: "Meet-ups" })).toBeInTheDocument();
+    });
+    expect(screen.queryByPlaceholderText("Message Alex...")).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Tempo sections" })).toBeInTheDocument();
+  });
+
+  it("keeps global navigation visible on /meetups/nonexistent-id and recovers back to /meetups", async () => {
+    window.history.replaceState(null, "", "/meetups/nonexistent-id");
+    await updateCollectionAtomic((c) => ({
+      ...c,
+      profileName: "Dan",
+      timetables: c.timetables.map((t) => ({
+        ...t,
+        timetable: { ...t.timetable, onboarded: true, name: "College" },
+      })),
+    }));
+    vi.spyOn(useAccountStore.getState(), "restore").mockImplementation(async () => {
+      useAccountStore.setState({ accountId: "acc-me", vaultKey: "vk-me", accountReady: true });
+    });
+    vi.spyOn(useAccountStore.getState(), "syncNow").mockResolvedValue(undefined);
+    vi.spyOn(socialSvc, "fetchFriends").mockResolvedValue({ friends: [], incoming: [], outgoing: [] });
+    vi.spyOn(socialSvc, "fetchGroups").mockResolvedValue([]);
+    vi.spyOn(socialSvc, "refreshOwnGroupEntries").mockResolvedValue(undefined);
+    vi.spyOn(keyExchangeSvc, "runKeyExchange").mockResolvedValue({
+      unavailable: false,
+      skipped: false,
+      appliedProfileKeys: 0,
+      appliedGroupKeys: 0,
+      deposited: 0,
+      pinningWarnings: [],
+    });
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(
+      () => {
+        expect(screen.getByText("Thread unavailable")).toBeInTheDocument();
+      },
+      { timeout: 4000 },
+    );
+    expect(screen.getByRole("navigation", { name: "Tempo sections" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Meet-ups" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Back to Meet-ups/i }));
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/meetups");
+      expect(screen.queryByText("Thread unavailable")).not.toBeInTheDocument();
+    });
   });
 });

@@ -194,7 +194,8 @@ export function AppShell({
     return () => window.clearTimeout(timer);
   }, [feedback, dismissFeedback]);
 
-  const effectiveHideChrome = hideChrome || (routeKind === "meetups" && immersiveThread && !isDesktop);
+  const isImmersiveMeetups = routeKind === "meetups" && immersiveThread && !isDesktop;
+  const effectiveHideChrome = hideChrome || isImmersiveMeetups;
   const inTopBar = !effectiveHideChrome && (routeKind === "now" || routeKind === "timetable" || routeKind === "meetups" || routeKind === "friends");
   const showFab = !effectiveHideChrome && routeKind === "timetable" && !timetableIsWeek && active !== null && active.person === null;
   const showIosHint = shouldShowIosInstallHint() && !iosHintDismissed;
@@ -370,8 +371,8 @@ export function AppShell({
           </header>
           )}
 
-          <main className="tempo-content">
-            {showIosHint && (
+          <main className={`tempo-content${isImmersiveMeetups ? " is-immersive-meetups" : ""}`}>
+            {showIosHint && !isImmersiveMeetups && (
               <aside className="tempo-ios-banner" role="region" aria-label="Install Tempo on iOS">
                 <div style={{ fontSize: "13px", lineHeight: 1.4 }}>
                   <strong>Install Tempo on your Home Screen</strong>

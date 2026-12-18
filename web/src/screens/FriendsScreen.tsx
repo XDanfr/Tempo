@@ -54,7 +54,7 @@ import { useTempoStore } from "../state/store";
 
 interface FriendsScreenProps {
   navigate: (to: string) => void;
-  onOpenThread: (threadId: string) => void;
+  onOpenThread?: (threadId: string) => void;
 }
 
 const FAVOURITES_STORAGE_KEY = "tempo-favourite-people";
@@ -72,6 +72,13 @@ function readFavourites(): string[] {
 
 export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
   const { t } = useI18n();
+  const openThread = (threadId: string) => {
+    if (onOpenThread) {
+      onOpenThread(threadId);
+    } else {
+      navigate(`/meetups/${encodeURIComponent(threadId)}`);
+    }
+  };
   const { collection, refreshFromDb, remove, select, info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
 
@@ -795,7 +802,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                       aria-label={t("ws_friends_ping_aria", { name })}
                       onClick={(e) => {
                         e.stopPropagation();
-                        onOpenThread(dmThreadId(accountId, f.accountId));
+                        openThread(dmThreadId(accountId, f.accountId));
                       }}
                     >
                       <SendNavIcon size={15} />
@@ -1096,7 +1103,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                         className="tempo-choice-chip"
                         onClick={() => {
                           setSelectedDetail(null);
-                          onOpenThread(g.id);
+                          openThread(g.id);
                         }}
                       >
                         {g.name}
@@ -1112,7 +1119,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                   className="tempo-pill-btn"
                   onClick={() => {
                     setSelectedDetail(null);
-                    onOpenThread(dmThreadId(accountId, f.accountId));
+                    openThread(dmThreadId(accountId, f.accountId));
                   }}
                 >
                   {t("ws_friends_message_btn")}
@@ -1232,7 +1239,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                   className="tempo-pill-btn"
                   onClick={() => {
                     setSelectedDetail(null);
-                    onOpenThread(g.id);
+                    openThread(g.id);
                   }}
                 >
                   {t("ws_open_thread")}

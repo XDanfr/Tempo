@@ -77,7 +77,6 @@ export function App() {
 
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [applySw, setApplySw] = useState<(() => Promise<void>) | null>(null);
-  const [pendingThreadId, setPendingThreadId] = useState<string | null>(null);
 
   // Editor modal states
   const [sessionModal, setSessionModal] = useState<{
@@ -267,18 +266,13 @@ export function App() {
             {() => <SettingsScreen timetable={active} readOnly={readOnly} />}
           </Route>
           <Route path="/meetups">
-            {() => <MeetupsScreen initialThreadId={pendingThreadId} navigate={setLocation} />}
+            {() => <MeetupsScreen threadId={null} navigate={setLocation} />}
+          </Route>
+          <Route path="/meetups/:threadId">
+            {(params) => <MeetupsScreen threadId={params.threadId} navigate={setLocation} />}
           </Route>
           <Route path="/friends">
-            {() => (
-              <FriendsScreen
-                navigate={setLocation}
-                onOpenThread={(tid) => {
-                  setPendingThreadId(tid);
-                  setLocation("/meetups");
-                }}
-              />
-            )}
+            {() => <FriendsScreen navigate={setLocation} />}
           </Route>
           <Route path="/t/:id">
             {(params) => <ShareViewScreen shareId={params.id} navigate={setLocation} />}
