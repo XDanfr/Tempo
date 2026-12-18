@@ -119,8 +119,17 @@ object Accounts {
     }
     private fun prfExtension() = JSONObject().put("prf", JSONObject().put("eval", JSONObject().put("first", prfSalt)))
 
+    /** Test-only hooks for JVM/Robolectric unit tests where network / CredentialManager are absent. */
+    @Volatile
+    internal var testHttpOverride: (suspend (String, String, JSONObject?, ByteArray?, String?, Map<String, String>) -> Triple<Int, ByteArray, Map<String, List<String>>>)? = null
+    @Volatile
+    internal var testCreatePasskeyJsonOverride: (suspend (Activity, String) -> String)? = null
+    @Volatile
+    internal var testGetPasskeyJsonOverride: (suspend (Activity, String) -> String?)? = null
+
     internal suspend fun call(method: String, path: String, json: JSONObject? = null, bytes: ByteArray? = null, session: String? = null,
         headers: Map<String, String> = emptyMap()): Triple<Int, ByteArray, Map<String, List<String>>> = withContext(Dispatchers.IO) {
+        testHttpOverride?.let { return@withContext it(method, path, json, bytes, session, headers) }
         val connection = URL(API + path).openConnection() as HttpURLConnection
         try {
             connection.requestMethod = method
@@ -182,9 +191,50 @@ object Accounts {
     internal fun wrap(vaultKey: String, key: String) = b64.encodeToString(ShareCrypto.seal(vaultKey.toByteArray(), key))
     private fun unwrap(wrapped: String, key: String) = String(ShareCrypto.open(unb64.decode(wrapped), key))
 
-    private suspend fun putVaultKey(session: String, wrapped: String, credentialId: String?) {
-        val (code, body) = callJson("PUT", "/me/vault-key", JSONObject().put("wrapped", wrapped).apply { credentialId?.let { put("credentialId", it) } }, session)
+    private suspend fun putVaultKey(session: String, wrapped: String, credentialId: String?, createOnly: Boolean = false) {
+        val payload = JSONObject().put("wrapped", wrapped).apply {
+            if (credentialId != null) put("credentialId", credentialId)
+            else if (createOnly) put("createOnly", true)
+        }
+        val (code, body) = callJson("PUT", "/me/vault-key", payload, session)
         if (code != 204) fail(code, body)
+    }
+
+    /** Evaluates PRF locally against only [credentialId] without calling `/auth/challenge` or `/auth/login`. */
+    internal suspend fun evaluatePrf(activity: Activity, rpId: String, credentialId: String): ByteArray? {
+        val challenge = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
+        val request = JSONObject()
+            .put("challenge", b64.encodeToString(challenge))
+            .put("rpId", rpId)
+            .put("timeout", 120_000)
+            .put("userVerification", "required")
+            .put(
+                "allowCredentials",
+                JSONArray().put(
+                    JSONObject()
+                        .put("type", "public-key")
+                        .put("id", credentialId),
+                ),
+            )
+            .put("extensions", prfExtension())
+        val responseJson = try {
+            val override = testGetPasskeyJsonOverride
+            if (override != null) {
+                override(activity, request.toString())
+            } else {
+                (CredentialManager.create(activity).getCredential(
+                    activity,
+                    GetCredentialRequest(listOf(GetPublicKeyCredentialOption(request.toString()))),
+                ).credential as? PublicKeyCredential)?.authenticationResponseJson
+            }
+        } catch (_: GetCredentialCancellationException) {
+            return null
+        } catch (_: Exception) {
+            return null
+        } ?: return null
+        val credential = runCatching { JSONObject(responseJson) }.getOrNull() ?: return null
+        if (credential.optString("id") != credentialId) return null
+        return prfResult(credential)
     }
 
     /** Runs a passkey assertion with PRF; returns the server's answer, the credential ID and the PRF secret if any. */
@@ -221,7 +271,7 @@ object Accounts {
     private suspend fun newVault(accountId: String, session: String, credentialId: String, prf: ByteArray?): AccountResult {
         val vaultKey = ShareCrypto.newKey()
         val code = newRecoveryCode()
-        putVaultKey(session, wrap(vaultKey, recoveryKey(code, accountId)), null)
+        putVaultKey(session, wrap(vaultKey, recoveryKey(code, accountId)), null, createOnly = true)
         if (prf != null) putVaultKey(session, wrap(vaultKey, wrapKey(prf)), credentialId)
         return AccountResult(SignedIn(accountId, session, vaultKey), recoveryCode = code)
     }
@@ -239,11 +289,12 @@ object Accounts {
             .put("attestation", "none")
             .put("authenticatorSelection", JSONObject().put("residentKey", "required").put("requireResidentKey", true).put("userVerification", "required"))
             .put("extensions", prfExtension())
-        val result = try {
-            CredentialManager.create(activity).createCredential(activity, CreatePublicKeyCredentialRequest(request.toString())) as CreatePublicKeyCredentialResponse
+        val registrationJson = try {
+            testCreatePasskeyJsonOverride?.invoke(activity, request.toString())
+                ?: (CredentialManager.create(activity).createCredential(activity, CreatePublicKeyCredentialRequest(request.toString())) as CreatePublicKeyCredentialResponse).registrationResponseJson
         } catch (e: CreateCredentialCancellationException) { throw AccountException("Cancelled", cancelled = true) }
         catch (e: Exception) { throw AccountException("Couldn't create a passkey: ${e.message ?: "try again"}") }
-        val credential = JSONObject(result.registrationResponseJson)
+        val credential = JSONObject(registrationJson)
         val id = credential.getString("id")
         val (code, body) = callJson(
             "POST",
@@ -260,7 +311,7 @@ object Accounts {
         // Some providers only give the PRF secret when signing in, not when creating; ask once more if it supports PRF.
         var prf = prfResult(credential)
         val supportsPrf = credential.optJSONObject("clientExtensionResults")?.optJSONObject("prf")?.optBoolean("enabled") == true
-        if (prf == null && supportsPrf) prf = runCatching { assert(activity).third }.getOrNull()
+        if (prf == null && supportsPrf) prf = evaluatePrf(activity, c.getString("rpId"), id)
         return newVault(accountId, session, id, prf)
     }
 

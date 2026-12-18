@@ -1203,3 +1203,53 @@ test("WebAuthn endpoints bound payload sizes and reject malformed trailing COSE 
   assert.equal(loginRes.status, 200);
 });
 
+test("PUT /api/me/vault-key enforces createOnly on recovery_vault while preserving regeneration overwrite", async () => {
+  const { env, sqlite } = makeEnv();
+  const user = await registerUser(env, "203.0.113.120");
+
+  // Initial write with createOnly: true succeeds when recovery_vault is NULL.
+  const first = await req(env, "PUT", "/api/me/vault-key", {
+    session: user.session,
+    body: { wrapped: "initial-recovery-vault", createOnly: true },
+  });
+  assert.equal(first.status, 204);
+  assert.equal(
+    sqlite.prepare("SELECT recovery_vault FROM accounts WHERE id = ?").get(user.accountId).recovery_vault,
+    "initial-recovery-vault",
+  );
+
+  // Subsequent createOnly: true write must return 409 and leave existing recovery_vault intact.
+  const conflict = await req(env, "PUT", "/api/me/vault-key", {
+    session: user.session,
+    body: { wrapped: "attacker-recovery-vault", createOnly: true },
+  });
+  assert.equal(conflict.status, 409);
+  assert.equal(
+    sqlite.prepare("SELECT recovery_vault FROM accounts WHERE id = ?").get(user.accountId).recovery_vault,
+    "initial-recovery-vault",
+  );
+
+  // Regeneration omits createOnly and overwrites with 204.
+  const regen = await req(env, "PUT", "/api/me/vault-key", {
+    session: user.session,
+    body: { wrapped: "regenerated-recovery-vault" },
+  });
+  assert.equal(regen.status, 204);
+  assert.equal(
+    sqlite.prepare("SELECT recovery_vault FROM accounts WHERE id = ?").get(user.accountId).recovery_vault,
+    "regenerated-recovery-vault",
+  );
+
+  // Explicit createOnly: false also preserves overwrite behavior.
+  const explicitFalse = await req(env, "PUT", "/api/me/vault-key", {
+    session: user.session,
+    body: { wrapped: "regenerated-recovery-vault-2", createOnly: false },
+  });
+  assert.equal(explicitFalse.status, 204);
+  assert.equal(
+    sqlite.prepare("SELECT recovery_vault FROM accounts WHERE id = ?").get(user.accountId).recovery_vault,
+    "regenerated-recovery-vault-2",
+  );
+});
+
+
