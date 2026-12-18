@@ -14,12 +14,19 @@ import java.util.UUID
  */
 object GroupStore {
     private fun prefs(context: Context) = context.getSharedPreferences("groups", Context.MODE_PRIVATE)
+    fun isSyncedKey(key: String): Boolean = !RawStoreMerge.isReservedKey(key)
 
     fun keys(context: Context): Map<String, String> = prefs(context).all.filterKeys { it.startsWith("key:") }
         .mapKeys { it.key.removePrefix("key:") }.mapValues { it.value as String }
 
     fun keyFor(context: Context, groupId: String): String? = prefs(context).getString("key:$groupId", null)
-    fun saveKey(context: Context, groupId: String, key: String) = prefs(context).edit().putString("key:$groupId", key).apply()
+    fun saveKey(context: Context, groupId: String, key: String) {
+        val p = prefs(context)
+        val prefKey = "key:$groupId"
+        val editor = p.edit().putString(prefKey, key)
+        RawStoreMerge.recordWrite(p, editor, prefKey)
+        editor.apply()
+    }
 
     fun timetableFor(context: Context, groupId: String, accountId: String): String? =
         prefs(context).getString("tt:$groupId:$accountId", null)
@@ -36,19 +43,47 @@ object GroupStore {
     fun groupNames(context: Context): Map<String, String> = prefs(context).all.filterKeys { it.startsWith("name:") }
         .mapKeys { it.key.removePrefix("name:") }.mapValues { it.value as String }
 
-    fun saveGroupName(context: Context, groupId: String, name: String) =
-        prefs(context).edit().putString("name:$groupId", name).apply()
-
-    fun forget(context: Context, groupId: String) {
-        val editor = prefs(context).edit().remove("key:$groupId").remove("name:$groupId")
-        prefs(context).all.keys.filter { it.startsWith("tt:$groupId:") }.forEach { editor.remove(it) }
+    fun saveGroupName(context: Context, groupId: String, name: String) {
+        val p = prefs(context)
+        val prefKey = "name:$groupId"
+        val editor = p.edit().putString(prefKey, name)
+        RawStoreMerge.recordWrite(p, editor, prefKey)
         editor.apply()
     }
 
-    fun exportRaw(context: Context): Map<String, String> = prefs(context).all.filterValues { it is String }.mapValues { it.value as String }
-    fun importRaw(context: Context, entries: Map<String, String>) {
+    fun forget(context: Context, groupId: String) {
         val p = prefs(context)
-        p.edit().apply { entries.filterKeys { !p.contains(it) }.forEach { (k, v) -> putString(k, v) } }.apply()
+        val keyPref = "key:$groupId"
+        val namePref = "name:$groupId"
+        val ttKeys = p.all.keys.filter { it.startsWith("tt:$groupId:") }
+        val editor = p.edit().remove(keyPref).remove(namePref)
+        RawStoreMerge.recordDelete(p, editor, keyPref)
+        RawStoreMerge.recordDelete(p, editor, namePref)
+        ttKeys.forEach {
+            editor.remove(it)
+            RawStoreMerge.recordDelete(p, editor, it)
+        }
+        editor.apply()
+    }
+
+    fun exportRaw(context: Context): Map<String, String> = prefs(context).all
+        .filter { (k, v) -> isSyncedKey(k) && v is String }.mapValues { it.value as String }
+
+    fun exportMeta(context: Context, now: Long = System.currentTimeMillis()): RawStoreMeta =
+        RawStoreMerge.exportMeta(prefs(context), ::isSyncedKey, now)
+
+    fun mergeRaw(
+        context: Context,
+        entries: Map<String, String>,
+        remoteMeta: RawStoreMeta?,
+        preferLocal: Boolean,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        val p = prefs(context)
+        val localEntries = exportRaw(context)
+        val localMeta = exportMeta(context, now)
+        val merged = RawStoreMerge.merge(entries, remoteMeta, localEntries, localMeta, preferLocal, ::isSyncedKey, now)
+        RawStoreMerge.applyMerged(p, merged, ::isSyncedKey)
     }
 
     /**
@@ -86,7 +121,9 @@ object GroupStore {
                 // If another timetable (e.g. a Friend) already follows this share link, reuse its ID without creating a duplicate.
                 val alreadyFollowedId = followed.entries.firstOrNull { it.value.link.id == link.id }?.key
                 if (alreadyFollowedId != null) {
-                    p.edit().putString(prefKey, alreadyFollowedId).apply()
+                    val editor = p.edit().putString(prefKey, alreadyFollowedId)
+                    RawStoreMerge.recordWrite(p, editor, prefKey)
+                    editor.apply()
                     continue
                 }
 
@@ -98,7 +135,9 @@ object GroupStore {
                     if (c.timetables.any { it.id == id }) c.update(id) { copy } else c.add(id, copy).select(c.activeId)
                 }
                 ShareStore.follow(context, id, link)
-                p.edit().putString(prefKey, id).apply()
+                val editor = p.edit().putString(prefKey, id)
+                RawStoreMerge.recordWrite(p, editor, prefKey)
+                editor.apply()
             }
         }
 
@@ -118,6 +157,7 @@ object GroupStore {
                     ShareStore.unfollow(context, id)
                 }
                 editor.remove(key)
+                RawStoreMerge.recordDelete(p, editor, key)
             }
             editor.apply()
         }

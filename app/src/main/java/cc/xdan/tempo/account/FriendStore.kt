@@ -13,17 +13,45 @@ import java.util.UUID
  */
 object FriendStore {
     private fun prefs(context: Context) = context.getSharedPreferences("friends", Context.MODE_PRIVATE)
+    fun isSyncedKey(key: String): Boolean = key != "mineExplicit" && !RawStoreMerge.isReservedKey(key)
+
     fun keys(context: Context): Map<String, String> = prefs(context).all.filterKeys { it.startsWith("key:") }
         .mapKeys { it.key.removePrefix("key:") }.mapValues { it.value as String }
-    fun saveKey(context: Context, accountId: String, key: String) = prefs(context).edit().putString("key:$accountId", key).apply()
+
+    fun saveKey(context: Context, accountId: String, key: String) {
+        val p = prefs(context)
+        val prefKey = "key:$accountId"
+        val editor = p.edit().putString(prefKey, key)
+        RawStoreMerge.recordWrite(p, editor, prefKey)
+        editor.apply()
+    }
+
     fun timetableFor(context: Context, accountId: String): String? = prefs(context).getString("tt:$accountId", null)
-    fun forget(context: Context, accountId: String) = prefs(context).edit().remove("key:$accountId").remove("tt:$accountId").apply()
+
+    fun forget(context: Context, accountId: String) {
+        val p = prefs(context)
+        val keyPref = "key:$accountId"
+        val ttPref = "tt:$accountId"
+        val editor = p.edit().remove(keyPref).remove(ttPref)
+        RawStoreMerge.recordDelete(p, editor, keyPref)
+        RawStoreMerge.recordDelete(p, editor, ttPref)
+        editor.apply()
+    }
+
     /** Whether your shared timetable is offered to friends, and which one. */
     fun sharedTimetable(context: Context): String? = prefs(context).getString("mine", null)
     fun setSharedTimetable(context: Context, timetableId: String?, explicit: Boolean = true) {
-        prefs(context).edit().putString("mine", timetableId).apply {
-            if (explicit) putBoolean("mineExplicit", true)
-        }.apply()
+        val p = prefs(context)
+        val editor = p.edit()
+        if (timetableId != null) {
+            editor.putString("mine", timetableId)
+            RawStoreMerge.recordWrite(p, editor, "mine")
+        } else {
+            editor.remove("mine")
+            RawStoreMerge.recordDelete(p, editor, "mine")
+        }
+        if (explicit) editor.putBoolean("mineExplicit", true)
+        editor.apply()
     }
 
     /**
@@ -51,10 +79,24 @@ object FriendStore {
         }
     }
 
-    fun exportRaw(context: Context): Map<String, String> = prefs(context).all.filterValues { it is String }.mapValues { it.value as String }
-    fun importRaw(context: Context, entries: Map<String, String>) {
+    fun exportRaw(context: Context): Map<String, String> = prefs(context).all
+        .filter { (k, v) -> isSyncedKey(k) && v is String }.mapValues { it.value as String }
+
+    fun exportMeta(context: Context, now: Long = System.currentTimeMillis()): RawStoreMeta =
+        RawStoreMerge.exportMeta(prefs(context), ::isSyncedKey, now)
+
+    fun mergeRaw(
+        context: Context,
+        entries: Map<String, String>,
+        remoteMeta: RawStoreMeta?,
+        preferLocal: Boolean,
+        now: Long = System.currentTimeMillis(),
+    ) {
         val p = prefs(context)
-        p.edit().apply { entries.filterKeys { !p.contains(it) }.forEach { (k, v) -> putString(k, v) } }.apply()
+        val localEntries = exportRaw(context)
+        val localMeta = exportMeta(context, now)
+        val merged = RawStoreMerge.merge(entries, remoteMeta, localEntries, localMeta, preferLocal, ::isSyncedKey, now)
+        RawStoreMerge.applyMerged(p, merged, ::isSyncedKey)
     }
 
     /** Starred friends/groups ("f:<accountId>" or "g:<groupId>") shown in the Favourites strip. */
@@ -66,7 +108,10 @@ object FriendStore {
     fun toggleFavourite(context: Context, entryId: String): Set<String> {
         val current = favourites(context).toMutableSet()
         if (!current.add(entryId)) current.remove(entryId)
-        prefs(context).edit().putString("favourites_v1", current.joinToString(",")).apply()
+        val p = prefs(context)
+        val editor = p.edit().putString("favourites_v1", current.joinToString(","))
+        RawStoreMerge.recordWrite(p, editor, "favourites_v1")
+        editor.apply()
         return current
     }
 
@@ -80,7 +125,11 @@ object FriendStore {
         // No longer friends: remove the timetable this device added for them.
         prefs(context).all.keys.filter { it.startsWith("tt:") }.map { it.removePrefix("tt:") }.filter { it !in current }.forEach { gone ->
             timetableFor(context, gone)?.let { id -> repository.updateCollection { c -> if (c.timetables.size > 1) c.remove(id) else c }; ShareStore.unfollow(context, id) }
-            prefs(context).edit().remove("tt:$gone").apply()
+            val p = prefs(context)
+            val key = "tt:$gone"
+            val editor = p.edit().remove(key)
+            RawStoreMerge.recordDelete(p, editor, key)
+            editor.apply()
         }
         for (friend in friends) {
             val link = friend.profile?.link ?: continue
@@ -98,7 +147,11 @@ object FriendStore {
                         c.update(adopted) { cur.timetable.copy(person = name, name = "$name · $base") }
                     }
                 }
-                prefs(context).edit().putString("tt:${friend.accountId}", adopted).apply()
+                val p = prefs(context)
+                val key = "tt:${friend.accountId}"
+                val editor = p.edit().putString(key, adopted)
+                RawStoreMerge.recordWrite(p, editor, key)
+                editor.apply()
                 continue
             }
             val shared = runCatching { ShareCrypto.decrypt(ShareClient.fetch(link.id), link.key) }.getOrNull() ?: continue
@@ -109,7 +162,11 @@ object FriendStore {
                 if (c.timetables.any { it.id == id }) c.update(id) { copy } else c.add(id, copy).select(c.activeId)
             }
             ShareStore.follow(context, id, link)
-            prefs(context).edit().putString("tt:${friend.accountId}", id).apply()
+            val p = prefs(context)
+            val key = "tt:${friend.accountId}"
+            val editor = p.edit().putString(key, id)
+            RawStoreMerge.recordWrite(p, editor, key)
+            editor.apply()
         }
     }
 }

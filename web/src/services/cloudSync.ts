@@ -5,6 +5,15 @@ import { broadcastCrossTabEvent, withCrossTabLock } from "../storage/crossTab";
 import { getMeta, getTempoDb, readCollection, setMeta, updateCollectionAtomic } from "../storage/db";
 import { fetchVault, maybeRotateSession, putVault } from "./accounts";
 import { ApiError } from "./api";
+import {
+  getRawStoreMeta,
+  isSyncedRawKey,
+  mergeRawStore,
+  parseRawStoreMeta,
+  RawStoreMeta,
+  setRawStoreMeta,
+  sortedMetaString,
+} from "./rawStoreMeta";
 import { ShareStore } from "./shareSync";
 
 export const VAULT_FORMAT = "cc.xdan.tempo.vault";
@@ -19,6 +28,9 @@ export interface VaultEnvelope {
   shares?: Record<string, string>;
   friends?: Record<string, string>;
   groups?: Record<string, string>;
+  sharesMeta?: RawStoreMeta;
+  friendsMeta?: RawStoreMeta;
+  groupsMeta?: RawStoreMeta;
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -33,22 +45,31 @@ async function exportRawStore(store: "friends" | "groups"): Promise<Record<strin
   const keys = await db.getAllKeys(store);
   const out: Record<string, string> = {};
   for (const k of keys) {
-    if (typeof k !== "string") continue;
+    if (typeof k !== "string" || !isSyncedRawKey(store, k)) continue;
     const val = await db.get(store, k);
     if (typeof val === "string") out[k] = val;
   }
   return out;
 }
 
-async function importRawStore(store: "friends" | "groups", entries: Record<string, string>): Promise<void> {
+async function mergeRawStoreDb(
+  store: "friends" | "groups",
+  remoteEntries: Record<string, string>,
+  remoteMeta: RawStoreMeta | null,
+  preferLocal: boolean,
+  now = Date.now(),
+): Promise<void> {
   const db = await getTempoDb();
-  for (const [k, v] of Object.entries(entries)) {
-    if (typeof v !== "string") continue;
-    const existing = await db.get(store, k);
-    if (existing === undefined) {
-      await db.put(store, v, k);
-    }
+  const localEntries = await exportRawStore(store);
+  const localMeta = await getRawStoreMeta(store, now);
+  const merged = mergeRawStore(store, remoteEntries, remoteMeta, localEntries, localMeta, preferLocal, now);
+  for (const k of merged.removedKeys) {
+    await db.delete(store, k);
   }
+  for (const k of merged.updatedKeys) {
+    await db.put(store, merged.entries[k], k);
+  }
+  await setRawStoreMeta(store, merged.meta, now);
 }
 
 function sortedMapString(obj: Record<string, string>): string {
@@ -56,13 +77,44 @@ function sortedMapString(obj: Record<string, string>): string {
   return JSON.stringify(entries);
 }
 
+async function computeLegacyExtrasHash(
+  sharesRaw: Record<string, string>,
+  friendsRaw: Record<string, string>,
+  groupsRaw: Record<string, string>,
+): Promise<string> {
+  return sha256Hex(
+    sortedMapString(sharesRaw) + sortedMapString(friendsRaw) + sortedMapString(groupsRaw),
+  );
+}
+
+async function computeExtrasHash(
+  sharesRaw: Record<string, string>,
+  sharesMeta: RawStoreMeta,
+  friendsRaw: Record<string, string>,
+  friendsMeta: RawStoreMeta,
+  groupsRaw: Record<string, string>,
+  groupsMeta: RawStoreMeta,
+): Promise<string> {
+  return sha256Hex(
+    sortedMapString(sharesRaw) +
+      sortedMetaString(sharesMeta) +
+      sortedMapString(friendsRaw) +
+      sortedMetaString(friendsMeta) +
+      sortedMapString(groupsRaw) +
+      sortedMetaString(groupsMeta),
+  );
+}
+
 export function buildVaultEnvelope(
   collection: TimetableCollection,
   shares: Record<string, string>,
   friends: Record<string, string>,
   groups: Record<string, string>,
+  sharesMeta?: RawStoreMeta,
+  friendsMeta?: RawStoreMeta,
+  groupsMeta?: RawStoreMeta,
 ): VaultEnvelope {
-  return {
+  const envelope: VaultEnvelope = {
     format: VAULT_FORMAT,
     formatVersion: 1,
     collection: encodeCollection(collection),
@@ -70,13 +122,20 @@ export function buildVaultEnvelope(
     friends,
     groups,
   };
+  if (sharesMeta) envelope.sharesMeta = sharesMeta;
+  if (friendsMeta) envelope.friendsMeta = friendsMeta;
+  if (groupsMeta) envelope.groupsMeta = groupsMeta;
+  return envelope;
 }
 
-export function parseVaultEnvelope(bytes: Uint8Array): {
+export function parseVaultEnvelope(bytes: Uint8Array, now = Date.now()): {
   collection: TimetableCollection;
   shares: Record<string, string>;
   friends: Record<string, string>;
   groups: Record<string, string>;
+  sharesMeta: RawStoreMeta | null;
+  friendsMeta: RawStoreMeta | null;
+  groupsMeta: RawStoreMeta | null;
 } {
   const root = JSON.parse(utf8Decoder.decode(bytes)) as VaultEnvelope;
   if (root.format !== VAULT_FORMAT) {
@@ -87,6 +146,9 @@ export function parseVaultEnvelope(bytes: Uint8Array): {
     shares: root.shares ?? {},
     friends: root.friends ?? {},
     groups: root.groups ?? {},
+    sharesMeta: parseRawStoreMeta("shares", root.sharesMeta, now),
+    friendsMeta: parseRawStoreMeta("friends", root.friendsMeta, now),
+    groupsMeta: parseRawStoreMeta("groups", root.groupsMeta, now),
   };
 }
 
@@ -112,16 +174,39 @@ export function syncCloudVault(accountId: string, vaultKey: string): Promise<{
     const pull = async (): Promise<boolean> => {
       const remoteVault = await fetchVault();
       if (!remoteVault || remoteVault.rev <= rev) return false;
+      const now = Date.now();
       const plainBytes = await open(remoteVault.body, vaultKey);
-      const parsed = parseVaultEnvelope(plainBytes);
+      const parsed = parseVaultEnvelope(plainBytes, now);
       const savedHash = await getMeta<string>(hashKey);
+      const savedExtrasHash = await getMeta<string>(extrasKey);
       const prePull = await readCollection();
       const prePullHash = await sha256Hex(encodeCollection(prePull));
       const localDirty = prePullHash !== savedHash;
+      const nothingLocal = prePull.timetables.every((t) => !t.timetable.onboarded);
+
+      const preSharesRaw = await ShareStore.exportRaw();
+      const preSharesMeta = await ShareStore.exportMeta(now);
+      const preFriendsRaw = await exportRawStore("friends");
+      const preFriendsMeta = await getRawStoreMeta("friends", now);
+      const preGroupsRaw = await exportRawStore("groups");
+      const preGroupsMeta = await getRawStoreMeta("groups", now);
+      const preExtrasHash = await computeExtrasHash(
+        preSharesRaw,
+        preSharesMeta,
+        preFriendsRaw,
+        preFriendsMeta,
+        preGroupsRaw,
+        preGroupsMeta,
+      );
+      const preLegacyExtrasHash = await computeLegacyExtrasHash(preSharesRaw, preFriendsRaw, preGroupsRaw);
+      const extrasDirty =
+        savedExtrasHash !== undefined
+          ? preExtrasHash !== savedExtrasHash && preLegacyExtrasHash !== savedExtrasHash
+          : !nothingLocal && localDirty;
 
       latestCollection = await updateCollectionAtomic((local) => {
-        const nothingLocal = local.timetables.every((t) => !t.timetable.onboarded);
-        if (nothingLocal && Object.keys(local.tombstones).length === 0) {
+        const emptyLocal = local.timetables.every((t) => !t.timetable.onboarded);
+        if (emptyLocal && Object.keys(local.tombstones).length === 0) {
           return {
             ...parsed.collection,
             profileName: local.profileName.trim() ? local.profileName : parsed.collection.profileName,
@@ -130,9 +215,9 @@ export function syncCloudVault(accountId: string, vaultKey: string): Promise<{
         return mergeCollections(parsed.collection, local, localDirty);
       });
 
-      await ShareStore.importRaw(parsed.shares);
-      await importRawStore("friends", parsed.friends);
-      await importRawStore("groups", parsed.groups);
+      await ShareStore.mergeRaw(parsed.shares, parsed.sharesMeta, extrasDirty, now);
+      await mergeRawStoreDb("friends", parsed.friends, parsed.friendsMeta, extrasDirty, now);
+      await mergeRawStoreDb("groups", parsed.groups, parsed.groupsMeta, extrasDirty, now);
       rev = remoteVault.rev;
       await setMeta(revKey, rev);
       changed = true;
@@ -160,13 +245,22 @@ export function syncCloudVault(accountId: string, vaultKey: string): Promise<{
         };
       }
 
+      const now = Date.now();
       const encoded = encodeCollection(current);
       const currentHash = await sha256Hex(encoded);
       const sharesRaw = await ShareStore.exportRaw();
+      const sharesMeta = await ShareStore.exportMeta(now);
       const friendsRaw = await exportRawStore("friends");
+      const friendsMeta = await getRawStoreMeta("friends", now);
       const groupsRaw = await exportRawStore("groups");
-      const extrasHash = await sha256Hex(
-        sortedMapString(sharesRaw) + sortedMapString(friendsRaw) + sortedMapString(groupsRaw),
+      const groupsMeta = await getRawStoreMeta("groups", now);
+      const extrasHash = await computeExtrasHash(
+        sharesRaw,
+        sharesMeta,
+        friendsRaw,
+        friendsMeta,
+        groupsRaw,
+        groupsMeta,
       );
 
       if (
@@ -179,7 +273,15 @@ export function syncCloudVault(accountId: string, vaultKey: string): Promise<{
         return { changed, collection: latestCollection, lastSyncedAt: ts };
       }
 
-      const envelope = buildVaultEnvelope(current, sharesRaw, friendsRaw, groupsRaw);
+      const envelope = buildVaultEnvelope(
+        current,
+        sharesRaw,
+        friendsRaw,
+        groupsRaw,
+        sharesMeta,
+        friendsMeta,
+        groupsMeta,
+      );
       const ciphertext = await seal(utf8Encoder.encode(JSON.stringify(envelope)), vaultKey);
       const newRev = await putVault(rev, ciphertext);
       if (newRev !== null) {
