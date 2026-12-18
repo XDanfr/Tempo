@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { activeTimetable, currentMinuteLocal, minuteLabel, todayIsoLocal } from "../core/model";
+import { currentMinuteLocal, minuteLabel, ownTimetable, todayIsoLocal } from "../core/model";
 import { groupFrees, isGroupEveryoneFree, overview, Progress, sharedFrees } from "../core/schedule";
 import { AccountFlowModal } from "../components/AccountFlowModal";
 import {
@@ -113,7 +113,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
     () => (collection?.timetables ?? []).filter((t) => t.timetable.person !== null),
     [collection],
   );
-  const activeOwn = collection ? activeTimetable(collection) : null;
+  const activeOwn = collection ? ownTimetable(collection) : null;
   const currentSharedEntry = useMemo(
     () => (sharedTableId ? ownTables.find((t) => t.id === sharedTableId) : ownTables[0]) ?? null,
     [ownTables, sharedTableId],

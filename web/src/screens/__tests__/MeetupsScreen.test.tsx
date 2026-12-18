@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
-import { createCollection, createTimetable } from "../../core/model";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createCollection, createTimetable, isoDayOfWeek, todayIsoLocal } from "../../core/model";
 import * as chatSvc from "../../services/chat";
 import * as socialSvc from "../../services/social";
 import { useAccountStore } from "../../state/accountStore";
@@ -21,6 +21,9 @@ function seedCollection() {
 }
 
 describe("screens/MeetupsScreen", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it("shows signed-out and locked gate cards when account is unavailable", async () => {
     seedCollection();
     const navigate = vi.fn();
@@ -122,5 +125,74 @@ describe("screens/MeetupsScreen", () => {
     await waitFor(() => {
       expect(screen.getByText("Drop a pin")).toBeInTheDocument();
     });
+  });
+
+  it("computes ownFreeBlock from ownTimetable even when a busy friend timetable is active", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 1, 2, 9, 30, 0)); // Monday 2026-02-02 09:30 local
+    const todayIso = todayIsoLocal();
+    const dow = isoDayOfWeek(todayIso);
+
+    // Own timetable is free from 09:00 (540) to 11:00 (660) -> 90m free at 09:30
+    const mine = createTimetable({
+      name: "My Week",
+      person: null,
+      onboarded: true,
+      days: [{ day: dow, time: { start: 540, end: 660 } }],
+      subjects: [],
+      sessions: [],
+      breaks: [],
+      periods: [],
+    });
+    // Friend timetable is busy in a lesson from 09:00 to 11:00
+    const friend = createTimetable({
+      name: "Alex's timetable",
+      person: "Alex",
+      onboarded: true,
+      days: [{ day: dow, time: { start: 540, end: 660 } }],
+      subjects: [{ id: "sub-1", name: "Physics", colour: 0xff4caf50, icon: "SCIENCE", location: "" }],
+      sessions: [
+        {
+          id: "sess-1",
+          subjectId: "sub-1",
+          day: dow,
+          time: { start: 540, end: 660 },
+          location: "",
+          notes: "",
+          cycleWeek: null,
+        },
+      ],
+    });
+
+    useTempoStore.setState({
+      ready: true,
+      collection: createCollection({
+        activeId: "friend",
+        timetables: [
+          { id: "mine", timetable: mine, updatedAt: 100 },
+          { id: "friend", timetable: friend, updatedAt: 100 },
+        ],
+        profileName: "Dan",
+      }),
+    });
+    useAccountStore.setState({ accountId: "acc-me", vaultKey: "vk-me", accountReady: true });
+
+    vi.spyOn(socialSvc, "fetchFriends").mockResolvedValue({ friends: [], incoming: [], outgoing: [] });
+    vi.spyOn(socialSvc, "fetchGroups").mockResolvedValue([
+      {
+        id: "grp-1",
+        name: "Study Crew",
+        ownerId: "acc-me",
+        isOwner: true,
+        rev: 1,
+        members: [{ accountId: "acc-me", identityPub: null, handle: "dan", displayName: "Dan", entry: { name: "Dan", link: null } }],
+      },
+    ]);
+    vi.spyOn(chatSvc, "resolveThreadKey").mockResolvedValue("thread-key-1");
+    vi.spyOn(chatSvc, "fetchThreadMessages").mockResolvedValue([]);
+
+    render(<MeetupsScreen navigate={vi.fn()} />);
+
+    expect(await screen.findByText("Free 90m")).toBeInTheDocument();
   });
 });

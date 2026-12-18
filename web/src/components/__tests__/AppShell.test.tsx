@@ -234,4 +234,51 @@ describe("AppShell desktop viewport gating", () => {
     expect(container.querySelector(".tempo-topbar")).toBeNull();
     expect(container.querySelector(".tempo-floating-nav-wrap")).toBeNull();
   });
+
+  it("hides topbar streak chip when viewing a friend's read-only timetable", () => {
+    installViewportMatchMedia({ width: 1280, height: 800 });
+    const base = createCollection({ progress: "STREAKS" });
+    const mine = { ...base.timetables[0].timetable, name: "Mine", person: null, onboarded: true, progress: "STREAKS" as const };
+    const friend = { ...mine, name: "Alex's timetable", person: "Alex" };
+
+    useTempoStore.setState({
+      collection: createCollection({
+        activeId: "mine",
+        progress: "STREAKS",
+        timetables: [
+          { id: "mine", timetable: mine, updatedAt: 100 },
+          { id: "friend", timetable: friend, updatedAt: 100 },
+        ],
+      }),
+      immersiveThread: false,
+    });
+
+    act(() => {
+      root.render(
+        <AppShell
+          routeKind="now"
+          navigate={() => undefined}
+          updateAvailable={false}
+          onApplyUpdate={() => undefined}
+        >
+          <div>Now</div>
+        </AppShell>,
+      );
+    });
+    expect(container.querySelector(".tempo-streak-chip")).not.toBeNull();
+
+    act(() => {
+      useTempoStore.setState({
+        collection: createCollection({
+          activeId: "friend",
+          progress: "STREAKS",
+          timetables: [
+            { id: "mine", timetable: mine, updatedAt: 100 },
+            { id: "friend", timetable: friend, updatedAt: 100 },
+          ],
+        }),
+      });
+    });
+    expect(container.querySelector(".tempo-streak-chip")).toBeNull();
+  });
 });

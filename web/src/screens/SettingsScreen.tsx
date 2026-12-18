@@ -7,6 +7,7 @@ import {
   displayDate,
   effectiveBreakStyle,
   ExpressiveFeel,
+  isReadOnlyTimetable,
   minuteLabel,
   parseMinute,
   ProgressMode,
@@ -21,9 +22,13 @@ import { PeriodPlanner } from "../core/schedule";
 import { presetColorScheme } from "../design/theme";
 import { LOCALE_OPTIONS, LocalePreference, TranslationKey, useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
-import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, FlameIcon, PaletteIcon } from "../components/Icons";
+import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, EyeIcon, FlameIcon, PaletteIcon } from "../components/Icons";
 
 type SubPage = "root" | "appearance" | "progress" | "language" | "dates" | "hours" | "periods";
+
+function isScheduleSubPage(p: SubPage): boolean {
+  return p === "dates" || p === "hours" || p === "periods";
+}
 
 const DAY_ABBR_KEYS: TranslationKey[] = [
   "weekday_short_mon",
@@ -92,6 +97,7 @@ export function SettingsScreen({
   const {
     collection,
     update,
+    select,
     setOwnAppearance,
     setProgress,
     setAchievements,
@@ -101,7 +107,10 @@ export function SettingsScreen({
     try {
       const target = sessionStorage.getItem("tempo-settings-section");
       if (target) sessionStorage.removeItem("tempo-settings-section");
-      if (target === "appearance" || target === "progress" || target === "language" || target === "dates" || target === "hours" || target === "periods") {
+      if (target === "appearance" || target === "progress" || target === "language") {
+        return target;
+      }
+      if (!readOnly && (target === "dates" || target === "hours" || target === "periods")) {
         return target;
       }
     } catch {
@@ -128,6 +137,14 @@ export function SettingsScreen({
     setCycleWarn(null);
   }, [page]);
 
+  useEffect(() => {
+    if (readOnly && isScheduleSubPage(page)) {
+      setPage("root");
+    }
+  }, [readOnly, page]);
+
+  const ownEntry = collection?.timetables.find((entry) => !isReadOnlyTimetable(entry.timetable)) ?? null;
+
   const appearance = collection ? collectionOwnAppearance(collection) : timetable.appearance;
   const progressMode = collection ? collectionProgressMode(collection) : timetable.progress;
   const achievementsOn = collection?.achievements !== false;
@@ -147,7 +164,8 @@ export function SettingsScreen({
     .map((d) => DAY_ABBR[d.day - 1])
     .join(" ");
 
-  const activeSection: Exclude<SubPage, "root"> = page === "root" ? "appearance" : page;
+  const effectivePage: SubPage = readOnly && isScheduleSubPage(page) ? "root" : page;
+  const activeSection: Exclude<SubPage, "root"> = effectivePage === "root" ? "appearance" : effectivePage;
 
   const renderDetailPanel = () => {
     if (activeSection === "appearance") {
@@ -363,7 +381,7 @@ export function SettingsScreen({
       );
     }
 
-    if (activeSection === "dates") {
+    if (activeSection === "dates" && !readOnly) {
       const highestAssignedWeek = Math.max(
         0,
         ...timetable.sessions.map((s) => s.cycleWeek ?? 0),
@@ -550,7 +568,7 @@ export function SettingsScreen({
       );
     }
 
-    if (activeSection === "hours") {
+    if (activeSection === "hours" && !readOnly) {
       return (
         <>
           <button
@@ -625,6 +643,10 @@ export function SettingsScreen({
           </div>
         </>
       );
+    }
+
+    if (readOnly) {
+      return null;
     }
 
     return (
@@ -709,7 +731,7 @@ export function SettingsScreen({
   };
 
   return (
-    <div className={`tempo-two-pane ${page === "root" ? "is-root" : "has-detail"}`}>
+    <div className={`tempo-two-pane ${effectivePage === "root" ? "is-root" : "has-detail"}`}>
       <div className="tempo-two-pane-list">
         <div className="tempo-field-label" style={{ color: "var(--md-sys-color-primary)", marginBottom: -4 }}>{t("settings_section_app")}</div>
         <div className="tempo-settings-list">
@@ -759,7 +781,39 @@ export function SettingsScreen({
           </button>
         </div>
 
-        {!readOnly && (
+        {readOnly ? (
+          <section
+            aria-label={t("wh_view_only")}
+            className="tempo-readonly-banner"
+            style={{ borderRadius: 22 }}
+          >
+            <div className="tempo-readonly-banner-main">
+              <span className="tempo-readonly-banner-icon" aria-hidden="true">
+                <EyeIcon size={18} />
+              </span>
+              <div className="tempo-readonly-banner-text">
+                <span className="tempo-readonly-banner-title">
+                  {timetable.person
+                    ? t("wh_viewing_friend_timetable", { name: timetable.person })
+                    : t("wh_viewing_timetable", { name: timetable.name })}
+                </span>
+                <span className="tempo-readonly-banner-subtitle">
+                  {t("settings_view_only_notice")}
+                </span>
+              </div>
+            </div>
+            {ownEntry && (
+              <button
+                type="button"
+                className="tempo-pill-btn tempo-pressable"
+                style={{ height: 34, fontSize: 12, padding: "0 16px", flexShrink: 0 }}
+                onClick={() => void select(ownEntry.id)}
+              >
+                {t("wh_switch_to_mine")}
+              </button>
+            )}
+          </section>
+        ) : (
           <div className="tempo-settings-list">
             <div className="tempo-field-label" style={{ color: "var(--md-sys-color-primary)", marginTop: 8 }}>{timetable.name}</div>
             <div className="tempo-bento-card" style={{ padding: 14 }}>

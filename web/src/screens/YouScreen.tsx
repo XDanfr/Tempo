@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AchievementDef, evaluateAchievements } from "../core/achievements";
-import { activeTimetable, collectionOwnAppearance, collectionProgressMode, displayDate, todayIsoLocal } from "../core/model";
+import { activeTimetable, collectionOwnAppearance, collectionProgressMode, displayDate, isReadOnlyTimetable, todayIsoLocal } from "../core/model";
 import { Progress } from "../core/schedule";
 import { AccountFlowModal } from "../components/AccountFlowModal";
 import {
@@ -97,6 +97,7 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
   );
 
   if (!collection || !active || !achResult) return null;
+  const readOnly = isReadOnlyTimetable(active);
   const progressMode = collectionProgressMode(collection);
   const appearance = collectionOwnAppearance(collection);
   const summary = Progress.summary(active, todayIso, achResult.bonusXp);
@@ -421,21 +422,23 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
           </div>
           <span>→</span>
         </button>
-        <button type="button" className="tempo-settings-row" onClick={() => openSettingsSection("dates")}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <CalendarIcon size={18} />
-            <div>
-              <div style={{ fontWeight: 700 }}>{t("wy_you_dates_hours")}</div>
-              <div className="tempo-muted" style={{ fontSize: 12 }}>
-                {t("wy_you_dates_hours_sub", {
-                  cycle: active.cycle.weeks > 1 ? t("settings_cycle_weeks", { count: active.cycle.weeks }) : t("wy_you_single_week"),
-                  count: active.days.length,
-                })}
+        {!readOnly && (
+          <button type="button" className="tempo-settings-row" onClick={() => openSettingsSection("dates")}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <CalendarIcon size={18} />
+              <div>
+                <div style={{ fontWeight: 700 }}>{t("wy_you_dates_hours")}</div>
+                <div className="tempo-muted" style={{ fontSize: 12 }}>
+                  {t("wy_you_dates_hours_sub", {
+                    cycle: active.cycle.weeks > 1 ? t("settings_cycle_weeks", { count: active.cycle.weeks }) : t("wy_you_single_week"),
+                    count: active.days.length,
+                  })}
+                </div>
               </div>
             </div>
-          </div>
-          <span>→</span>
-        </button>
+            <span>→</span>
+          </button>
+        )}
         <button type="button" className="tempo-settings-row" onClick={() => openSettingsSection("progress")}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
             <FlameIcon size={18} />

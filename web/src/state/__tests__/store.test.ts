@@ -184,4 +184,67 @@ describe("useTempoStore hardening", () => {
     await useTempoStore.getState().redo();
     expect(useTempoStore.getState().error).toBe("Disk full on redo");
   });
+
+  it("blocks update() as a no-op without mutating IndexedDB or undo history when active timetable is read-only", async () => {
+    const own = createCollection().timetables[0].timetable;
+    const friend = { ...own, name: "Alex's timetable", person: "Alex", onboarded: true };
+    dbState.stored = createCollection({
+      activeId: "friend",
+      timetables: [
+        { id: "mine", timetable: { ...own, name: "Mine", person: null, onboarded: true }, updatedAt: 100 },
+        { id: "friend", timetable: friend, updatedAt: 100 },
+      ],
+    });
+    await useTempoStore.getState().init();
+    dbState.updateCollectionAtomic.mockClear();
+
+    await useTempoStore.getState().update("Check in", (t) => ({
+      ...t,
+      checkIns: [...t.checkIns, { date: "2026-02-02", sessionId: "s1" }],
+      frozenDays: [...t.frozenDays, "2026-02-02"],
+    }));
+
+    expect(dbState.updateCollectionAtomic).not.toHaveBeenCalled();
+    expect(useTempoStore.getState().canUndo).toBe(false);
+    expect(useTempoStore.getState().canRedo).toBe(false);
+    expect(useTempoStore.getState().feedback).toBeNull();
+    expect(useTempoStore.getState().collection?.timetables.find((t) => t.id === "friend")?.timetable.checkIns).toEqual([]);
+    expect(useTempoStore.getState().collection?.timetables.find((t) => t.id === "friend")?.timetable.frozenDays).toEqual([]);
+  });
+
+  it("keeps metadata actions and app-wide settings working while viewing a read-only timetable", async () => {
+    const own = createCollection().timetables[0].timetable;
+    const friend = { ...own, name: "Alex's timetable", person: "Alex", onboarded: true };
+    dbState.stored = createCollection({
+      activeId: "friend",
+      timetables: [
+        { id: "mine", timetable: { ...own, name: "Mine", person: null, onboarded: true }, updatedAt: 100 },
+        { id: "friend", timetable: friend, updatedAt: 100 },
+      ],
+    });
+    await useTempoStore.getState().init();
+
+    // App-wide settings still work
+    await useTempoStore.getState().setProgress("STREAKS");
+    expect(useTempoStore.getState().collection?.progress).toBe("STREAKS");
+
+    await useTempoStore.getState().setAchievements(false);
+    expect(useTempoStore.getState().collection?.achievements).toBe(false);
+
+    await useTempoStore.getState().setOwnAppearance({ ...own.appearance, preset: "OCEAN" });
+    expect(useTempoStore.getState().collection?.timetables.find((t) => t.id === "mine")?.timetable.appearance.preset).toBe("OCEAN");
+
+    // Metadata actions still work
+    await useTempoStore.getState().rename("friend", "Alex Spring");
+    expect(useTempoStore.getState().collection?.timetables.find((t) => t.id === "friend")?.timetable.name).toBe("Alex Spring");
+
+    await useTempoStore.getState().setTimetablePerson("friend", "Alexander");
+    expect(useTempoStore.getState().collection?.timetables.find((t) => t.id === "friend")?.timetable.person).toBe("Alexander");
+
+    await useTempoStore.getState().importTimetable({ ...own, name: "Sam's timetable", person: "Sam" }, null);
+    expect(useTempoStore.getState().collection?.timetables).toHaveLength(3);
+
+    await useTempoStore.getState().remove("friend");
+    expect(useTempoStore.getState().collection?.timetables.find((t) => t.id === "friend")).toBeUndefined();
+  });
 });
