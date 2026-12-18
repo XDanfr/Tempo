@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { colourContrast, luminanceArgb, presetColorScheme, SUBJECT_COLOURS, subjectForeground, subjectOutline } from "../../design/theme";
 
+function hexToArgb(hex: string): number {
+  return Number.parseInt("ff" + hex.slice(1), 16) >>> 0;
+}
+
+function compositeOver(fgArgb: number, alpha: number, bgArgb: number): number {
+  const fr = (fgArgb >>> 16) & 0xff;
+  const fg = (fgArgb >>> 8) & 0xff;
+  const fb = fgArgb & 0xff;
+  const br = (bgArgb >>> 16) & 0xff;
+  const bg = (bgArgb >>> 8) & 0xff;
+  const bb = bgArgb & 0xff;
+  const r = Math.round(fr * alpha + br * (1 - alpha));
+  const g = Math.round(fg * alpha + bg * (1 - alpha));
+  const b = Math.round(fb * alpha + bb * (1 - alpha));
+  return ((0xff << 24) | (r << 16) | (g << 8) | b) >>> 0;
+}
+
 describe("TempoTheme & SubjectColours", () => {
   it("computes all 6 presets in light and dark modes with Oklab OLED-tinted dark surfaces", () => {
     for (const preset of ["FOREST", "OCEAN", "AMBER", "RED", "VIOLET", "ROSE"] as const) {
@@ -9,6 +26,18 @@ describe("TempoTheme & SubjectColours", () => {
         expect(scheme.primary).toMatch(/^#[0-9a-f]{6}$/);
         expect(scheme.background).toMatch(/^#[0-9a-f]{6}$/);
         expect(scheme.surfaceContainerHigh).toMatch(/^#[0-9a-f]{6}$/);
+
+        const primary = hexToArgb(scheme.primary);
+        const primaryContainer = hexToArgb(scheme.primaryContainer);
+        const onPrimaryContainer = hexToArgb(scheme.onPrimaryContainer);
+        const surface = hexToArgb(scheme.surface);
+        const onPrimaryContainer85 = compositeOver(onPrimaryContainer, 0.85, primaryContainer);
+
+        expect(colourContrast(primaryContainer, primary)).toBeGreaterThanOrEqual(4.5);
+        expect(colourContrast(primaryContainer, onPrimaryContainer)).toBeGreaterThanOrEqual(4.5);
+        expect(colourContrast(primaryContainer, onPrimaryContainer85)).toBeGreaterThanOrEqual(4.5);
+        expect(colourContrast(primaryContainer, primary)).toBeGreaterThanOrEqual(3.0);
+        expect(colourContrast(surface, primary)).toBeGreaterThanOrEqual(3.0);
       }
     }
 

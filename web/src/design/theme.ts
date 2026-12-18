@@ -191,7 +191,7 @@ const PRESET_TRIPLES: Record<ThemePreset, [number, number, number]> = {
   MATERIAL_YOU: [0xffb7f397, 0xff386a25, 0xfface0d3],
   OCEAN: [0xffa2dfff, 0xff00658a, 0xff9de3cf],
   AMBER: [0xffffd59b, 0xff805600, 0xffffbea5],
-  RED: [0xffff3b30, 0xffb3261e, 0xffffa36c],
+  RED: [0xffffb4ab, 0xffb3261e, 0xffffa36c],
   VIOLET: [0xffd3bcff, 0xff67508d, 0xfff4b8db],
   ROSE: [0xffffb6c6, 0xff914660, 0xffd3bcff],
 };
@@ -212,7 +212,7 @@ export function presetColorScheme(preset: ThemePreset, dark: boolean): TempoColo
   return {
     primary: argbToHex(dark ? seed : ink),
     onPrimary: argbToHex(dark ? darkText : WHITE),
-    primaryContainer: argbToHex(dark ? lerpArgb(BLACK, seed, 0.27) : seed),
+    primaryContainer: argbToHex(dark ? lerpArgb(BLACK, seed, 0.27) : lerpArgb(seed, WHITE, 0.5)),
     onPrimaryContainer: argbToHex(dark ? seed : darkText),
     secondary: argbToHex(secondary),
     onSecondary: argbToHex(dark ? darkText : WHITE),
@@ -247,8 +247,8 @@ export function presetColorScheme(preset: ThemePreset, dark: boolean): TempoColo
     surfaceContainerHighest: argbToHex(dark ? darkTone(0.29) : lightTone(0.48)),
     primaryFixed: argbToHex(seed),
     primaryFixedDim: argbToHex(lerpArgb(seed, ink, 0.2)),
-    onPrimaryFixed: argbToHex(preset === "RED" ? BLACK : darkText),
-    onPrimaryFixedVariant: argbToHex(preset === "RED" ? BLACK : lerpArgb(ink, BLACK, 0.35)),
+    onPrimaryFixed: argbToHex(darkText),
+    onPrimaryFixedVariant: argbToHex(lerpArgb(ink, BLACK, 0.35)),
     secondaryFixed: argbToHex(neutral),
     secondaryFixedDim: argbToHex(lerpArgb(neutral, BLACK, 0.1)),
     onSecondaryFixed: argbToHex(darkText),

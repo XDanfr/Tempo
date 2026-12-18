@@ -214,11 +214,11 @@ fun AchievementNotices(queue: List<Celebration>, consumed: () -> Unit, modifier:
             .semantics { liveRegion = LiveRegionMode.Polite; customActions = listOf(CustomAccessibilityAction("Dismiss") { dismissed = true; true }) }
         when (shown) {
             is Celebration.XpGain -> Surface(shape = RoundedCornerShape(28.dp), color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer,
-                shadowElevation = 10.dp, border = androidx.compose.foundation.BorderStroke(1.5.dp, scheme.primary.copy(alpha = .6f)), modifier = swipe.width(280.dp)) {
+                shadowElevation = 10.dp, border = androidx.compose.foundation.BorderStroke(1.5.dp, scheme.primary), modifier = swipe.width(280.dp)) {
                 XpFill(shown.xpBefore, shown.xpAfter, Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
             }
             is Celebration.Unlocked -> Surface(shape = RoundedCornerShape(36.dp), color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer,
-                shadowElevation = 10.dp, border = androidx.compose.foundation.BorderStroke(1.5.dp, scheme.primary.copy(alpha = .6f)), modifier = swipe.widthIn(min = 280.dp)) {
+                shadowElevation = 10.dp, border = androidx.compose.foundation.BorderStroke(1.5.dp, scheme.primary), modifier = swipe.widthIn(min = 280.dp)) {
                 // The achievement first, then it fades into the XP it added.
                 var showXp by remember(shown) { mutableStateOf(false) }
                 LaunchedEffect(shown) { if (shown.xpAfter != null) { delay(2_000); showXp = true } }
