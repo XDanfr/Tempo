@@ -214,6 +214,10 @@ html, body, #root {
   padding: 8px 16px calc(108px + env(safe-area-inset-bottom));
 }
 
+.tempo-shell.has-fab .tempo-content {
+  padding-bottom: calc(168px + env(safe-area-inset-bottom));
+}
+
 .tempo-bento-card {
   background: var(--md-sys-color-surface-container-low);
   border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent);
@@ -413,6 +417,10 @@ html, body, #root {
   width: min(480px, calc(100vw - 32px));
 }
 
+.tempo-shell.has-fab .tempo-snackbar-host {
+  bottom: calc(156px + env(safe-area-inset-bottom));
+}
+
 .tempo-snackbar {
   display: flex;
   align-items: center;
@@ -504,7 +512,8 @@ html, body, #root {
     display: none;
   }
 
-  .tempo-content {
+  .tempo-content,
+  .tempo-shell.has-fab .tempo-content {
     padding: 12px 28px 40px;
   }
 
@@ -583,7 +592,8 @@ html, body, #root {
     bottom: 28px;
   }
 
-  .tempo-snackbar-host {
+  .tempo-snackbar-host,
+  .tempo-shell.has-fab .tempo-snackbar-host {
     bottom: 24px;
   }
 }
@@ -1700,7 +1710,7 @@ button.tempo-now-card {
 /* ---- Celebrations: achievement / level-up / XP notices (Android AchievementNotices) ---- */
 .tempo-celebration-host {
   position: fixed;
-  top: calc(12px + env(safe-area-inset-top));
+  top: calc(var(--tempo-topbar-height) + env(safe-area-inset-top) + 8px);
   left: 0;
   right: 0;
   z-index: 60;
@@ -1736,7 +1746,7 @@ button.tempo-now-card {
 .tempo-celebration-row { position: relative; display: flex; align-items: center; gap: 12px; padding: 8px 22px 8px 8px; }
 .tempo-celebration-fade { animation: tempo-celebration-fade 300ms ease both; }
 @keyframes tempo-celebration-fade { from { opacity: 0; } }
-.tempo-celebration-label { font-size: 12px; font-weight: 600; color: var(--md-sys-color-primary); letter-spacing: 0.2px; }
+.tempo-celebration-label { font-size: 12px; font-weight: 600; color: var(--md-sys-color-on-primary-container); letter-spacing: 0.2px; }
 .tempo-celebration-title { font-size: 16px; font-weight: 700; margin-top: 1px; }
 .tempo-celebration-level {
   border-radius: 32px;
@@ -1760,11 +1770,11 @@ button.tempo-now-card {
 .tempo-xp-fill { position: relative; display: flex; flex-direction: column; gap: 4px; }
 .tempo-xp-fill-row { display: flex; align-items: center; }
 .tempo-xp-fill-row strong { flex: 1; font-size: 16px; font-weight: 700; }
-.tempo-xp-fill-row span { font-size: 12px; font-weight: 600; color: var(--md-sys-color-primary); }
+.tempo-xp-fill-row span { font-size: 12px; font-weight: 600; color: var(--md-sys-color-on-primary-container); }
 .tempo-xp-fill small { font-size: 11px; font-weight: 500; }
 .tempo-xp-wave { width: 100%; height: 10px; overflow: visible; }
 .tempo-xp-wave .track { stroke: var(--md-sys-color-secondary-container); stroke-width: 4; stroke-linecap: round; }
-.tempo-xp-wave .bar { fill: none; stroke: var(--md-sys-color-primary); stroke-width: 4; stroke-linecap: round; }
+.tempo-xp-wave .bar { fill: none; stroke: var(--md-sys-color-on-primary-container); stroke-width: 4; stroke-linecap: round; }
 .tempo-confetti { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
 .tempo-confetti i { position: absolute; top: -14px; animation-name: tempo-confetti-fall; animation-timing-function: linear; animation-fill-mode: both; }
 @keyframes tempo-confetti-fall {

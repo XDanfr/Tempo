@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { App } from "../App";
+import { ACHIEVEMENT_UNLOCKED_EVENT } from "../core/achievements";
 import { updateCollectionAtomic } from "../storage/db";
 import { useTempoStore } from "../state/store";
 
@@ -73,5 +74,40 @@ describe("App routing and shell integration", () => {
       expect(screen.queryByText("Loading Tempo…")).not.toBeInTheDocument();
     });
     expect(screen.getAllByText(/@alex_tempo/i).length).toBeGreaterThan(0);
+  });
+
+  it("keeps an active celebration toast mounted when switching tabs from Now to Timetable", async () => {
+    window.history.replaceState(null, "", "/");
+    await updateCollectionAtomic((c) => ({
+      ...c,
+      profileName: "Dan",
+      timetables: c.timetables.map((t) => ({
+        ...t,
+        timetable: { ...t.timetable, onboarded: true, name: "College" },
+      })),
+    }));
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("navigation", { name: "Tempo sections" })).toBeInTheDocument();
+    });
+
+    window.dispatchEvent(new CustomEvent(ACHIEVEMENT_UNLOCKED_EVENT, { detail: ["first_session"] }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Achievement unlocked/i)).toBeInTheDocument();
+    });
+
+    const nav = screen.getByRole("navigation", { name: "Tempo sections" });
+    await user.click(within(nav).getByRole("button", { name: "Timetable" }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "Day" })).toBeInTheDocument();
+    });
+
+    // Celebration toast remains mounted and visible after switching tabs
+    expect(screen.getByText(/Achievement unlocked/i)).toBeInTheDocument();
   });
 });

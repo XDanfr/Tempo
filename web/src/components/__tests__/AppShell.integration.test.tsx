@@ -1,3 +1,4 @@
+import React from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -115,5 +116,80 @@ describe("components/AppShell", () => {
     expect(screen.getByText("A new version of Tempo is ready.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Reload" }));
     expect(onApplyUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("toggles has-fab on .tempo-shell whenever .tempo-fab-slot renders", () => {
+    seedStore("Spring Term");
+    useTempoStore.setState({ timetableIsWeek: false });
+
+    const { container, rerender } = render(
+      <AppShell routeKind="timetable" navigate={vi.fn()} updateAvailable={false} onApplyUpdate={vi.fn()}>
+        <div>Timetable day</div>
+      </AppShell>,
+    );
+
+    expect(container.querySelector(".tempo-fab-slot")).not.toBeNull();
+    expect(container.querySelector(".tempo-shell")).toHaveClass("has-fab");
+
+    // Switching to another tab removes the FAB and has-fab
+    rerender(
+      <AppShell routeKind="now" navigate={vi.fn()} updateAvailable={false} onApplyUpdate={vi.fn()}>
+        <div>Now</div>
+      </AppShell>,
+    );
+    expect(container.querySelector(".tempo-fab-slot")).toBeNull();
+    expect(container.querySelector(".tempo-shell")).not.toHaveClass("has-fab");
+
+    // Week view hides the FAB and removes has-fab
+    useTempoStore.setState({ timetableIsWeek: true });
+    rerender(
+      <AppShell routeKind="timetable" navigate={vi.fn()} updateAvailable={false} onApplyUpdate={vi.fn()}>
+        <div>Timetable week</div>
+      </AppShell>,
+    );
+    expect(container.querySelector(".tempo-fab-slot")).toBeNull();
+    expect(container.querySelector(".tempo-shell")).not.toHaveClass("has-fab");
+
+    // Reset timetableIsWeek for subsequent tests
+    useTempoStore.setState({ timetableIsWeek: false });
+  });
+
+  it("keeps the overlay mounted across routeKind tab switches", () => {
+    seedStore("Spring Term");
+    const onOverlayUnmount = vi.fn();
+
+    function PersistentOverlay() {
+      React.useEffect(() => () => onOverlayUnmount(), []);
+      return <div data-testid="shell-overlay">Persistent overlay</div>;
+    }
+
+    const { rerender } = render(
+      <AppShell
+        routeKind="now"
+        navigate={vi.fn()}
+        updateAvailable={false}
+        onApplyUpdate={vi.fn()}
+        overlay={<PersistentOverlay />}
+      >
+        <div>Now</div>
+      </AppShell>,
+    );
+
+    expect(screen.getByTestId("shell-overlay")).toBeInTheDocument();
+
+    rerender(
+      <AppShell
+        routeKind="timetable"
+        navigate={vi.fn()}
+        updateAvailable={false}
+        onApplyUpdate={vi.fn()}
+        overlay={<PersistentOverlay />}
+      >
+        <div>Timetable</div>
+      </AppShell>,
+    );
+
+    expect(screen.getByTestId("shell-overlay")).toBeInTheDocument();
+    expect(onOverlayUnmount).not.toHaveBeenCalled();
   });
 });
