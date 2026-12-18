@@ -403,4 +403,31 @@ internal object WidgetGraphics {
         val scaledDensity = metrics.scaledDensity.coerceAtLeast(1f)
         return (low / scaledDensity).coerceIn(10f, maxSp)
     }
+
+    /**
+     * Measures pill label text in dp with the active fontScale so fixed-width Glance pill boxes
+     * wrap tightly on every launcher/API level without `wrapContentWidth()` + `Image.fillMaxSize()`
+     * expanding to the parent width in RemoteViews.
+     */
+    fun measurePillWidthDp(
+        context: Context,
+        text: String,
+        textSp: Float,
+        iconDp: Float,
+        gapDp: Float,
+        horizontalPaddingDp: Float,
+        bold: Boolean = false,
+        maxWidthDp: Float? = null,
+    ): Float {
+        val metrics = context.resources.displayMetrics
+        val density = metrics.density.coerceAtLeast(1f)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            isFakeBoldText = bold
+            textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, textSp, metrics)
+        }
+        val textWidthDp = paint.measureText(text) / density
+        val raw = horizontalPaddingDp * 2f + iconDp + gapDp + textWidthDp + 4f
+        val clamped = if (maxWidthDp != null) raw.coerceAtMost(maxWidthDp) else raw
+        return clamped.coerceAtLeast(horizontalPaddingDp * 2f + iconDp)
+    }
 }

@@ -342,4 +342,46 @@ class GlanceWidgetRendererTest {
         assertEquals(960, scaledBar.width)
         assertEquals(30, scaledBar.height)
     }
+
+    @Test
+    fun terminalWidgetsKeepStreakPillCompactAndAvoidDuplicateEmptyAgenda() = runBlocking {
+        val weekDoneTable = table.copy(
+            sessions = listOf(Session("a", "physics", 1, TimeSpan(600, 660))),
+            checkIns = listOf(CheckIn("2026-10-12", "a")),
+        )
+        val snap = buildWidgetSnapshot(
+            timetable = weekDoneTable,
+            config = WidgetConfig(),
+            now = now.plusDays(2),
+            appWidgetId = 1,
+            timetableId = "local",
+            streaksEnabled = true,
+        ).copy(streak = WidgetStreakBadge(days = 4, multiplier = 1f, checkedToday = false, paused = false))
+
+        for ((w, h) in listOf(140 to 56, 200 to 210, 360 to 184, 180 to 360, 360 to 480)) {
+            val views = inflateAndMeasure(snap, w, h, fontScale = 1f, dark = true)
+            val textViews = views.filterIsInstance<TextView>()
+            val texts = textViews.map { it.text.toString() }
+            assertTrue("$w×$h missing All done: $texts", texts.contains(snap.title))
+            val titleTv = textViews.first { it.text.toString() == snap.title }
+            assertTrue("$w×$h title collapsed to width ${titleTv.width}", titleTv.width > 0 && titleTv.height > 0)
+
+            val streakTv = textViews.firstOrNull { it.text.toString() == "4" }
+            if (streakTv != null) {
+                val pillParent = (streakTv.parent as? View)?.parent as? View
+                if (pillParent != null) {
+                    assertTrue(
+                        "$w×$h streak pill stretched to ${pillParent.width}dp (widget width ${w}dp)",
+                        pillParent.width < w * 0.6f,
+                    )
+                }
+            }
+
+            // Expanded terminal state must not duplicate the subtitle inside an extra empty agenda card.
+            if (w >= 360 && h >= 360) {
+                val subtitleCount = texts.count { it == snap.subtitle }
+                assertEquals("$w×$h duplicated terminal subtitle: $texts", 1, subtitleCount)
+            }
+        }
+    }
 }
