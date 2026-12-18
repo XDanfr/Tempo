@@ -128,12 +128,53 @@ function mapCredentialError(err: unknown, fallback: string): ApiError {
   return new ApiError(err instanceof Error ? `${fallback}: ${err.message}` : fallback, 0);
 }
 
-async function putVaultKey(wrapped: string, credentialId: string | null): Promise<void> {
+async function putVaultKey(
+  wrapped: string,
+  credentialId: string | null,
+  createOnly = false,
+): Promise<void> {
+  const payload = credentialId
+    ? { wrapped, credentialId }
+    : createOnly
+      ? { wrapped, createOnly: true }
+      : { wrapped };
   const res = await apiRequest("/me/vault-key", {
     method: "PUT",
-    json: credentialId ? { wrapped, credentialId } : { wrapped },
+    json: payload,
   });
   if (res.status !== 204) throwApiError(res.status, res.bytes);
+}
+
+export async function evaluatePrfForCredential(
+  credentialId: string,
+  rpId: string,
+): Promise<Uint8Array | null> {
+  const challenge = new Uint8Array(32);
+  crypto.getRandomValues(challenge);
+  const salt = await prfSaltBytes();
+
+  let cred: PublicKeyCredential | null;
+  try {
+    cred = (await navigator.credentials.get({
+      publicKey: {
+        challenge: toBuffer(challenge),
+        rpId,
+        timeout: 120_000,
+        userVerification: "required",
+        allowCredentials: [
+          {
+            type: "public-key",
+            id: toBuffer(fromBase64Url(credentialId)),
+          },
+        ],
+        extensions: { prf: { eval: { first: toBuffer(salt) } } } as unknown as AuthenticationExtensionsClientInputs,
+      },
+    })) as PublicKeyCredential | null;
+  } catch {
+    return null;
+  }
+  if (!cred || cred.id !== credentialId) return null;
+  return extractPrfFirst(cred);
 }
 
 async function runLoginAssertion(): Promise<{
@@ -214,7 +255,7 @@ async function setupNewVault(
   // unlock its vault on another device.
   const code = newRecoveryCode();
   const recoveryWrapped = await wrapVaultKey(vaultKey, await recoveryKey(code, accountId));
-  await putVaultKey(recoveryWrapped, null);
+  await putVaultKey(recoveryWrapped, null, true);
   if (prf) {
     const wrapped = await wrapVaultKey(vaultKey, await wrapKeyFromPrf(prf));
     await putVaultKey(wrapped, credentialId);
@@ -284,11 +325,7 @@ export async function createAccount(displayName: string): Promise<AccountAuthRes
 
   let prf = extractPrfFirst(cred);
   if (!prf && prfEnabledInCreation(cred)) {
-    try {
-      prf = (await runLoginAssertion()).prf;
-    } catch {
-      prf = null;
-    }
+    prf = await evaluatePrfForCredential(cred.id, c.rpId);
   }
   return setupNewVault(body.accountId, cred.id, prf);
 }

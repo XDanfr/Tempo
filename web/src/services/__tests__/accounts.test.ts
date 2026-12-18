@@ -13,6 +13,7 @@ import {
   addPasskey,
   createAccount,
   deleteAccount,
+  evaluatePrfForCredential,
   fetchOwnedShareIds,
   fetchVault,
   isWebAuthnSupported,
@@ -301,5 +302,155 @@ describe("services/accounts", () => {
     await storeAccountSessionLocally("acc-1", vaultKey);
     await deleteAccount();
     expect(await loadAccountSessionLocally()).toBeNull();
+  });
+
+  it("evaluates PRF locally with pinned allowCredentials during registration fallback without calling /auth/login", async () => {
+    const credId = toBase64Url(new Uint8Array([10, 20, 30, 40, 50, 60, 70, 80]));
+    const prf = new Uint8Array(32).fill(11);
+    const createCred = vi.fn().mockResolvedValue(makeFakeCredential({ id: credId, prfEnabled: true }));
+    const getCred = vi.fn().mockResolvedValue(makeFakeCredential({ id: credId, prfFirst: prf }));
+    stubWebAuthn(createCred, getCred);
+
+    const calls: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+      calls.push({ url, method, body });
+      if (url === "/api/auth/challenge") {
+        return jsonResponse({
+          challengeId: "ch-reg",
+          challenge: toBase64Url(new Uint8Array(16).fill(1)),
+          rpId: "tempo.xdan.cc",
+          userId: "user-prf",
+        });
+      }
+      if (url === "/api/auth/register") {
+        return jsonResponse({ accountId: "acc-prf" }, 201);
+      }
+      if (url === "/api/me/vault-key" && method === "PUT") {
+        return emptyResponse(204);
+      }
+      return emptyResponse(404);
+    });
+
+    const result = await createAccount("Dan");
+    expect(result.accountId).toBe("acc-prf");
+    expect(result.vaultKey).toBeTruthy();
+    expect(result.recoveryCode).toBeTruthy();
+
+    expect(getCred).toHaveBeenCalledTimes(1);
+    const getOpts = getCred.mock.calls[0][0] as CredentialRequestOptions;
+    const pk = getOpts.publicKey!;
+    expect(pk.rpId).toBe("tempo.xdan.cc");
+    expect((pk.challenge as ArrayBuffer).byteLength).toBe(32);
+    expect(pk.allowCredentials).toHaveLength(1);
+    expect(pk.allowCredentials![0].type).toBe("public-key");
+    expect(toBase64Url(new Uint8Array(pk.allowCredentials![0].id as ArrayBuffer))).toBe(credId);
+
+    // Zero /auth/login calls and only the single register /auth/challenge call.
+    expect(calls.filter((c) => c.url === "/api/auth/login")).toHaveLength(0);
+    expect(calls.filter((c) => c.url === "/api/auth/challenge")).toHaveLength(1);
+
+    const vaultKeyPuts = calls.filter((c) => c.url === "/api/me/vault-key");
+    expect(vaultKeyPuts).toHaveLength(2);
+    expect(vaultKeyPuts[0].body).toMatchObject({ createOnly: true });
+    expect(vaultKeyPuts[0].body?.credentialId).toBeUndefined();
+    expect(vaultKeyPuts[1].body).toMatchObject({ credentialId: credId });
+    expect(vaultKeyPuts[1].body?.createOnly).toBeUndefined();
+  });
+
+  it("rejects mismatched credential ID during PRF fallback and falls back to recovery-code-only setup", async () => {
+    const newCredId = toBase64Url(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+    const otherCredId = toBase64Url(new Uint8Array([9, 9, 9, 9, 9, 9, 9, 9]));
+    const prf = new Uint8Array(32).fill(12);
+    const createCred = vi.fn().mockResolvedValue(makeFakeCredential({ id: newCredId, prfEnabled: true }));
+    const getCred = vi.fn().mockResolvedValue(makeFakeCredential({ id: otherCredId, prfFirst: prf }));
+    stubWebAuthn(createCred, getCred);
+
+    const calls: Array<{ url: string; method: string; body: Record<string, unknown> | null }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+      calls.push({ url, method, body });
+      if (url === "/api/auth/challenge") {
+        return jsonResponse({
+          challengeId: "ch-reg",
+          challenge: toBase64Url(new Uint8Array(16).fill(2)),
+          rpId: "tempo.xdan.cc",
+          userId: "user-mismatch",
+        });
+      }
+      if (url === "/api/auth/register") {
+        return jsonResponse({ accountId: "acc-mismatch" }, 201);
+      }
+      if (url === "/api/me/vault-key" && method === "PUT") {
+        return emptyResponse(204);
+      }
+      return emptyResponse(404);
+    });
+
+    const result = await createAccount("Dan");
+    expect(result.accountId).toBe("acc-mismatch");
+    expect(result.recoveryCode).toBeTruthy();
+
+    expect(calls.filter((c) => c.url === "/api/auth/login")).toHaveLength(0);
+    const vaultKeyPuts = calls.filter((c) => c.url === "/api/me/vault-key");
+    expect(vaultKeyPuts).toHaveLength(1);
+    expect(vaultKeyPuts[0].body).toMatchObject({ createOnly: true });
+    expect(vaultKeyPuts[0].body?.credentialId).toBeUndefined();
+  });
+
+  it("returns null on cancellation in evaluatePrfForCredential and completes registration with recovery code only", async () => {
+    const credId = toBase64Url(new Uint8Array([3, 4, 5, 6, 7, 8, 9, 10]));
+    const createCred = vi.fn().mockResolvedValue(makeFakeCredential({ id: credId, prfEnabled: true }));
+    const getCred = vi.fn().mockRejectedValue(new DOMException("User cancelled", "NotAllowedError"));
+    stubWebAuthn(createCred, getCred);
+
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    expect(await evaluatePrfForCredential(credId, "tempo.xdan.cc")).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    const calls: string[] = [];
+    fetchSpy.mockImplementation(async (input) => {
+      const url = String(input);
+      calls.push(url);
+      if (url === "/api/auth/challenge") {
+        return jsonResponse({
+          challengeId: "ch-cancel",
+          challenge: toBase64Url(new Uint8Array(16).fill(3)),
+          rpId: "tempo.xdan.cc",
+          userId: "user-cancel",
+        });
+      }
+      if (url === "/api/auth/register") return jsonResponse({ accountId: "acc-cancel" }, 201);
+      if (url === "/api/me/vault-key") return emptyResponse(204);
+      return emptyResponse(404);
+    });
+
+    const result = await createAccount("Dan");
+    expect(result.accountId).toBe("acc-cancel");
+    expect(result.recoveryCode).toBeTruthy();
+    expect(calls).toEqual(["/api/auth/challenge", "/api/auth/register", "/api/me/vault-key"]);
+  });
+
+  it("omits createOnly when regenerating recovery code", async () => {
+    const vaultKey = newKey();
+    let capturedBody: Record<string, unknown> | null = null;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input) === "/api/me/vault-key" && init?.method === "PUT") {
+        capturedBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+        return emptyResponse(204);
+      }
+      return emptyResponse(404);
+    });
+
+    const code = await regenerateRecoveryCode("acc-1", vaultKey);
+    expect(code.length).toBeGreaterThan(8);
+    expect(capturedBody).not.toBeNull();
+    expect(capturedBody!.wrapped).toBeTruthy();
+    expect(capturedBody!.createOnly).toBeUndefined();
+    expect(capturedBody!.credentialId).toBeUndefined();
   });
 });

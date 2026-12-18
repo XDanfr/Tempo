@@ -448,6 +448,9 @@ async function me(request, env, parts) {
     if (body.credentialId) {
       const res = await env.DB.prepare("UPDATE passkeys SET wrapped_vault = ? WHERE id = ? AND account_id = ?").bind(body.wrapped, body.credentialId, id).run();
       if (!res.meta?.changes) return problem(404, "Passkey not found");
+    } else if (body.createOnly === true) {
+      const res = await env.DB.prepare("UPDATE accounts SET recovery_vault = ? WHERE id = ? AND recovery_vault IS NULL").bind(body.wrapped, id).run();
+      if (!res.meta?.changes) return problem(409, "Recovery vault already exists");
     } else {
       await env.DB.prepare("UPDATE accounts SET recovery_vault = ? WHERE id = ?").bind(body.wrapped, id).run();
     }
