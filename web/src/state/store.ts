@@ -16,6 +16,7 @@ import {
   updateTimetableInCollection,
 } from "../core/model";
 import { recordAchievementEvent } from "../core/achievements";
+import { ensureCrossTabChannel, onCrossTabEvent } from "../storage/crossTab";
 import { readCollection, requestPersistentStorage, updateCollectionAtomic } from "../storage/db";
 
 export type Feedback =
@@ -124,6 +125,7 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
     immersiveThread: false,
 
     async init() {
+      ensureCrossTabChannel();
       if (get().ready) return;
       if (initPromise) return initPromise;
       const run = (async () => {
@@ -376,3 +378,12 @@ export function resetTempoStoreForTests(): void {
     true,
   );
 }
+
+onCrossTabEvent((event) => {
+  if (event.type === "collection-updated" || event.type === "sync-completed") {
+    const state = useTempoStore.getState();
+    if (state.ready) {
+      void state.refreshFromDb().catch(() => undefined);
+    }
+  }
+});

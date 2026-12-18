@@ -453,4 +453,71 @@ describe("services/accounts", () => {
     expect(capturedBody!.createOnly).toBeUndefined();
     expect(capturedBody!.credentialId).toBeUndefined();
   });
+
+  it("coordinates concurrent maybeRotateSession calls via Web Locks and skips duplicate rotation", async () => {
+    await setMeta("session-rotated-at", 0);
+
+    const originalLocks = (navigator as unknown as { locks?: LockManager }).locks;
+    const lockQueues = new Map<string, Promise<unknown>>();
+    const request = vi.fn((name: string, callback: () => Promise<unknown>) => {
+      const prev = lockQueues.get(name) ?? Promise.resolve();
+      const next = prev.then(() => callback());
+      lockQueues.set(name, next.catch(() => undefined));
+      return next;
+    });
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: { request },
+    });
+
+    let rotateCalls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      if (String(input) === "/api/me/session/rotate" && init?.method === "POST") {
+        rotateCalls++;
+        await new Promise((r) => setTimeout(r, 15));
+        return jsonResponse({ cookieSession: true }, 200);
+      }
+      return emptyResponse(404);
+    });
+
+    try {
+      await Promise.all([maybeRotateSession(), maybeRotateSession()]);
+      expect(request).toHaveBeenCalledWith("tempo-session-rotate", expect.any(Function));
+      expect(rotateCalls).toBe(1);
+      expect((await getMeta<number>("session-rotated-at")) ?? 0).toBeGreaterThan(0);
+    } finally {
+      Object.defineProperty(navigator, "locks", {
+        configurable: true,
+        value: originalLocks,
+      });
+    }
+  });
+
+  it("preserves wrapped-vault-key-v1 when /me/session/rotate returns 401 but GET /me confirms session is active, and clears on genuine 401", async () => {
+    const vaultKey = newKey();
+    await storeAccountSessionLocally("acc-rot", vaultKey);
+    await setMeta("session-rotated-at", 0);
+
+    // 1. Stale 401 from rotate, but GET /me returns 200 -> vault key must remain intact
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/me/session/rotate" && init?.method === "POST") return emptyResponse(401);
+      if (url === "/api/me" && (init?.method ?? "GET") === "GET") return jsonResponse({ accountId: "acc-rot" }, 200);
+      return emptyResponse(404);
+    });
+
+    await maybeRotateSession();
+    expect(await loadAccountSessionLocally()).toEqual({ accountId: "acc-rot", vaultKey });
+
+    // 2. Genuine 401: both rotate and GET /me return 401 -> clears local session and throws 401
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/me/session/rotate" && init?.method === "POST") return emptyResponse(401);
+      if (url === "/api/me" && (init?.method ?? "GET") === "GET") return emptyResponse(401);
+      return emptyResponse(404);
+    });
+
+    await expect(maybeRotateSession()).rejects.toMatchObject({ status: 401 });
+    expect(await loadAccountSessionLocally()).toBeNull();
+  });
 });

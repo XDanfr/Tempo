@@ -106,4 +106,49 @@ describe("services/cloudSync", () => {
     expect(res.lastSyncedAt).toBe(0);
     expect(fetchSpy).toHaveBeenCalledTimes(1); // Only GET /me/vault
   });
+
+  it("serializes concurrent syncCloudVault calls via Web Locks so only one POST /me/session/rotate runs", async () => {
+    const vaultKey = newKey();
+    await setMeta("session-rotated-at", 0);
+
+    const originalLocks = (navigator as unknown as { locks?: LockManager }).locks;
+    const lockQueues = new Map<string, Promise<unknown>>();
+    const acquiredLocks: string[] = [];
+    const request = vi.fn((name: string, callback: () => Promise<unknown>) => {
+      acquiredLocks.push(name);
+      const prev = lockQueues.get(name) ?? Promise.resolve();
+      const next = prev.then(() => callback());
+      lockQueues.set(name, next.catch(() => undefined));
+      return next;
+    });
+    Object.defineProperty(navigator, "locks", {
+      configurable: true,
+      value: { request },
+    });
+
+    let rotateCalls = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url === "/api/me/vault" && method === "GET") return emptyResponse(404);
+      if (url === "/api/me/session/rotate" && method === "POST") {
+        rotateCalls++;
+        await new Promise((r) => setTimeout(r, 15));
+        return jsonResponse({ cookieSession: true }, 200);
+      }
+      return emptyResponse(404);
+    });
+
+    try {
+      await Promise.all([syncCloudVault("acc-lock", vaultKey), syncCloudVault("acc-lock", vaultKey)]);
+      expect(rotateCalls).toBe(1);
+      expect(acquiredLocks.filter((n) => n === "tempo-cloud-sync")).toHaveLength(2);
+      expect(acquiredLocks.filter((n) => n === "tempo-session-rotate")).toHaveLength(1);
+    } finally {
+      Object.defineProperty(navigator, "locks", {
+        configurable: true,
+        value: originalLocks,
+      });
+    }
+  });
 });

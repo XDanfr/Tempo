@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { ApiError } from "../services/api";
 import {
+  confirmSessionUnauthorized,
   createAccount,
   deleteAccount as apiDeleteAccount,
   publishIdentityKey,
@@ -10,6 +11,7 @@ import {
 } from "../services/accounts";
 import { getLastSyncedAt, syncCloudVault } from "../services/cloudSync";
 import { pullFollowedShares, pushOwnedShares, ShareStore } from "../services/shareSync";
+import { broadcastCrossTabEvent, ensureCrossTabChannel, onCrossTabEvent } from "../storage/crossTab";
 import { deleteMeta, getMeta, readCollection, setMeta } from "../storage/db";
 import { clearAccountSessionLocally, loadAccountSessionLocally } from "../storage/keystore";
 import { useTempoStore } from "./store";
@@ -89,6 +91,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
   accountError: null,
 
   async restore() {
+    ensureCrossTabChannel();
     if (get().accountReady) return;
     if (restorePromise) return restorePromise;
     const run = (async () => {
@@ -286,10 +289,16 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
         }
       } catch (e) {
         if (e instanceof ApiError && e.unauthorized) {
-          await clearAccountSessionLocally();
-          await deleteMeta(PENDING_RECOVERY_KEY);
-          set({ accountId: null, vaultKey: null, pendingRecoveryVault: null, needsRecoverySetup: false });
-          if (!silent) set({ accountError: "Your session expired. Sign in with your passkey again." });
+          const stillUnauthorized = await confirmSessionUnauthorized();
+          if (stillUnauthorized) {
+            await clearAccountSessionLocally();
+            await deleteMeta(PENDING_RECOVERY_KEY);
+            broadcastCrossTabEvent({ type: "signed-out" });
+            set({ accountId: null, vaultKey: null, pendingRecoveryVault: null, needsRecoverySetup: false });
+            if (!silent) set({ accountError: "Your session expired. Sign in with your passkey again." });
+          } else if (!silent) {
+            set({ accountError: "Sync was interrupted by a session refresh. Try again." });
+          }
         } else if (!silent) {
           set({ accountError: e instanceof Error ? e.message : "Sync failed. Try again." });
         }
@@ -356,3 +365,27 @@ export function resetAccountStoreForTests(): void {
   activeSyncPromise = null;
   useAccountStore.setState(useAccountStore.getInitialState(), true);
 }
+
+onCrossTabEvent((event) => {
+  if (event.type === "signed-out") {
+    useAccountStore.setState({
+      accountId: null,
+      vaultKey: null,
+      pendingRecoveryVault: null,
+      needsRecoverySetup: false,
+      newRecoveryCodeToShow: null,
+      lastSyncedAt: 0,
+    });
+  } else if (event.type === "sync-completed") {
+    const state = useAccountStore.getState();
+    if (
+      state.accountReady &&
+      event.accountId &&
+      event.accountId === state.accountId &&
+      typeof event.lastSyncedAt === "number" &&
+      event.lastSyncedAt > state.lastSyncedAt
+    ) {
+      useAccountStore.setState({ lastSyncedAt: event.lastSyncedAt });
+    }
+  }
+});

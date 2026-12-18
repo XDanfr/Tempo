@@ -362,6 +362,10 @@ test("Sessions: list, rotate, revoke individual device, and expired cleanup", as
   assert.equal(rotRes.status, 200);
   const rotated = await rotRes.json();
   assert.notEqual(rotated.session, user.session);
+  // Previous token remains valid within the 60s grace window, and fails once expired
+  assert.equal((await req(env, "GET", "/api/me", { session: user.session })).status, 200);
+  assert.equal((await req(env, "GET", "/api/me", { session: rotated.session })).status, 200);
+  sqlite.prepare("UPDATE sessions SET prev_expires_at = 1").run();
   assert.equal((await req(env, "GET", "/api/me", { session: user.session })).status, 401);
   assert.equal((await req(env, "GET", "/api/me", { session: rotated.session })).status, 200);
 
@@ -576,7 +580,7 @@ test("Short friend handle preview /@handle renders escaped HTML, 404s when missi
 });
 
 test("HttpOnly cookie auth sets __Host-tempo-session, enforces Origin on mutations, rotates, and clears on sign-out", async () => {
-  const { env } = makeEnv();
+  const { env, sqlite } = makeEnv();
   const pk = await makePasskey();
   const cRes = await req(env, "POST", "/api/auth/challenge", { body: { kind: "register" }, ip: "203.0.113.30" });
   const c = await cRes.json();
@@ -626,6 +630,10 @@ test("HttpOnly cookie auth sets __Host-tempo-session, enforces Origin on mutatio
   assert.equal(rotJson.cookieSession, true);
   const newCookiePair = rotRes.headers.get("set-cookie").split(";")[0];
   assert.notEqual(newCookiePair, cookiePair);
+  // Previous cookie works within the 60s grace window and fails once the window expires
+  assert.equal((await req(env, "GET", "/api/me", { headers: { cookie: cookiePair }, ip: "203.0.113.30" })).status, 200);
+  assert.equal((await req(env, "GET", "/api/me", { headers: { cookie: newCookiePair }, ip: "203.0.113.30" })).status, 200);
+  sqlite.prepare("UPDATE sessions SET prev_expires_at = 1").run();
   assert.equal((await req(env, "GET", "/api/me", { headers: { cookie: cookiePair }, ip: "203.0.113.30" })).status, 401);
   assert.equal((await req(env, "GET", "/api/me", { headers: { cookie: newCookiePair }, ip: "203.0.113.30" })).status, 200);
 
@@ -1461,5 +1469,105 @@ test("PUT /api/me/vault-key enforces createOnly on recovery_vault while preservi
     sqlite.prepare("SELECT recovery_vault FROM accounts WHERE id = ?").get(user.accountId).recovery_vault,
     "regenerated-recovery-vault-2",
   );
+});
+
+test("Session rotation grace window handles concurrent cookie rotation for 60s and revokes immediately on sign-out or revocation", async () => {
+  const { env, sqlite } = makeEnv();
+  const pk = await makePasskey();
+  const cRes = await req(env, "POST", "/api/auth/challenge", { body: { kind: "register" }, ip: "203.0.113.130" });
+  const c = await cRes.json();
+  const reg = await buildRegistration(pk, c.challenge);
+
+  const rRes = await req(env, "POST", "/api/auth/register", {
+    body: { challengeId: c.challengeId, response: reg, label: "Chrome", deviceName: "Mac · Chrome" },
+    headers: { "x-tempo-auth-mode": "cookie", origin: ORIGIN },
+    ip: "203.0.113.130",
+  });
+  assert.equal(rRes.status, 201);
+  const oldCookie = rRes.headers.get("set-cookie").split(";")[0];
+
+  // Tab A rotates the session cookie.
+  const beforeRotate = Date.now();
+  const rotA = await req(env, "POST", "/api/me/session/rotate", {
+    body: {},
+    headers: { cookie: oldCookie, origin: ORIGIN },
+    ip: "203.0.113.130",
+  });
+  assert.equal(rotA.status, 200);
+  const newCookie = rotA.headers.get("set-cookie").split(";")[0];
+  assert.notEqual(newCookie, oldCookie);
+
+  const rowAfterRotA = sqlite.prepare("SELECT token_hash, prev_token_hash, prev_expires_at FROM sessions").get();
+  assert.ok(rowAfterRotA.prev_token_hash);
+  assert.ok(rowAfterRotA.prev_expires_at >= beforeRotate + 59_000);
+  assert.ok(rowAfterRotA.prev_expires_at <= beforeRotate + 65_000);
+
+  // Tab B sends a concurrent rotate with the previous cookie within 60s:
+  // must return 200 without re-rotating or setting a new cookie.
+  const rotB = await req(env, "POST", "/api/me/session/rotate", {
+    body: {},
+    headers: { cookie: oldCookie, origin: ORIGIN },
+    ip: "203.0.113.130",
+  });
+  assert.equal(rotB.status, 200);
+  assert.equal(rotB.headers.get("set-cookie"), null);
+  const rotBJson = await rotB.json();
+  assert.equal(rotBJson.cookieSession, true);
+  assert.equal(rotBJson.rotated, false);
+
+  // Verify token_hash was NOT rotated a second time.
+  const rowAfterRotB = sqlite.prepare("SELECT token_hash, prev_token_hash FROM sessions").get();
+  assert.equal(rowAfterRotB.token_hash, rowAfterRotA.token_hash);
+  assert.equal(rowAfterRotB.prev_token_hash, rowAfterRotA.prev_token_hash);
+
+  // Both old (within 60s) and new cookies work for API calls.
+  assert.equal((await req(env, "GET", "/api/me", { headers: { cookie: oldCookie }, ip: "203.0.113.130" })).status, 200);
+  assert.equal((await req(env, "GET", "/api/me", { headers: { cookie: newCookie }, ip: "203.0.113.130" })).status, 200);
+
+  // Explicit sign-out immediately invalidates BOTH current and previous tokens.
+  const outRes = await req(env, "DELETE", "/api/me/session", {
+    headers: { cookie: newCookie, origin: ORIGIN },
+    ip: "203.0.113.130",
+  });
+  assert.equal(outRes.status, 204);
+  assert.equal((await req(env, "GET", "/api/me", { headers: { cookie: newCookie }, ip: "203.0.113.130" })).status, 401);
+  assert.equal((await req(env, "GET", "/api/me", { headers: { cookie: oldCookie }, ip: "203.0.113.130" })).status, 401);
+
+  // Session revocation via DELETE /api/me/sessions/:id also immediately invalidates both tokens.
+  const c2 = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.130" })).json();
+  const l1 = await (await req(env, "POST", "/api/auth/login", {
+    body: { challengeId: c2.challengeId, credentialId: pk.credIdB64, response: await buildAssertion(pk, c2.challenge, { signCount: 2 }), deviceName: "Device 1" },
+    ip: "203.0.113.130",
+  })).json();
+  const c3 = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.130" })).json();
+  const l2 = await (await req(env, "POST", "/api/auth/login", {
+    body: { challengeId: c3.challengeId, credentialId: pk.credIdB64, response: await buildAssertion(pk, c3.challenge, { signCount: 3 }), deviceName: "Device 2" },
+    ip: "203.0.113.130",
+  })).json();
+
+  const rot2 = await (await req(env, "POST", "/api/me/session/rotate", { session: l2.session, ip: "203.0.113.130" })).json();
+  assert.equal((await req(env, "GET", "/api/me", { session: l2.session, ip: "203.0.113.130" })).status, 200);
+  const sessions = await (await req(env, "GET", "/api/me/sessions", { session: l1.session, ip: "203.0.113.130" })).json();
+  const device2 = sessions.sessions.find((s) => !s.current);
+  assert.ok(device2);
+
+  assert.equal((await req(env, "DELETE", `/api/me/sessions/${device2.id}`, { session: l1.session, ip: "203.0.113.130" })).status, 204);
+  assert.equal((await req(env, "GET", "/api/me", { session: rot2.session, ip: "203.0.113.130" })).status, 401);
+  assert.equal((await req(env, "GET", "/api/me", { session: l2.session, ip: "203.0.113.130" })).status, 401);
+
+  // Verify migration 0005 applies cleanly on top of migrations 0001..0004.
+  const migDb = new DatabaseSync(":memory:");
+  for (const name of [
+    "0001_initial.sql",
+    "0002_security_and_sessions.sql",
+    "0003_identity_keys.sql",
+    "0004_group_revocations_and_invites.sql",
+    "0005_session_rotation_grace.sql",
+  ]) {
+    migDb.exec(fs.readFileSync(path.resolve(import.meta.dirname, "../migrations", name), "utf8"));
+  }
+  const cols = migDb.prepare("PRAGMA table_info(sessions)").all().map((r) => r.name);
+  assert.ok(cols.includes("prev_token_hash"));
+  assert.ok(cols.includes("prev_expires_at"));
 });
 

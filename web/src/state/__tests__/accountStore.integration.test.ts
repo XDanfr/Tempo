@@ -155,8 +155,21 @@ describe("state/accountStore (useAccountStore)", () => {
   });
 
   it("clears session on 401 unauthorized during syncNow and supports signOut/deleteAccount", async () => {
+    await storeAccountSessionLocally("acc-1", "vk-1");
     useAccountStore.setState({ accountId: "acc-1", vaultKey: "vk-1", accountReady: true });
+
+    // Stale 401 when /api/me confirms session is still valid (200) must NOT wipe keystore
+    vi.spyOn(cloudSyncSvc, "syncCloudVault").mockRejectedValueOnce(new ApiError("Stale 401", 401));
+    vi.spyOn(accountsSvc, "confirmSessionUnauthorized").mockResolvedValueOnce(false);
+    await useAccountStore.getState().syncNow(false);
+    expect(useAccountStore.getState()).toMatchObject({
+      accountId: "acc-1",
+      vaultKey: "vk-1",
+    });
+
+    // Confirmed 401 clears local session and keystore
     vi.spyOn(cloudSyncSvc, "syncCloudVault").mockRejectedValueOnce(new ApiError("Expired", 401));
+    vi.spyOn(accountsSvc, "confirmSessionUnauthorized").mockResolvedValueOnce(true);
 
     await useAccountStore.getState().syncNow(false);
     expect(useAccountStore.getState()).toMatchObject({

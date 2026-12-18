@@ -1,6 +1,7 @@
 import { decodeCollection, encodeCollection } from "../core/codec";
 import { mergeCollections, open, seal, sha256Bytes } from "../core/crypto";
 import { TimetableCollection } from "../core/model";
+import { broadcastCrossTabEvent, withCrossTabLock } from "../storage/crossTab";
 import { getMeta, getTempoDb, readCollection, setMeta, updateCollectionAtomic } from "../storage/db";
 import { fetchVault, maybeRotateSession, putVault } from "./accounts";
 import { ApiError } from "./api";
@@ -10,8 +11,6 @@ export const VAULT_FORMAT = "cc.xdan.tempo.vault";
 
 const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder("utf-8", { fatal: true });
-
-let syncMutex: Promise<unknown> = Promise.resolve();
 
 export interface VaultEnvelope {
   format: string;
@@ -100,7 +99,7 @@ export function syncCloudVault(accountId: string, vaultKey: string): Promise<{
   collection: TimetableCollection;
   lastSyncedAt: number;
 }> {
-  const run = syncMutex.then(async () => {
+  return withCrossTabLock("tempo-cloud-sync", async () => {
     const revKey = `rev_${accountId}`;
     const hashKey = `hash_${accountId}`;
     const extrasKey = `extras_${accountId}`;
@@ -150,10 +149,14 @@ export function syncCloudVault(accountId: string, vaultKey: string): Promise<{
         current.timetables.some((t) => t.timetable.onboarded) ||
         Object.keys(current.tombstones).length > 0;
       if (!hasContent) {
+        const lastSyncedAt = (await getMeta<number>(syncedKey)) ?? 0;
+        if (changed) {
+          broadcastCrossTabEvent({ type: "sync-completed", accountId, lastSyncedAt });
+        }
         return {
           changed,
           collection: latestCollection,
-          lastSyncedAt: (await getMeta<number>(syncedKey)) ?? 0,
+          lastSyncedAt,
         };
       }
 
@@ -172,6 +175,7 @@ export function syncCloudVault(accountId: string, vaultKey: string): Promise<{
       ) {
         const ts = Date.now();
         await setMeta(syncedKey, ts);
+        broadcastCrossTabEvent({ type: "sync-completed", accountId, lastSyncedAt: ts });
         return { changed, collection: latestCollection, lastSyncedAt: ts };
       }
 
@@ -184,6 +188,7 @@ export function syncCloudVault(accountId: string, vaultKey: string): Promise<{
         await setMeta(hashKey, currentHash);
         await setMeta(extrasKey, extrasHash);
         await setMeta(syncedKey, ts);
+        broadcastCrossTabEvent({ type: "sync-completed", accountId, lastSyncedAt: ts });
         return { changed, collection: latestCollection, lastSyncedAt: ts };
       }
       await pull();
@@ -194,7 +199,4 @@ export function syncCloudVault(accountId: string, vaultKey: string): Promise<{
       412,
     );
   });
-
-  syncMutex = run.catch(() => undefined);
-  return run;
 }

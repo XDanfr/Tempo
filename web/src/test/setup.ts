@@ -106,5 +106,6 @@ afterEach(async () => {
   await safeReset(() => import("../state/store"), "resetTempoStoreForTests");
   await safeReset(() => import("../state/accountStore"), "resetAccountStoreForTests");
   await safeReset(() => import("../services/chat"), "resetChatStateForTests");
+  await safeReset(() => import("../storage/crossTab"), "resetCrossTabForTests");
   await safeReset(() => import("../storage/db"), "resetTempoDbForTests");
 });

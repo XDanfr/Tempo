@@ -3,6 +3,7 @@ import { createCollection } from "../../core/model";
 import { ApiError } from "../../services/api";
 
 const mocks = vi.hoisted(() => ({
+  confirmSessionUnauthorized: vi.fn(),
   signOutAccount: vi.fn(),
   syncCloudVault: vi.fn(),
   getLastSyncedAt: vi.fn(),
@@ -21,6 +22,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../../services/accounts", () => ({
+  confirmSessionUnauthorized: mocks.confirmSessionUnauthorized,
   createAccount: vi.fn(),
   deleteAccount: vi.fn(),
   publishIdentityKey: vi.fn(async () => "published"),
@@ -99,6 +101,7 @@ describe("useAccountStore hardening", () => {
     mocks.pullFollowedShares.mockResolvedValue({ removedNames: [], updatedCollection: null, failures: [] });
     mocks.refreshFromDb.mockResolvedValue(undefined);
     mocks.deleteMeta.mockResolvedValue(undefined);
+    mocks.confirmSessionUnauthorized.mockResolvedValue(true);
     mocks.signOutAccount.mockResolvedValue(undefined);
     mocks.clearAccountSessionLocally.mockResolvedValue(undefined);
     mocks.getMeta.mockResolvedValue(undefined);
@@ -182,5 +185,36 @@ describe("useAccountStore hardening", () => {
     expect(useAccountStore.getState().vaultKey).toBeNull();
     expect(useAccountStore.getState().accountError).toBeNull();
     expect(useAccountStore.getState().syncing).toBe(false);
+  });
+
+  it("preserves local vault key and session on HTTP 401 when confirmSessionUnauthorized returns false", async () => {
+    useAccountStore.setState({ accountReady: true, accountId: "acc-1", vaultKey: "key-1" });
+    mocks.syncCloudVault.mockRejectedValue(new ApiError("Unauthorized", 401));
+    mocks.confirmSessionUnauthorized.mockResolvedValue(false);
+
+    await useAccountStore.getState().syncNow(true);
+
+    expect(mocks.confirmSessionUnauthorized).toHaveBeenCalledTimes(1);
+    expect(mocks.clearAccountSessionLocally).not.toHaveBeenCalled();
+    expect(useAccountStore.getState().accountId).toBe("acc-1");
+    expect(useAccountStore.getState().vaultKey).toBe("key-1");
+    expect(useAccountStore.getState().syncing).toBe(false);
+  });
+
+  it("clears in-memory account state when a peer tab broadcasts signed-out", async () => {
+    useAccountStore.setState({ accountReady: true, accountId: "acc-1", vaultKey: "key-1", lastSyncedAt: 500 });
+    const { ensureCrossTabChannel, CROSS_TAB_CHANNEL_NAME } = await import("../../storage/crossTab");
+    ensureCrossTabChannel();
+    const peer = new BroadcastChannel(CROSS_TAB_CHANNEL_NAME);
+    try {
+      peer.postMessage({ type: "signed-out", senderId: "peer-tab" });
+      await vi.waitFor(() => {
+        expect(useAccountStore.getState().accountId).toBeNull();
+        expect(useAccountStore.getState().vaultKey).toBeNull();
+        expect(useAccountStore.getState().lastSyncedAt).toBe(0);
+      });
+    } finally {
+      peer.close();
+    }
   });
 });

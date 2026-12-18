@@ -95,4 +95,71 @@ describe("storage/db hardening", () => {
     expect(c1.activeId).toBe(c2.activeId);
     expect(c2.activeId).toBe(c3.activeId);
   });
+
+  it("registers blocking and blocked handlers, closes the DB handle on blocking, and reopens cleanly", async () => {
+    const fakeDb1 = { ...makeFakeDb(), close: vi.fn() };
+    const fakeDb2 = { ...makeFakeDb(), close: vi.fn() };
+    let onBlocking: (() => void) | undefined;
+    let onBlocked: (() => void) | undefined;
+
+    idbMock.openDB
+      .mockImplementationOnce(
+        async (_name: string, _ver: number, opts?: { blocking?: () => void; blocked?: () => void }) => {
+          onBlocking = opts?.blocking;
+          onBlocked = opts?.blocked;
+          return fakeDb1;
+        },
+      )
+      .mockResolvedValueOnce(fakeDb2);
+
+    const { getTempoDb } = await import("../db");
+
+    const first = await getTempoDb();
+    expect(first).toBe(fakeDb1);
+    expect(typeof onBlocking).toBe("function");
+    expect(typeof onBlocked).toBe("function");
+
+    // Calling blocked should not throw
+    expect(() => onBlocked!()).not.toThrow();
+
+    // Calling blocking closes the handle and resets dbPromise so the next call reopens
+    onBlocking!();
+    expect(fakeDb1.close).toHaveBeenCalledTimes(1);
+
+    const second = await getTempoDb();
+    expect(second).toBe(fakeDb2);
+    expect(idbMock.openDB).toHaveBeenCalledTimes(2);
+  });
+
+  it("executes updateCollectionAtomic read and write inside a single readwrite transaction", async () => {
+    let stored: unknown = undefined;
+    const store = {
+      get: vi.fn(async () => stored),
+      put: vi.fn(async (val: unknown) => {
+        stored = val;
+        return "primary";
+      }),
+    };
+    const abort = vi.fn();
+    const tx = {
+      objectStore: vi.fn(() => store),
+      abort,
+      done: Promise.resolve(),
+    };
+    const transaction = vi.fn(() => tx);
+    const fakeDb = { ...makeFakeDb(), transaction };
+    idbMock.openDB.mockResolvedValue(fakeDb);
+
+    const { updateCollectionAtomic } = await import("../db");
+    const updated = await updateCollectionAtomic((c) => ({ ...c, profileName: "Atomic" }));
+
+    expect(updated.profileName).toBe("Atomic");
+    expect(transaction).toHaveBeenCalledTimes(1);
+    expect(transaction).toHaveBeenCalledWith("collection", "readwrite");
+    expect(store.get).toHaveBeenCalledTimes(1);
+    expect(store.put).toHaveBeenCalledTimes(1);
+    expect(fakeDb.get).not.toHaveBeenCalled();
+    expect(fakeDb.put).not.toHaveBeenCalled();
+    expect(abort).not.toHaveBeenCalled();
+  });
 });

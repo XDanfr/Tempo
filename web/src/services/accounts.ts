@@ -14,6 +14,7 @@ import {
   wrapKeyFromPrf,
   wrapVaultKey,
 } from "../core/crypto";
+import { broadcastCrossTabEvent, withCrossTabLock } from "../storage/crossTab";
 import { deleteMeta, getMeta, setMeta } from "../storage/db";
 import { clearAccountSessionLocally, storeAccountSessionLocally } from "../storage/keystore";
 import { ApiError, apiRequest, detectDeviceName, throwApiError } from "./api";
@@ -555,26 +556,50 @@ export async function revokeOtherSessions(): Promise<void> {
   if (res.status !== 204) throwApiError(res.status, res.bytes);
 }
 
-export async function maybeRotateSession(): Promise<void> {
-  const last = (await getMeta<number>(ROTATED_AT_KEY)) ?? 0;
-  if (Date.now() - last < SEVEN_DAYS_MS) return;
+/**
+ * Verify that the browser's current active session cookie is genuinely
+ * unauthorized (HTTP 401) rather than a stale response from a concurrent
+ * request that raced with another tab's session rotation.
+ */
+export async function confirmSessionUnauthorized(): Promise<boolean> {
   try {
-    const res = await apiRequest("/me/session/rotate", {
-      method: "POST",
-      cookieAuth: true,
-      json: {},
-    });
-    if (res.status === 401) {
-      await clearAccountSessionLocally();
-      await deleteMeta(ROTATED_AT_KEY);
-      throw new ApiError("Signed out", 401);
-    }
-    if (res.status === 200) {
-      await setMeta(ROTATED_AT_KEY, Date.now());
-    }
-  } catch (e) {
-    if (e instanceof ApiError && e.unauthorized) throw e;
+    const res = await apiRequest("/me");
+    return res.status === 401;
+  } catch {
+    return false;
   }
+}
+
+export async function maybeRotateSession(): Promise<void> {
+  const lastBefore = (await getMeta<number>(ROTATED_AT_KEY)) ?? 0;
+  if (Date.now() - lastBefore < SEVEN_DAYS_MS) return;
+
+  await withCrossTabLock("tempo-session-rotate", async () => {
+    const last = (await getMeta<number>(ROTATED_AT_KEY)) ?? 0;
+    if (Date.now() - last < SEVEN_DAYS_MS) return;
+    try {
+      const res = await apiRequest("/me/session/rotate", {
+        method: "POST",
+        cookieAuth: true,
+        json: {},
+      });
+      if (res.status === 401) {
+        const stillUnauthorized = await confirmSessionUnauthorized();
+        if (!stillUnauthorized) {
+          return;
+        }
+        await clearAccountSessionLocally();
+        await deleteMeta(ROTATED_AT_KEY);
+        broadcastCrossTabEvent({ type: "signed-out" });
+        throw new ApiError("Signed out", 401);
+      }
+      if (res.status === 200) {
+        await setMeta(ROTATED_AT_KEY, Date.now());
+      }
+    } catch (e) {
+      if (e instanceof ApiError && e.unauthorized) throw e;
+    }
+  });
 }
 
 export async function signOutAccount(): Promise<void> {
@@ -585,6 +610,7 @@ export async function signOutAccount(): Promise<void> {
   }
   await clearAccountSessionLocally();
   await deleteMeta(ROTATED_AT_KEY);
+  broadcastCrossTabEvent({ type: "signed-out" });
 }
 
 export async function deleteAccount(): Promise<void> {
@@ -592,6 +618,7 @@ export async function deleteAccount(): Promise<void> {
   if (res.status !== 204 && res.status !== 401) throwApiError(res.status, res.bytes);
   await clearAccountSessionLocally();
   await deleteMeta(ROTATED_AT_KEY);
+  broadcastCrossTabEvent({ type: "signed-out" });
 }
 
 export async function openEncryptedProfile(blobB64: string | null, key: string | null): Promise<TempoProfile | null> {

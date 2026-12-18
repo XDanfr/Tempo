@@ -1,6 +1,7 @@
 import { DBSchema, deleteDB, IDBPDatabase, openDB } from "idb";
 import { createCollection, TimetableCollection, validateCollection } from "../core/model";
 import { decodeCollection } from "../core/codec";
+import { broadcastCrossTabEvent } from "./crossTab";
 
 export interface TempoDbSchema extends DBSchema {
   collection: {
@@ -45,6 +46,7 @@ let collectionMutex: Promise<unknown> = Promise.resolve();
 
 export function getTempoDb(): Promise<IDBPDatabase<TempoDbSchema>> {
   if (!dbPromise) {
+    let openedDb: IDBPDatabase<TempoDbSchema> | null = null;
     const pending = openDB<TempoDbSchema>(DB_NAME, DB_VERSION, {
       upgrade(db) {
         const stores = [
@@ -63,17 +65,36 @@ export function getTempoDb(): Promise<IDBPDatabase<TempoDbSchema>> {
           }
         }
       },
+      blocked() {
+        // Another open tab is still holding an older database connection.
+        // Once it closes via its `blocking` handler, this open request proceeds.
+      },
+      blocking() {
+        if (dbPromise === pending) {
+          dbPromise = null;
+        }
+        if (openedDb) {
+          openedDb.close?.();
+        } else {
+          void pending.then((db) => db?.close?.()).catch(() => undefined);
+        }
+      },
       terminated() {
         if (dbPromise === pending) {
           dbPromise = null;
         }
       },
-    }).catch((err) => {
-      if (dbPromise === pending) {
-        dbPromise = null;
-      }
-      throw err;
-    });
+    })
+      .then((db) => {
+        openedDb = db;
+        return db;
+      })
+      .catch((err) => {
+        if (dbPromise === pending) {
+          dbPromise = null;
+        }
+        throw err;
+      });
     dbPromise = pending;
   }
   return dbPromise;
@@ -91,6 +112,20 @@ function decodeStoredCollection(existing: TimetableCollection): TimetableCollect
 async function readOrSeedCollectionLocked(
   db: IDBPDatabase<TempoDbSchema>,
 ): Promise<TimetableCollection> {
+  if (typeof db.transaction === "function") {
+    const tx = db.transaction("collection", "readwrite");
+    const store = tx.objectStore("collection");
+    const existing = await store.get("primary");
+    if (!existing) {
+      const fresh = createCollection();
+      await store.put(fresh, "primary");
+      await tx.done;
+      return fresh;
+    }
+    const decoded = decodeStoredCollection(existing);
+    await tx.done;
+    return decoded;
+  }
   const existing = await db.get("collection", "primary");
   if (!existing) {
     const fresh = createCollection();
@@ -119,10 +154,26 @@ export function updateCollectionAtomic(
 ): Promise<TimetableCollection> {
   const task = collectionMutex.then(async () => {
     const db = await getTempoDb();
-    const current = await readOrSeedCollectionLocked(db);
-    const next = transform(current);
-    validateCollection(next);
-    await db.put("collection", next, "primary");
+    const tx = db.transaction("collection", "readwrite");
+    const store = tx.objectStore("collection");
+    let next: TimetableCollection;
+    try {
+      const existing = await store.get("primary");
+      const current = existing ? decodeStoredCollection(existing) : createCollection();
+      next = transform(current);
+      validateCollection(next);
+      await store.put(next, "primary");
+    } catch (err) {
+      try {
+        tx.abort();
+      } catch {
+        // ignore if transaction already finished or aborted
+      }
+      await tx.done.catch(() => undefined);
+      throw err;
+    }
+    await tx.done;
+    broadcastCrossTabEvent({ type: "collection-updated" });
     return next;
   });
   collectionMutex = task.catch(() => undefined);

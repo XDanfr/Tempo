@@ -70,6 +70,7 @@ async function owner(env, request, id) {
 // ---- Passkey accounts (WebAuthn). Only public keys, encrypted profiles and hashed session tokens are stored. ----
 const RP_ID = "tempo.xdan.cc";
 const SESSION_LIFETIME = 30 * DAY;
+const SESSION_ROTATION_GRACE_MS = 60_000;
 const CHALLENGE_LIFETIME = 5 * 60_000;
 const fromB64url = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4)), (c) => c.charCodeAt(0));
 /** X25519 identity public key: canonical base64url of exactly 32 bytes (43 chars). Encoding only; curve validity is the clients' concern. */
@@ -265,18 +266,32 @@ async function sessionInfo(env, request) {
   if (!token) return null;
   const now = Date.now();
   const tokenHash = await sha256(token);
-  const row = await env.DB.prepare(
-    "SELECT id, account_id, expires_at, last_used_at, device_name FROM sessions WHERE token_hash = ?"
+  let row = await env.DB.prepare(
+    "SELECT token_hash, id, account_id, expires_at, last_used_at, device_name FROM sessions WHERE token_hash = ?"
   ).bind(tokenHash).first();
+  let matchedPrevious = false;
+  if (!row) {
+    row = await env.DB.prepare(
+      "SELECT token_hash, id, account_id, expires_at, last_used_at, device_name FROM sessions WHERE prev_token_hash = ? AND prev_expires_at > ?"
+    ).bind(tokenHash, now).first();
+    matchedPrevious = !!row;
+  }
   if (!row) return null;
   if (row.expires_at <= now) {
-    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
+    await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(row.token_hash).run();
     return null;
   }
   if (now - (row.last_used_at || 0) > 3_600_000) {
-    await env.DB.prepare("UPDATE sessions SET last_used_at = ? WHERE token_hash = ?").bind(now, tokenHash).run();
+    await env.DB.prepare("UPDATE sessions SET last_used_at = ? WHERE token_hash = ?").bind(now, row.token_hash).run();
   }
-  return { id: row.id || tokenHash.slice(0, 16), accountId: row.account_id, tokenHash, expiresAt: row.expires_at, deviceName: row.device_name || "Unknown device" };
+  return {
+    id: row.id || row.token_hash.slice(0, 16),
+    accountId: row.account_id,
+    tokenHash: row.token_hash,
+    expiresAt: row.expires_at,
+    deviceName: row.device_name || "Unknown device",
+    matchedPrevious,
+  };
 }
 
 /** The signed-in account for a request, from its session token. */
@@ -540,12 +555,21 @@ async function me(request, env, parts) {
     if (sub === "rotate" && request.method === "POST") {
       const limited = await rateLimit(env, "session_rotate", id, 20, 3_600_000);
       if (limited) return limited;
+      if (sess.matchedPrevious) {
+        // Another tab just rotated this session within the grace window;
+        // return 200 without re-rotating or overwriting the new cookie.
+        if (cookieMode) {
+          return json({ cookieSession: true, expiresAt: sess.expiresAt, rotated: false });
+        }
+        return json({ expiresAt: sess.expiresAt, rotated: false });
+      }
       const newToken = random(32);
       const newHash = await sha256(newToken);
       const newExpires = now + SESSION_LIFETIME;
+      const prevExpires = now + SESSION_ROTATION_GRACE_MS;
       const res = await env.DB.prepare(
-        "UPDATE sessions SET token_hash = ?, expires_at = ?, last_used_at = ? WHERE token_hash = ? AND account_id = ?"
-      ).bind(newHash, newExpires, now, sess.tokenHash, id).run();
+        "UPDATE sessions SET token_hash = ?, expires_at = ?, last_used_at = ?, prev_token_hash = ?, prev_expires_at = ? WHERE token_hash = ? AND account_id = ?"
+      ).bind(newHash, newExpires, now, sess.tokenHash, prevExpires, sess.tokenHash, id).run();
       if (!res.meta?.changes) return problem(401, "Signed out");
       if (cookieMode) {
         return json({ cookieSession: true, expiresAt: newExpires }, 200, { "set-cookie": sessionCookieHeader(newToken) });

@@ -45,11 +45,14 @@ CREATE TABLE IF NOT EXISTS sessions (
   id TEXT,                      -- public session ID for individual device revocation
   device_name TEXT,
   created_at INTEGER,
-  last_used_at INTEGER
+  last_used_at INTEGER,
+  prev_token_hash TEXT,         -- previous token hash kept briefly during rotation grace window
+  prev_expires_at INTEGER       -- expiry timestamp (ms) for prev_token_hash
 );
 CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account_id);
 CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions (expires_at);
 CREATE INDEX IF NOT EXISTS sessions_id ON sessions (id);
+CREATE INDEX IF NOT EXISTS sessions_prev_token ON sessions (prev_token_hash);
 
 CREATE TABLE IF NOT EXISTS challenges (
   id TEXT PRIMARY KEY,

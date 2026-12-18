@@ -247,4 +247,22 @@ describe("useTempoStore hardening", () => {
     await useTempoStore.getState().remove("friend");
     expect(useTempoStore.getState().collection?.timetables.find((t) => t.id === "friend")).toBeUndefined();
   });
+
+  it("refreshes Zustand collection state when a peer tab broadcasts collection-updated", async () => {
+    await useTempoStore.getState().init();
+    const updated = structuredClone(dbState.stored!);
+    updated.profileName = "Peer Tab Edit";
+    dbState.stored = updated;
+
+    const { CROSS_TAB_CHANNEL_NAME } = await import("../../storage/crossTab");
+    const peer = new BroadcastChannel(CROSS_TAB_CHANNEL_NAME);
+    try {
+      peer.postMessage({ type: "collection-updated", senderId: "peer-tab-2" });
+      await vi.waitFor(() => {
+        expect(useTempoStore.getState().collection?.profileName).toBe("Peer Tab Edit");
+      });
+    } finally {
+      peer.close();
+    }
+  });
 });
