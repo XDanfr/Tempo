@@ -1,6 +1,8 @@
 package cc.xdan.tempo.share
 
 import android.content.Context
+import cc.xdan.tempo.account.RawStoreMerge
+import cc.xdan.tempo.account.RawStoreMeta
 import cc.xdan.tempo.data.ShareLink
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,32 +18,103 @@ data class OwnedShare(val id: String, val key: String, val token: String, val ro
 /** Owned links per timetable, in app-private preferences. Owner tokens never leave the device. */
 object ShareStore {
     private fun prefs(context: Context) = context.getSharedPreferences("shares", Context.MODE_PRIVATE)
-    fun owned(context: Context, timetableId: String): OwnedShare? = prefs(context).getString("own:$timetableId", null)?.split("|")?.takeIf { it.size == 5 }
+    fun isSyncedKey(key: String): Boolean = key.startsWith("own:") || key.startsWith("follow:")
+
+    private fun parseOwned(raw: String?): OwnedShare? = raw?.split("|")?.takeIf { it.size == 5 }
         ?.let { OwnedShare(it[0], it[1], it[2], it[3] == "1", it[4] == "1") }
-    fun save(context: Context, timetableId: String, share: OwnedShare) = prefs(context).edit()
-        .putString("own:$timetableId", listOf(share.id, share.key, share.token, if (share.rooms) "1" else "0", if (share.notes) "1" else "0").joinToString("|")).apply()
-    fun forget(context: Context, timetableId: String) = prefs(context).edit().remove("own:$timetableId").remove("hash:$timetableId").apply()
+
+    fun owned(context: Context, timetableId: String): OwnedShare? =
+        parseOwned(prefs(context).getString("own:$timetableId", null))
+
+    fun save(context: Context, timetableId: String, share: OwnedShare) {
+        val p = prefs(context)
+        val key = "own:$timetableId"
+        val encoded = listOf(share.id, share.key, share.token, if (share.rooms) "1" else "0", if (share.notes) "1" else "0").joinToString("|")
+        val editor = p.edit().putString(key, encoded)
+        RawStoreMerge.recordWrite(p, editor, key)
+        editor.apply()
+    }
+
+    fun forget(context: Context, timetableId: String) {
+        val p = prefs(context)
+        val key = "own:$timetableId"
+        val editor = p.edit().remove(key).remove("hash:$timetableId")
+        RawStoreMerge.recordDelete(p, editor, key)
+        editor.apply()
+    }
+
     /** Hash of the last uploaded content, so unchanged timetables aren't re-uploaded. */
     fun uploadedHash(context: Context, timetableId: String) = prefs(context).getString("hash:$timetableId", null)
     fun setUploadedHash(context: Context, timetableId: String, hash: String) = prefs(context).edit().putString("hash:$timetableId", hash).apply()
+
     /** Someone else's link this timetable came from, and the revision we have. */
     data class Followed(val link: ShareLink, val rev: Long)
-    fun follow(context: Context, timetableId: String, link: ShareLink, rev: Long = 0) =
-        prefs(context).edit().putString("follow:$timetableId", "${link.id}|${link.key}|$rev").apply()
+    fun follow(context: Context, timetableId: String, link: ShareLink, rev: Long = 0) {
+        val p = prefs(context)
+        val key = "follow:$timetableId"
+        val editor = p.edit().putString(key, "${link.id}|${link.key}|$rev")
+        RawStoreMerge.recordWrite(p, editor, key)
+        editor.apply()
+    }
+
     fun followed(context: Context): Map<String, Followed> = prefs(context).all.mapNotNull { (key, value) ->
         if (!key.startsWith("follow:")) return@mapNotNull null
         val parts = (value as? String)?.split("|")?.takeIf { it.size == 3 } ?: return@mapNotNull null
         key.removePrefix("follow:") to Followed(ShareLink(parts[0], parts[1]), parts[2].toLongOrNull() ?: 0)
     }.toMap()
-    fun unfollow(context: Context, timetableId: String) = prefs(context).edit().remove("follow:$timetableId").apply()
+
+    fun unfollow(context: Context, timetableId: String) {
+        val p = prefs(context)
+        val key = "follow:$timetableId"
+        val editor = p.edit().remove(key)
+        RawStoreMerge.recordDelete(p, editor, key)
+        editor.apply()
+    }
+
     /** Owned and followed links as stored, for the encrypted cloud copy. Upload hashes stay per device. */
     fun exportRaw(context: Context): Map<String, String> = prefs(context).all
-        .filter { (k, v) -> (k.startsWith("own:") || k.startsWith("follow:")) && v is String }.mapValues { it.value as String }
-    /** Adds links from the cloud copy that this device doesn't know yet; never overwrites local ones. */
-    fun importRaw(context: Context, entries: Map<String, String>) {
-        val prefs = prefs(context)
-        prefs.edit().apply { entries.filterKeys { (it.startsWith("own:") || it.startsWith("follow:")) && !prefs.contains(it) }.forEach { (k, v) -> putString(k, v) } }.apply()
+        .filter { (k, v) -> isSyncedKey(k) && v is String }.mapValues { it.value as String }
+
+    fun exportMeta(context: Context, now: Long = System.currentTimeMillis()): RawStoreMeta =
+        RawStoreMerge.exportMeta(prefs(context), ::isSyncedKey, now)
+
+    /** Merges remote links and metadata using deterministic LWW + tombstones, invalidating stale upload hashes. */
+    fun mergeRaw(
+        context: Context,
+        entries: Map<String, String>,
+        remoteMeta: RawStoreMeta?,
+        preferLocal: Boolean,
+        now: Long = System.currentTimeMillis(),
+    ) {
+        val p = prefs(context)
+        val localEntries = exportRaw(context)
+        val localMeta = exportMeta(context, now)
+        val merged = RawStoreMerge.merge(entries, remoteMeta, localEntries, localMeta, preferLocal, ::isSyncedKey, now)
+        RawStoreMerge.applyMerged(p, merged, ::isSyncedKey) { editor ->
+            for (k in merged.removedKeys) {
+                if (k.startsWith("own:")) {
+                    editor.remove("hash:${k.removePrefix("own:")}")
+                }
+            }
+            for (k in merged.updatedKeys) {
+                if (k.startsWith("own:")) {
+                    val prev = parseOwned(localEntries[k])
+                    val next = parseOwned(merged.entries[k])
+                    if (
+                        prev == null ||
+                        next == null ||
+                        prev.rooms != next.rooms ||
+                        prev.notes != next.notes ||
+                        prev.id != next.id ||
+                        prev.key != next.key
+                    ) {
+                        editor.remove("hash:${k.removePrefix("own:")}")
+                    }
+                }
+            }
+        }
     }
+
     fun allOwned(context: Context): Map<String, OwnedShare> = prefs(context).all.keys.filter { it.startsWith("own:") }
         .mapNotNull { key -> owned(context, key.removePrefix("own:"))?.let { key.removePrefix("own:") to it } }.toMap()
 }

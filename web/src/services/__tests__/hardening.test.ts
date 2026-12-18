@@ -81,7 +81,8 @@ describe("cloudSync, shareSync, and social hardening", () => {
     vi.doMock("../shareSync", () => ({
       ShareStore: {
         exportRaw: vi.fn(async () => ({})),
-        importRaw: vi.fn(async () => undefined),
+        exportMeta: vi.fn(async () => ({ updatedAt: {}, tombstones: {} })),
+        mergeRaw: vi.fn(async () => undefined),
       },
     }));
 
@@ -160,6 +161,8 @@ describe("cloudSync, shareSync, and social hardening", () => {
     });
 
     vi.doMock("../../storage/db", () => ({
+      getMeta: vi.fn(async () => undefined),
+      setMeta: vi.fn(async () => undefined),
       getTempoDb: vi.fn(async () => ({
         getAllKeys: vi.fn(async () => Array.from(groupsStore.keys())),
         get: vi.fn(async (_store: string, k: string) => groupsStore.get(k)),
@@ -218,6 +221,8 @@ describe("cloudSync, shareSync, and social hardening", () => {
     const readCollectionSpy = vi.fn();
 
     vi.doMock("../../storage/db", () => ({
+      getMeta: vi.fn(async () => undefined),
+      setMeta: vi.fn(async () => undefined),
       getTempoDb: vi.fn(async () => ({
         getAllKeys: vi.fn(async () => Array.from(friendsStore.keys())),
         get: vi.fn(async (_store: string, k: string) => friendsStore.get(k)),
@@ -296,6 +301,8 @@ describe("cloudSync, shareSync, and social hardening", () => {
     const unfollowSpy = vi.fn(async () => undefined);
 
     vi.doMock("../../storage/db", () => ({
+      getMeta: vi.fn(async () => undefined),
+      setMeta: vi.fn(async () => undefined),
       getTempoDb: vi.fn(async () => ({
         getAllKeys: vi.fn(async () => Array.from(friendsStore.keys())),
         get: vi.fn(async (_store: string, k: string) => friendsStore.get(k)),

@@ -22,6 +22,7 @@ import {
 import { getTempoDb, updateCollectionAtomic } from "../storage/db";
 import { openEncryptedProfile, TempoProfile } from "./accounts";
 import { ApiError, apiRequest, throwApiError } from "./api";
+import { recordRawDelete, recordRawDeletes, recordRawWrite } from "./rawStoreMeta";
 import { fetchShareCiphertext, ShareStore } from "./shareSync";
 
 const utf8Encoder = new TextEncoder();
@@ -111,7 +112,9 @@ export const FriendStore = {
 
   async saveKey(accountId: string, key: string): Promise<void> {
     const db = await getTempoDb();
-    await db.put("friends", key, `key:${accountId}`);
+    const k = `key:${accountId}`;
+    await db.put("friends", key, k);
+    await recordRawWrite("friends", k);
   },
 
   async timetableFor(accountId: string): Promise<string | null> {
@@ -122,13 +125,18 @@ export const FriendStore = {
 
   async setTimetableFor(accountId: string, timetableId: string): Promise<void> {
     const db = await getTempoDb();
-    await db.put("friends", timetableId, `tt:${accountId}`);
+    const k = `tt:${accountId}`;
+    await db.put("friends", timetableId, k);
+    await recordRawWrite("friends", k);
   },
 
   async forget(accountId: string): Promise<void> {
     const db = await getTempoDb();
-    await db.delete("friends", `key:${accountId}`);
-    await db.delete("friends", `tt:${accountId}`);
+    const keyKey = `key:${accountId}`;
+    const ttKey = `tt:${accountId}`;
+    await db.delete("friends", keyKey);
+    await db.delete("friends", ttKey);
+    await recordRawDeletes("friends", [keyKey, ttKey]);
   },
 
   async sharedTimetable(): Promise<string | null> {
@@ -139,8 +147,13 @@ export const FriendStore = {
 
   async setSharedTimetable(timetableId: string | null): Promise<void> {
     const db = await getTempoDb();
-    if (timetableId) await db.put("friends", timetableId, "mine");
-    else await db.delete("friends", "mine");
+    if (timetableId) {
+      await db.put("friends", timetableId, "mine");
+      await recordRawWrite("friends", "mine");
+    } else {
+      await db.delete("friends", "mine");
+      await recordRawDelete("friends", "mine");
+    }
   },
 };
 
@@ -165,7 +178,9 @@ export const GroupStore = {
 
   async saveKey(groupId: string, key: string): Promise<void> {
     const db = await getTempoDb();
-    await db.put("groups", key, `key:${groupId}`);
+    const k = `key:${groupId}`;
+    await db.put("groups", key, k);
+    await recordRawWrite("groups", k);
   },
 
   async nameFor(groupId: string): Promise<string | null> {
@@ -176,18 +191,23 @@ export const GroupStore = {
 
   async saveName(groupId: string, name: string): Promise<void> {
     const db = await getTempoDb();
-    await db.put("groups", name, `name:${groupId}`);
+    const k = `name:${groupId}`;
+    await db.put("groups", name, k);
+    await recordRawWrite("groups", k);
   },
 
   async forget(groupId: string): Promise<void> {
     const db = await getTempoDb();
+    const deletedKeys = [`key:${groupId}`, `name:${groupId}`];
     await db.delete("groups", `key:${groupId}`);
     await db.delete("groups", `name:${groupId}`);
     for (const k of await db.getAllKeys("groups")) {
       if (typeof k === "string" && k.startsWith(`tt:${groupId}:`)) {
         await db.delete("groups", k);
+        deletedKeys.push(k);
       }
     }
+    await recordRawDeletes("groups", deletedKeys);
   },
 };
 
@@ -666,6 +686,7 @@ export async function syncFriendAndGroupTimetables(
         await ShareStore.unfollow(ttId);
       }
       await db.delete("friends", k);
+      await recordRawDelete("friends", k);
     }
   }
 
@@ -682,6 +703,7 @@ export async function syncFriendAndGroupTimetables(
     const alreadyFollowed = Object.entries(currentFollowed).find(([, f]) => f.link.id === link.id)?.[0];
     if (alreadyFollowed) {
       await db.put(storageStore, alreadyFollowed, prefKey);
+      await recordRawWrite(storageStore, prefKey);
       return;
     }
 
@@ -704,6 +726,7 @@ export async function syncFriendAndGroupTimetables(
       });
       await ShareStore.follow(targetId, link, 0);
       await db.put(storageStore, targetId, prefKey);
+      await recordRawWrite(storageStore, prefKey);
     } catch (e) {
       if (e instanceof ApiError && e.gone) {
         return;

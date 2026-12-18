@@ -25,14 +25,35 @@ describe("services/shareSync", () => {
     expect(await ShareStore.followed()).toEqual({ "tt-2": { link: { id: "sh2", key: "k2" }, rev: 3 } });
 
     const raw = await ShareStore.exportRaw();
+    const metaBeforeDelete = await ShareStore.exportMeta();
     expect(Object.keys(raw).sort()).toEqual(["follow:tt-2", "own:tt-1"]);
+    expect(metaBeforeDelete.updatedAt["own:tt-1"]).toBeGreaterThan(0);
+    expect(metaBeforeDelete.updatedAt["follow:tt-2"]).toBeGreaterThan(0);
 
     await ShareStore.forgetOwned("tt-1");
     await ShareStore.unfollow("tt-2");
     expect(await ShareStore.getOwned("tt-1")).toBeNull();
     expect(await ShareStore.followed()).toEqual({});
 
-    await ShareStore.importRaw(raw);
+    // Merging older remote snapshot does NOT resurrect locally deleted shares
+    await ShareStore.mergeRaw(raw, metaBeforeDelete, false);
+    expect(await ShareStore.getOwned("tt-1")).toBeNull();
+    expect(await ShareStore.followed()).toEqual({});
+
+    // A strictly newer remote write supersedes the tombstone and restores the shares
+    const metaAfterDelete = await ShareStore.exportMeta();
+    const newerTs = Math.max(
+      metaAfterDelete.tombstones["own:tt-1"] ?? 0,
+      metaAfterDelete.tombstones["follow:tt-2"] ?? 0,
+    ) + 1000;
+    await ShareStore.mergeRaw(
+      raw,
+      {
+        updatedAt: { "own:tt-1": newerTs, "follow:tt-2": newerTs },
+        tombstones: {},
+      },
+      false,
+    );
     expect(await ShareStore.getOwned("tt-1")).toEqual(owned);
     expect((await ShareStore.followed())["tt-2"]?.rev).toBe(3);
   });

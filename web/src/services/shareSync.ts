@@ -11,6 +11,14 @@ import {
 import { removeTimetableFromCollection, Timetable, TimetableCollection, updateTimetableInCollection } from "../core/model";
 import { getTempoDb, updateCollectionAtomic } from "../storage/db";
 import { ApiError, apiRequest, throwApiError } from "./api";
+import {
+  getRawStoreMeta,
+  mergeRawStore,
+  RawStoreMeta,
+  recordRawDelete,
+  recordRawWrite,
+  setRawStoreMeta,
+} from "./rawStoreMeta";
 
 export interface OwnedShare {
   id: string;
@@ -67,13 +75,17 @@ export const ShareStore = {
 
   async saveOwned(timetableId: string, share: OwnedShare): Promise<void> {
     const db = await getTempoDb();
-    await db.put("shares", encodeOwnedShare(share), `own:${timetableId}`);
+    const key = `own:${timetableId}`;
+    await db.put("shares", encodeOwnedShare(share), key);
+    await recordRawWrite("shares", key);
   },
 
   async forgetOwned(timetableId: string): Promise<void> {
     const db = await getTempoDb();
-    await db.delete("shares", `own:${timetableId}`);
+    const key = `own:${timetableId}`;
+    await db.delete("shares", key);
     await db.delete("shares", `hash:${timetableId}`);
+    await recordRawDelete("shares", key);
   },
 
   async allOwned(): Promise<Record<string, OwnedShare>> {
@@ -100,12 +112,16 @@ export const ShareStore = {
 
   async follow(timetableId: string, link: ShareLink, rev = 0): Promise<void> {
     const db = await getTempoDb();
-    await db.put("shares", encodeFollowedShare(link, rev), `follow:${timetableId}`);
+    const key = `follow:${timetableId}`;
+    await db.put("shares", encodeFollowedShare(link, rev), key);
+    await recordRawWrite("shares", key);
   },
 
   async unfollow(timetableId: string): Promise<void> {
     const db = await getTempoDb();
-    await db.delete("shares", `follow:${timetableId}`);
+    const key = `follow:${timetableId}`;
+    await db.delete("shares", key);
+    await recordRawDelete("shares", key);
   },
 
   async followed(): Promise<Record<string, FollowedShare>> {
@@ -132,16 +148,49 @@ export const ShareStore = {
     return out;
   },
 
-  async importRaw(entries: Record<string, string>): Promise<void> {
+  async exportMeta(now = Date.now()): Promise<RawStoreMeta> {
+    return getRawStoreMeta("shares", now);
+  },
+
+  async mergeRaw(
+    entries: Record<string, string>,
+    remoteMeta: RawStoreMeta | null,
+    preferLocal: boolean,
+    now = Date.now(),
+  ): Promise<void> {
     const db = await getTempoDb();
-    for (const [k, v] of Object.entries(entries)) {
-      if (!k.startsWith("own:") && !k.startsWith("follow:")) continue;
-      if (typeof v !== "string") continue;
-      const existing = await db.get("shares", k);
-      if (existing === undefined) {
-        await db.put("shares", v, k);
+    const localEntries = await ShareStore.exportRaw();
+    const localMeta = await ShareStore.exportMeta(now);
+    const merged = mergeRawStore("shares", entries, remoteMeta, localEntries, localMeta, preferLocal, now);
+
+    for (const k of merged.removedKeys) {
+      await db.delete("shares", k);
+      if (k.startsWith("own:")) {
+        await db.delete("shares", `hash:${k.slice(4)}`);
       }
     }
+
+    for (const k of merged.updatedKeys) {
+      const prevVal = localEntries[k];
+      const nextVal = merged.entries[k];
+      await db.put("shares", nextVal, k);
+      if (k.startsWith("own:")) {
+        const prevOwned = parseOwnedShare(prevVal);
+        const nextOwned = parseOwnedShare(nextVal);
+        if (
+          !prevOwned ||
+          !nextOwned ||
+          prevOwned.rooms !== nextOwned.rooms ||
+          prevOwned.notes !== nextOwned.notes ||
+          prevOwned.id !== nextOwned.id ||
+          prevOwned.key !== nextOwned.key
+        ) {
+          await db.delete("shares", `hash:${k.slice(4)}`);
+        }
+      }
+    }
+
+    await setRawStoreMeta("shares", merged.meta, now);
   },
 };
 

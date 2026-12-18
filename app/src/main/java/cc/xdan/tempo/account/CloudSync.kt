@@ -92,16 +92,59 @@ object CloudSync {
         val syncedKey = "syncedAt_${account.accountId}"
         var rev = prefs.getLong(revKey, 0)
         var changed = false
+        fun computeLegacyExtrasHash(
+            sharesRaw: Map<String, String>,
+            friendsRaw: Map<String, String>,
+            groupsRaw: Map<String, String>,
+        ): String = hash(
+            sharesRaw.toSortedMap().toString() +
+                friendsRaw.toSortedMap().toString() +
+                groupsRaw.toSortedMap().toString()
+        )
+
+        fun computeExtrasHash(
+            sharesRaw: Map<String, String>,
+            sharesMeta: RawStoreMeta,
+            friendsRaw: Map<String, String>,
+            friendsMeta: RawStoreMeta,
+            groupsRaw: Map<String, String>,
+            groupsMeta: RawStoreMeta,
+        ): String = hash(
+            RawStoreMerge.canonicalString(sharesRaw, sharesMeta) +
+                RawStoreMerge.canonicalString(friendsRaw, friendsMeta) +
+                RawStoreMerge.canonicalString(groupsRaw, groupsMeta)
+        )
+
+        fun jsonStringMap(obj: JSONObject?): Map<String, String> =
+            obj?.keys()?.asSequence()?.mapNotNull { k ->
+                val v = obj.opt(k) as? String ?: return@mapNotNull null
+                k to v
+            }?.toMap().orEmpty()
+
         suspend fun pull(): Boolean {
             val (remoteRev, body) = Accounts.getVault(account) ?: return false
             if (remoteRev <= rev) return false
+            val now = System.currentTimeMillis()
             val root = JSONObject(String(ShareCrypto.open(body, key)))
             require(root.optString("format") == FORMAT) { "Unknown cloud format" }
             val remote = TimetableCollectionCodec.decode(root.getString("collection"))
             val savedHash = prefs.getString(hashKey, null)
+            val savedExtrasHash = prefs.getString(extrasKey, null)
+
+            val preSharesRaw = ShareStore.exportRaw(context)
+            val preSharesMeta = ShareStore.exportMeta(context, now)
+            val preFriendsRaw = FriendStore.exportRaw(context)
+            val preFriendsMeta = FriendStore.exportMeta(context, now)
+            val preGroupsRaw = GroupStore.exportRaw(context)
+            val preGroupsMeta = GroupStore.exportMeta(context, now)
+            val preExtrasHash = computeExtrasHash(preSharesRaw, preSharesMeta, preFriendsRaw, preFriendsMeta, preGroupsRaw, preGroupsMeta)
+            val preLegacyExtrasHash = computeLegacyExtrasHash(preSharesRaw, preFriendsRaw, preGroupsRaw)
+
+            var localDirty = false
+            var nothingLocal = false
             repository.updateCollection { local ->
-                val localDirty = hash(TimetableCollectionCodec.encode(local)) != savedHash
-                val nothingLocal = local.timetables.none { it.timetable.onboarded }
+                localDirty = hash(TimetableCollectionCodec.encode(local)) != savedHash
+                nothingLocal = local.timetables.none { it.timetable.onboarded }
                 // Untouched or empty here: take the cloud copy; otherwise merge honoring tombstones.
                 when {
                     nothingLocal && local.tombstones.isEmpty() -> remote.copy(profileName = local.profileName.ifBlank { remote.profileName })
@@ -109,9 +152,17 @@ object CloudSync {
                     else -> merge(remote, local, preferLocal = true)
                 }
             }
-            root.optJSONObject("friends")?.let { f -> FriendStore.importRaw(context, f.keys().asSequence().associateWith { f.getString(it) }) }
-            root.optJSONObject("groups")?.let { g -> GroupStore.importRaw(context, g.keys().asSequence().associateWith { g.getString(it) }) }
-            root.optJSONObject("shares")?.let { shares -> ShareStore.importRaw(context, shares.keys().asSequence().associateWith { shares.getString(it) }) }
+            val extrasDirty = if (savedExtrasHash != null) {
+                preExtrasHash != savedExtrasHash && preLegacyExtrasHash != savedExtrasHash
+            } else {
+                !nothingLocal && localDirty
+            }
+            val remoteFriendsMeta = RawStoreMerge.fromJson(root.optJSONObject("friendsMeta"), FriendStore::isSyncedKey, now)
+            val remoteGroupsMeta = RawStoreMerge.fromJson(root.optJSONObject("groupsMeta"), GroupStore::isSyncedKey, now)
+            val remoteSharesMeta = RawStoreMerge.fromJson(root.optJSONObject("sharesMeta"), ShareStore::isSyncedKey, now)
+            FriendStore.mergeRaw(context, jsonStringMap(root.optJSONObject("friends")), remoteFriendsMeta, extrasDirty, now)
+            GroupStore.mergeRaw(context, jsonStringMap(root.optJSONObject("groups")), remoteGroupsMeta, extrasDirty, now)
+            ShareStore.mergeRaw(context, jsonStringMap(root.optJSONObject("shares")), remoteSharesMeta, extrasDirty, now)
             rev = remoteRev
             prefs.edit().putLong(revKey, rev).apply()
             changed = true
@@ -124,15 +175,26 @@ object CloudSync {
         repeat(3) {
             val current = repository.collection.first()
             if (current.timetables.none { it.timetable.onboarded } && current.tombstones.isEmpty()) return@withLock changed
+            val now = System.currentTimeMillis()
             val encoded = TimetableCollectionCodec.encode(current)
             val currentHash = hash(encoded)
-            // Links, friends and groups travel in the same payload; a change to any also needs saving.
-            val extrasHash = hash(ShareStore.exportRaw(context).toSortedMap().toString() + FriendStore.exportRaw(context).toSortedMap().toString() + GroupStore.exportRaw(context).toSortedMap().toString())
+            // Links, friends, groups and their sync metadata travel in the same payload; a change to any also needs saving.
+            val sharesRaw = ShareStore.exportRaw(context)
+            val sharesMeta = ShareStore.exportMeta(context, now)
+            val friendsRaw = FriendStore.exportRaw(context)
+            val friendsMeta = FriendStore.exportMeta(context, now)
+            val groupsRaw = GroupStore.exportRaw(context)
+            val groupsMeta = GroupStore.exportMeta(context, now)
+            val extrasHash = computeExtrasHash(sharesRaw, sharesMeta, friendsRaw, friendsMeta, groupsRaw, groupsMeta)
             if (currentHash == prefs.getString(hashKey, null) && extrasHash == prefs.getString(extrasKey, null)) { prefs.edit().putLong(syncedKey, System.currentTimeMillis()).apply(); return@withLock changed }
             val payload = JSONObject().put("format", FORMAT).put("formatVersion", 1).put("collection", encoded)
-                .put("shares", JSONObject(ShareStore.exportRaw(context) as Map<*, *>))
-                .put("friends", JSONObject(FriendStore.exportRaw(context) as Map<*, *>))
-                .put("groups", JSONObject(GroupStore.exportRaw(context) as Map<*, *>)).toString().toByteArray()
+                .put("shares", JSONObject(sharesRaw as Map<*, *>))
+                .put("friends", JSONObject(friendsRaw as Map<*, *>))
+                .put("groups", JSONObject(groupsRaw as Map<*, *>))
+                .put("sharesMeta", RawStoreMerge.toJson(sharesMeta))
+                .put("friendsMeta", RawStoreMerge.toJson(friendsMeta))
+                .put("groupsMeta", RawStoreMerge.toJson(groupsMeta))
+                .toString().toByteArray()
             val newRev = Accounts.putVault(activeAccount, rev, ShareCrypto.seal(payload, key))
             if (newRev != null) {
                 prefs.edit().putLong(revKey, newRev).putString(hashKey, currentHash).putString(extrasKey, extrasHash).putLong(syncedKey, System.currentTimeMillis()).apply()
