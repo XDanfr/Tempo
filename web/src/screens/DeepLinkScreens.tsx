@@ -14,22 +14,28 @@ import {
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
 
-function readAndPreserveFragmentKey(storageKey: string): string | null {
-  const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
-  const fromHash = params.get("k");
-  if (fromHash) {
+function readAndPreserveFragmentParam(storageKey: string, param: string, allowQueryFallback = false): string | null {
+  const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const fromHash = hashParams.get(param);
+  const fromQuery = allowQueryFallback ? new URLSearchParams(window.location.search).get(param) : null;
+  const value = fromHash || fromQuery;
+  if (value) {
     try {
-      sessionStorage.setItem(storageKey, fromHash);
+      sessionStorage.setItem(storageKey, value);
     } catch {
       // ignore
     }
-    return fromHash;
+    return value;
   }
   try {
     return sessionStorage.getItem(storageKey);
   } catch {
     return null;
   }
+}
+
+function readAndPreserveFragmentKey(storageKey: string): string | null {
+  return readAndPreserveFragmentParam(storageKey, "k");
 }
 
 export function FriendInviteScreen({ inviteId, navigate }: { inviteId: string; navigate: (to: string) => void }) {
@@ -112,6 +118,7 @@ export function GroupJoinScreen({ groupId, navigate }: { groupId: string; naviga
   const { collection, info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
   const [key] = useState(() => readAndPreserveFragmentKey(`tempo-g-${groupId}`));
+  const [inviteToken] = useState(() => readAndPreserveFragmentParam(`tempo-gt-${groupId}`, "t", true));
   const [shareTimetable, setShareTimetable] = useState(true);
   const [busy, setBusy] = useState(false);
   const [joinedName, setJoinedName] = useState<string | null>(null);
@@ -125,11 +132,17 @@ export function GroupJoinScreen({ groupId, navigate }: { groupId: string; naviga
     try {
       const owned = shareTimetable ? await ShareStore.allOwned() : {};
       const firstShare = shareTimetable ? Object.values(owned)[0] : null;
-      await joinGroup(groupId, key, {
-        name: collection?.profileName || t("ws_member_fallback"),
-        link: firstShare ? { id: firstShare.id, key: firstShare.key } : null,
-      });
+      await joinGroup(
+        groupId,
+        key,
+        {
+          name: collection?.profileName || t("ws_member_fallback"),
+          link: firstShare ? { id: firstShare.id, key: firstShare.key } : null,
+        },
+        inviteToken,
+      );
       sessionStorage.removeItem(`tempo-g-${groupId}`);
+      sessionStorage.removeItem(`tempo-gt-${groupId}`);
       void syncNow(true);
       info(t("ws_dl_joined_group_toast"));
       setJoinedName(t("ws_dl_this_group"));

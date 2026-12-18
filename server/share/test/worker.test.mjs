@@ -390,7 +390,11 @@ test("Account deletion cleans up all related D1 tables atomically", async () => 
 
   const g1 = await (await req(env, "POST", "/api/groups", { session: u1.session, body: { nameBlob: b64url(new Uint8Array([1])), entryBlob: b64url(new Uint8Array([2])) } })).json();
   const g2 = await (await req(env, "POST", "/api/groups", { session: u2.session, body: { nameBlob: b64url(new Uint8Array([1])), entryBlob: b64url(new Uint8Array([2])) } })).json();
-  await req(env, "POST", `/api/groups/${g2.id}/join`, { session: u1.session, body: { entryBlob: b64url(new Uint8Array([3])) } });
+  const joinG2 = await req(env, "POST", `/api/groups/${g2.id}/join`, { session: u1.session, body: { entryBlob: b64url(new Uint8Array([3])), inviteToken: g2.inviteToken } });
+  assert.equal(joinG2.status, 200);
+  // Seed revocation rows both for u1 as a revoked account and for a group owned by u1
+  sqlite.prepare("INSERT INTO group_revocations (group_id, account_id, revoked_at) VALUES (?, ?, ?)").run(g1.id, u2.accountId, Date.now());
+  sqlite.prepare("INSERT INTO group_revocations (group_id, account_id, revoked_at) VALUES (?, ?, ?)").run(g2.id, u1.accountId, Date.now());
 
   // Delete u1
   const del = await req(env, "DELETE", "/api/me", { session: u1.session });
@@ -404,6 +408,7 @@ test("Account deletion cleans up all related D1 tables atomically", async () => 
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM invites WHERE account_id = ?").get(u1.accountId).n, 0);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM friendships WHERE account_id = ? OR friend_id = ?").get(u1.accountId, u1.accountId).n, 0);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM group_members WHERE account_id = ?").get(u1.accountId).n, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM group_revocations WHERE account_id = ? OR group_id = ?").get(u1.accountId, g1.id).n, 0);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM messages WHERE thread_id = ? OR sender_id = ?").get(dmThread, u1.accountId).n, 0);
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM shares WHERE account_id = ?").get(u1.accountId).n, 0);
   const s1Row = sqlite.prepare("SELECT deleted_at, owner_hash FROM shares WHERE id = ?").get(s1.id);
@@ -423,7 +428,9 @@ test("Friends and group permissions enforce ownership and membership", async () 
   const u3 = await registerUser(env, "198.51.100.3");
 
   const g = await (await req(env, "POST", "/api/groups", { session: u1.session, body: { nameBlob: b64url(new Uint8Array([1])), entryBlob: b64url(new Uint8Array([2])) } })).json();
-  await req(env, "POST", `/api/groups/${g.id}/join`, { session: u2.session, body: { entryBlob: b64url(new Uint8Array([3])) } });
+  assert.ok(g.inviteToken);
+  const joinRes = await req(env, "POST", `/api/groups/${g.id}/join`, { session: u2.session, body: { entryBlob: b64url(new Uint8Array([3])), inviteToken: g.inviteToken } });
+  assert.equal(joinRes.status, 200);
 
   // Non-member u3 cannot read or post chat
   assert.equal((await req(env, "GET", `/api/chat/${g.id}`, { session: u3.session })).status, 403);
@@ -436,6 +443,11 @@ test("Friends and group permissions enforce ownership and membership", async () 
   // Owner u1 can remove u2
   assert.equal((await req(env, "DELETE", `/api/groups/${g.id}/members/${u2.accountId}`, { session: u1.session })).status, 204);
   assert.equal((await req(env, "GET", `/api/chat/${g.id}`, { session: u2.session })).status, 403);
+
+  // Removed member u2 cannot unilaterally rejoin and remains blocked from chat
+  assert.equal((await req(env, "POST", `/api/groups/${g.id}/join`, { session: u2.session, body: { entryBlob: b64url(new Uint8Array([3])) } })).status, 403);
+  assert.equal((await req(env, "GET", `/api/chat/${g.id}`, { session: u2.session })).status, 403);
+  assert.equal((await req(env, "POST", `/api/chat/${g.id}`, { session: u2.session, body: { bodyBlob: b64url(new Uint8Array([1])) } })).status, 403);
 });
 
 test("DM chat accepts the web client's percent-encoded thread id", async () => {
@@ -714,7 +726,7 @@ async function makeGroup(env, owner, joiners = []) {
   for (const joiner of joiners) {
     const res = await req(env, "POST", `/api/groups/${g.id}/join`, {
       session: joiner.session,
-      body: { entryBlob: b64url(new Uint8Array([3])) },
+      body: { entryBlob: b64url(new Uint8Array([3])), inviteToken: g.inviteToken },
     });
     assert.equal(res.status, 200);
   }
@@ -1000,7 +1012,10 @@ test("Key wrap cleanup: expiry cron, unfriend, group leave/member-remove, and ac
   assert.equal(wrapCount("1 = 1"), 1); // u1 -> u2 group wrap remains
 
   // Owner removing a member deletes that member's wraps for the group.
-  await req(env, "POST", `/api/groups/${g.id}/join`, { session: u4.session, body: { entryBlob: b64url(new Uint8Array([3])) } });
+  assert.equal(
+    (await req(env, "POST", `/api/groups/${g.id}/join`, { session: u4.session, body: { entryBlob: b64url(new Uint8Array([3])), inviteToken: g.inviteToken } })).status,
+    200,
+  );
   await postWraps(env, u1, [{ toAccount: u4.accountId, kind: "group-key", contextId: g.id, blob: sealedBlob(7) }]);
   assert.equal(wrapCount("to_account = ?", u4.accountId), 1);
   assert.equal((await req(env, "DELETE", `/api/groups/${g.id}/members/${u4.accountId}`, { session: u1.session })).status, 204);
@@ -1008,9 +1023,15 @@ test("Key wrap cleanup: expiry cron, unfriend, group leave/member-remove, and ac
 
   // Account deletion removes wraps to/from the account and for groups it owns,
   // including wraps between other members of an owned group.
-  await req(env, "POST", `/api/groups/${g.id}/join`, { session: u4.session, body: { entryBlob: b64url(new Uint8Array([3])) } });
-  await postWraps(env, u2, [{ toAccount: u4.accountId, kind: "group-key", contextId: g.id, blob: sealedBlob(8) }]);
-  assert.equal(wrapCount("1 = 1"), 2); // u1->u2 and u2->u4, both for u1's group
+  // u3 voluntarily left earlier, so u3 can rejoin with the rotated inviteToken.
+  const u1Groups = await (await req(env, "GET", "/api/groups", { session: u1.session })).json();
+  const rotatedToken = u1Groups.groups.find((x) => x.id === g.id).inviteToken;
+  assert.equal(
+    (await req(env, "POST", `/api/groups/${g.id}/join`, { session: u3.session, body: { entryBlob: b64url(new Uint8Array([3])), inviteToken: rotatedToken } })).status,
+    200,
+  );
+  await postWraps(env, u2, [{ toAccount: u3.accountId, kind: "group-key", contextId: g.id, blob: sealedBlob(8) }]);
+  assert.equal(wrapCount("1 = 1"), 2); // u1->u2 and u2->u3, both for u1's group
   assert.equal((await req(env, "DELETE", "/api/me", { session: u1.session })).status, 204);
   assert.equal(wrapCount("1 = 1"), 0);
 });
@@ -1203,6 +1224,196 @@ test("WebAuthn endpoints bound payload sizes and reject malformed trailing COSE 
   assert.equal(loginRes.status, 200);
 });
 
+test("Group revocations block removed members and member removal rotates invite tokens", async () => {
+  const { env, sqlite } = makeEnv();
+  const owner = await registerUser(env, "198.51.100.1");
+  const member = await registerUser(env, "198.51.100.2");
+  const leaver = await registerUser(env, "198.51.100.3");
+  const newcomer = await registerUser(env, "198.51.100.4");
+
+  const createdRes = await req(env, "POST", "/api/groups", {
+    session: owner.session,
+    body: { nameBlob: b64url(new Uint8Array([1])), entryBlob: b64url(new Uint8Array([2])) },
+  });
+  assert.equal(createdRes.status, 201);
+  const created = await createdRes.json();
+  assert.ok(created.inviteToken && created.inviteToken.length === 22);
+
+  // Missing or wrong invite tokens are rejected with 403 for non-members.
+  assert.equal(
+    (await req(env, "POST", `/api/groups/${created.id}/join`, {
+      session: member.session,
+      body: { entryBlob: b64url(new Uint8Array([3])) },
+    })).status,
+    403,
+  );
+  assert.equal(
+    (await req(env, "POST", `/api/groups/${created.id}/join`, {
+      session: member.session,
+      body: { entryBlob: b64url(new Uint8Array([3])), inviteToken: "wrong-token-value-1234" },
+    })).status,
+    403,
+  );
+
+  // Valid invite token allows member and leaver to join.
+  assert.equal(
+    (await req(env, "POST", `/api/groups/${created.id}/join`, {
+      session: member.session,
+      body: { entryBlob: b64url(new Uint8Array([3])), inviteToken: created.inviteToken },
+    })).status,
+    200,
+  );
+  assert.equal(
+    (await req(env, "POST", `/api/groups/${created.id}/join`, {
+      session: leaver.session,
+      body: { entryBlob: b64url(new Uint8Array([4])), inviteToken: created.inviteToken },
+    })).status,
+    200,
+  );
+
+  // Member can read and post chat while in group.
+  assert.equal(
+    (await req(env, "POST", `/api/chat/${created.id}`, {
+      session: member.session,
+      body: { bodyBlob: b64url(new Uint8Array([9, 8, 7])) },
+    })).status,
+    201,
+  );
+  assert.equal((await req(env, "GET", `/api/chat/${created.id}`, { session: member.session })).status, 200);
+
+  // Owner removes member -> revocation recorded and invite_token rotated atomically.
+  const kickRes = await req(env, "DELETE", `/api/groups/${created.id}/members/${member.accountId}`, {
+    session: owner.session,
+  });
+  assert.equal(kickRes.status, 204);
+  const revRow = sqlite.prepare("SELECT revoked_at FROM group_revocations WHERE group_id = ? AND account_id = ?").get(created.id, member.accountId);
+  assert.ok(revRow && revRow.revoked_at > 0);
+
+  const ownerGroups = await (await req(env, "GET", "/api/groups", { session: owner.session })).json();
+  const rotatedToken = ownerGroups.groups.find((g) => g.id === created.id).inviteToken;
+  assert.ok(rotatedToken && rotatedToken.length === 22);
+  assert.notEqual(rotatedToken, created.inviteToken);
+
+  // Removed member is blocked from chat and cannot rejoin (no token, stale token, OR rotated token).
+  assert.equal((await req(env, "GET", `/api/chat/${created.id}`, { session: member.session })).status, 403);
+  assert.equal(
+    (await req(env, "POST", `/api/chat/${created.id}`, {
+      session: member.session,
+      body: { bodyBlob: b64url(new Uint8Array([1])) },
+    })).status,
+    403,
+  );
+  for (const body of [
+    { entryBlob: b64url(new Uint8Array([3])) },
+    { entryBlob: b64url(new Uint8Array([3])), inviteToken: created.inviteToken },
+    { entryBlob: b64url(new Uint8Array([3])), inviteToken: rotatedToken },
+  ]) {
+    const rejoinRes = await req(env, "POST", `/api/groups/${created.id}/join`, {
+      session: member.session,
+      body,
+    });
+    assert.equal(rejoinRes.status, 403);
+  }
+  assert.equal((await req(env, "GET", `/api/chat/${created.id}`, { session: member.session })).status, 403);
+  assert.equal(
+    (await req(env, "POST", `/api/chat/${created.id}`, {
+      session: member.session,
+      body: { bodyBlob: b64url(new Uint8Array([1])) },
+    })).status,
+    403,
+  );
+
+  // Stale invite token is rejected for non-members; rotated token works.
+  assert.equal(
+    (await req(env, "POST", `/api/groups/${created.id}/join`, {
+      session: newcomer.session,
+      body: { entryBlob: b64url(new Uint8Array([5])), inviteToken: created.inviteToken },
+    })).status,
+    403,
+  );
+  assert.equal(
+    (await req(env, "POST", `/api/groups/${created.id}/join`, {
+      session: newcomer.session,
+      body: { entryBlob: b64url(new Uint8Array([5])), inviteToken: rotatedToken },
+    })).status,
+    200,
+  );
+
+  // Voluntary leave does NOT add a revocation row and allows rejoining with the valid invite token.
+  assert.equal((await req(env, "POST", `/api/groups/${created.id}/leave`, { session: leaver.session })).status, 204);
+  assert.equal(
+    sqlite.prepare("SELECT COUNT(*) AS n FROM group_revocations WHERE group_id = ? AND account_id = ?").get(created.id, leaver.accountId).n,
+    0,
+  );
+  assert.equal(
+    (await req(env, "POST", `/api/groups/${created.id}/join`, {
+      session: leaver.session,
+      body: { entryBlob: b64url(new Uint8Array([4])), inviteToken: rotatedToken },
+    })).status,
+    200,
+  );
+
+  // Deleting the group cleans up group_revocations rows and clears invite_token.
+  assert.equal((await req(env, "DELETE", `/api/groups/${created.id}`, { session: owner.session })).status, 204);
+  assert.equal(
+    sqlite.prepare("SELECT COUNT(*) AS n FROM group_revocations WHERE group_id = ?").get(created.id).n,
+    0,
+  );
+  assert.equal(
+    sqlite.prepare("SELECT invite_token FROM groups WHERE id = ?").get(created.id).invite_token,
+    null,
+  );
+});
+
+test("Legacy groups without invite_token are lazily backfilled on GET /api/groups and migration 0004 applies cleanly", async () => {
+  // Verify migrations 0001..0004 apply cleanly in sequence.
+  const migDb = new DatabaseSync(":memory:");
+  const migrationsDir = path.resolve(import.meta.dirname, "../migrations");
+  for (const file of fs.readdirSync(migrationsDir).sort()) {
+    if (!file.endsWith(".sql")) continue;
+    migDb.exec(fs.readFileSync(path.join(migrationsDir, file), "utf8"));
+  }
+  const env = { DB: createD1(migDb), ANDROID_CERT_FINGERPRINTS: "", QA_CERT_FINGERPRINTS: "" };
+  const owner = await registerUser(env, "198.51.100.11");
+  const friend = await registerUser(env, "198.51.100.12");
+
+  // Simulate a pre-migration group with invite_token = NULL.
+  const legacyGroupId = b64url(Buffer.alloc(16, 77));
+  migDb.prepare("INSERT INTO groups (id, owner_id, name_blob, rev, created_at, invite_token) VALUES (?, ?, ?, 1, ?, NULL)").run(
+    legacyGroupId, owner.accountId, new Uint8Array([1, 2]), Date.now(),
+  );
+  migDb.prepare("INSERT INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, ?, ?)").run(
+    legacyGroupId, owner.accountId, new Uint8Array([3, 4]), Date.now(),
+  );
+
+  // Before backfill, joining without a token is rejected with 403.
+  assert.equal(
+    (await req(env, "POST", `/api/groups/${legacyGroupId}/join`, {
+      session: friend.session,
+      body: { entryBlob: b64url(new Uint8Array([5])) },
+    })).status,
+    403,
+  );
+
+  // Owner listing groups lazily backfills invite_token.
+  const list1 = await (await req(env, "GET", "/api/groups", { session: owner.session })).json();
+  const backfilled = list1.groups.find((g) => g.id === legacyGroupId).inviteToken;
+  assert.ok(backfilled && backfilled.length === 22);
+
+  // Subsequent GET returns the same persisted token.
+  const list2 = await (await req(env, "GET", "/api/groups", { session: owner.session })).json();
+  assert.equal(list2.groups.find((g) => g.id === legacyGroupId).inviteToken, backfilled);
+
+  // Friend can now join using the backfilled inviteToken.
+  assert.equal(
+    (await req(env, "POST", `/api/groups/${legacyGroupId}/join`, {
+      session: friend.session,
+      body: { entryBlob: b64url(new Uint8Array([5])), inviteToken: backfilled },
+    })).status,
+    200,
+  );
+});
+
 test("PUT /api/me/vault-key enforces createOnly on recovery_vault while preserving regeneration overwrite", async () => {
   const { env, sqlite } = makeEnv();
   const user = await registerUser(env, "203.0.113.120");
@@ -1251,5 +1462,4 @@ test("PUT /api/me/vault-key enforces createOnly on recovery_vault while preservi
     "regenerated-recovery-vault-2",
   );
 });
-
 

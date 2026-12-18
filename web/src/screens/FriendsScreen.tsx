@@ -1157,7 +1157,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
             </div>
           );
         })() : selectedDetail?.kind === "group" ? (() => {
-          const g = selectedDetail.item;
+          const g = groups.find((item) => item.id === selectedDetail.item.id) ?? selectedDetail.item;
           const memberTimetables = g.members
             .filter((m) => m.accountId !== accountId && m.entry?.link)
             .map((m) => {
@@ -1244,7 +1244,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     try {
                       setError(null);
                       const key = await GroupStore.keyFor(g.id);
-                      if (key) await copyText(groupInviteLink(g.id, key), t("ws_invite_link_group"));
+                      if (key) await copyText(groupInviteLink(g.id, key, g.inviteToken), t("ws_invite_link_group"));
                     } catch (e) {
                       setError(e instanceof Error ? e.message : t("ws_friends_copy_invite_error"));
                     }

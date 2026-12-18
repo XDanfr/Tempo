@@ -109,6 +109,7 @@ describe("services/social", () => {
   it("creates, fetches, joins, updates, leaves, and deletes encrypted groups", async () => {
     let storedNameBlob = "";
     let storedEntryBlob = "";
+    const joinBodies: Array<{ entryBlob?: string; inviteToken?: string }> = [];
 
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const url = String(input);
@@ -117,7 +118,7 @@ describe("services/social", () => {
         const body = JSON.parse(String(init?.body)) as { nameBlob: string; entryBlob: string };
         storedNameBlob = body.nameBlob;
         storedEntryBlob = body.entryBlob;
-        return jsonResponse({ id: "grp-1" }, 201);
+        return jsonResponse({ id: "grp-1", inviteToken: "tok-123456789012345678" }, 201);
       }
       if (url === "/api/groups" && method === "GET") {
         return jsonResponse({
@@ -127,13 +128,17 @@ describe("services/social", () => {
               ownerId: "me",
               isOwner: true,
               rev: 1,
+              inviteToken: "tok-123456789012345678",
               nameBlob: storedNameBlob,
               members: [{ accountId: "me", entryBlob: storedEntryBlob }],
             },
           ],
         });
       }
-      if (url === "/api/groups/grp-2/join" && method === "POST") return jsonResponse({ ok: true }, 200);
+      if (url === "/api/groups/grp-2/join" && method === "POST") {
+        joinBodies.push(JSON.parse(String(init?.body)) as { entryBlob?: string; inviteToken?: string });
+        return jsonResponse({ ok: true }, 200);
+      }
       if (url === "/api/groups/grp-1/entry" && method === "PUT") return jsonResponse({ ok: true }, 200);
       if (url === "/api/groups/grp-1/members/u2" && method === "DELETE") return emptyResponse(204);
       if (url === "/api/groups/grp-2/leave" && method === "POST") return emptyResponse(204);
@@ -142,15 +147,20 @@ describe("services/social", () => {
     });
 
     const created = await createGroup("Study Crew", { name: "Dan", link: null });
-    expect(created.inviteUrl).toBe(groupInviteLink("grp-1", created.key));
+    expect(created.inviteToken).toBe("tok-123456789012345678");
+    expect(created.inviteUrl).toBe(groupInviteLink("grp-1", created.key, "tok-123456789012345678"));
+    expect(created.inviteUrl).toContain(`#k=${created.key}&t=tok-123456789012345678`);
+    expect(groupInviteLink("grp-1", created.key)).toBe(`https://tempo.xdan.cc/g/grp-1#k=${created.key}`);
 
     const groups = await fetchGroups();
     expect(groups).toHaveLength(1);
     expect(groups[0].name).toBe("Study Crew");
+    expect(groups[0].inviteToken).toBe("tok-123456789012345678");
     expect(groups[0].members[0].entry?.name).toBe("Dan");
 
     const grp2Key = newKey();
-    await joinGroup("grp-2", grp2Key, { name: "Dan", link: null });
+    await joinGroup("grp-2", grp2Key, { name: "Dan", link: null }, "tok-grp2-1234567890123");
+    expect(joinBodies[0]?.inviteToken).toBe("tok-grp2-1234567890123");
     expect(await GroupStore.keyFor("grp-2")).toBe(grp2Key);
 
     await updateGroupEntry("grp-1", created.key, { name: "Dan Updated", link: null });

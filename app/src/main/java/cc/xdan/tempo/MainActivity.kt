@@ -17,7 +17,7 @@ class MainActivity : ComponentActivity() {
     private var shareIntent by mutableStateOf<String?>(null)
     private var friendInvite by mutableStateOf<Pair<String, String>?>(null)
     private var handleRequest by mutableStateOf<String?>(null)
-    private var groupInvite by mutableStateOf<Pair<String, String>?>(null)
+    private var groupInvite by mutableStateOf<GroupInvite?>(null)
     private var openFriends by mutableStateOf(false)
     private var openThreadId by mutableStateOf<String?>(null)
     private var pendingTimetableId by mutableStateOf<String?>(null)
@@ -81,7 +81,13 @@ class MainActivity : ComponentActivity() {
             friendInvite?.let { invite -> cc.xdan.tempo.ui.FriendInviteSheet(invite.first, invite.second) { friendInvite = null } }
             handleRequest?.let { handle -> cc.xdan.tempo.ui.HandleFriendSheet(handle) { handleRequest = null } }
             groupInvite?.let { invite ->
-                cc.xdan.tempo.ui.GroupJoinSheet(invite.first, invite.second, current.collection, current.collection?.profileName ?: "") {
+                cc.xdan.tempo.ui.GroupJoinSheet(
+                    groupId = invite.groupId,
+                    groupKey = invite.groupKey,
+                    collection = current.collection,
+                    profileName = current.collection?.profileName ?: "",
+                    inviteToken = invite.inviteToken,
+                ) {
                     groupInvite = null
                 }
             }
@@ -131,11 +137,24 @@ private fun handleLinkOf(intent: android.content.Intent): String? = intent.data?
     clean.takeIf { it.matches(Regex("[a-z0-9_]{3,24}")) }
 }
 
-/** A group invite: tempo.xdan.cc/g/<groupId>#k=<group key>. */
-private fun groupInviteOf(intent: android.content.Intent): Pair<String, String>? = intent.data?.takeIf {
+internal data class GroupInvite(val groupId: String, val groupKey: String, val inviteToken: String? = null)
+
+/** A group invite: tempo.xdan.cc/g/<groupId>#k=<group key>&t=<invite token>. */
+internal fun parseGroupInviteUri(uri: android.net.Uri?): GroupInvite? = uri?.takeIf {
     it.scheme == "https" && it.host == "tempo.xdan.cc" && it.path?.startsWith("/g/") == true
-}?.let { uri ->
-    val id = uri.path!!.removePrefix("/g/").takeIf { it.matches(Regex("[A-Za-z0-9_-]{22}")) } ?: return null
-    val key = uri.fragment?.removePrefix("k=")?.takeIf { it.length in 40..50 } ?: return null
-    id to key
+}?.let { u ->
+    val id = u.path!!.removePrefix("/g/").takeIf { it.matches(Regex("[A-Za-z0-9_-]{22}")) } ?: return null
+    val fragmentParams = u.fragment?.split("&")
+        ?.mapNotNull { part ->
+            val idx = part.indexOf('=')
+            if (idx <= 0) null else part.substring(0, idx) to android.net.Uri.decode(part.substring(idx + 1))
+        }
+        ?.toMap()
+        .orEmpty()
+    val key = fragmentParams["k"]?.takeIf { it.length in 40..50 } ?: return null
+    val token = (fragmentParams["t"] ?: u.getQueryParameter("t"))
+        ?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{22}")) }
+    GroupInvite(id, key, token)
 }
+
+private fun groupInviteOf(intent: android.content.Intent): GroupInvite? = parseGroupInviteUri(intent.data)

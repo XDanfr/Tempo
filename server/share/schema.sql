@@ -94,7 +94,8 @@ CREATE TABLE IF NOT EXISTS groups (
   name_blob BLOB NOT NULL,
   rev INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
-  deleted_at INTEGER
+  deleted_at INTEGER,
+  invite_token TEXT             -- 128 random bits, base64url; rotated on member removal
 );
 CREATE INDEX IF NOT EXISTS groups_owner ON groups (owner_id);
 CREATE INDEX IF NOT EXISTS groups_deleted ON groups (deleted_at);
@@ -107,6 +108,14 @@ CREATE TABLE IF NOT EXISTS group_members (
   PRIMARY KEY (group_id, account_id)
 );
 CREATE INDEX IF NOT EXISTS group_members_account ON group_members (account_id);
+
+CREATE TABLE IF NOT EXISTS group_revocations (
+  group_id TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  revoked_at INTEGER NOT NULL,
+  PRIMARY KEY (group_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS group_revocations_account ON group_revocations (account_id);
 
 CREATE TABLE IF NOT EXISTS messages (
   id TEXT PRIMARY KEY,
