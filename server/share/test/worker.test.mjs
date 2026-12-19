@@ -1571,3 +1571,73 @@ test("Session rotation grace window handles concurrent cookie rotation for 60s a
   assert.ok(cols.includes("prev_expires_at"));
 });
 
+test("Share previews render OG/Twitter cards, local Outfit font, font-src 'self', and cross-platform copy across /@handle, /t/, /f/, and /g/", async () => {
+  const { env } = makeEnv();
+  const user = await registerUser(env, "203.0.113.140");
+  await req(env, "PUT", "/api/handles/me", {
+    body: { handle: "maya_k", displayName: 'Maya "Ace" <Team>' },
+    session: user.session,
+    ip: "203.0.113.140",
+  });
+
+  const sampleId = "AbCdEfGhIjKlMnOpQrStUv";
+  const routes = [
+    { path: "/@maya_k", expectedTitle: "Maya &quot;Ace&quot; &lt;Team&gt; is on Tempo" },
+    { path: `/t/${sampleId}`, expectedTitle: "Shared timetable · Tempo" },
+    { path: `/f/${sampleId}`, expectedTitle: "Tempo friend invite" },
+    { path: `/g/${sampleId}`, expectedTitle: "Tempo group invite" },
+  ];
+
+  for (const { path: routePath, expectedTitle } of routes) {
+    const res = await req(env, "GET", routePath, { ip: "203.0.113.141" });
+    assert.equal(res.status, 200, `${routePath} should return 200`);
+    const csp = res.headers.get("content-security-policy") || "";
+    assert.ok(csp.includes("font-src 'self'"), `${routePath} CSP should allow font-src 'self'`);
+    assert.ok(!csp.includes("https://xdan.cc"), `${routePath} CSP should not reference xdan.cc`);
+
+    const html = await res.text();
+    assert.ok(html.includes(`<meta property="og:title" content="${expectedTitle}">`), `${routePath} should include escaped og:title`);
+    assert.ok(html.includes(`<meta property="og:image" content="${ORIGIN}/og-card.png">`), `${routePath} should include og:image`);
+    assert.ok(html.includes('<meta property="og:image:width" content="1200">'), `${routePath} should include og:image:width`);
+    assert.ok(html.includes('<meta property="og:image:height" content="630">'), `${routePath} should include og:image:height`);
+    assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'), `${routePath} should include twitter:card`);
+    assert.ok(html.includes(`/fonts/outfit-variable.woff2`), `${routePath} should load local Outfit font`);
+    assert.ok(!html.includes("xdan.cc/assets/outfit"), `${routePath} should not load external Outfit font`);
+    assert.ok(html.includes("Android, iOS, and PC Web"), `${routePath} should include cross-platform copy`);
+    assert.ok(!html.includes("Free on Android 8.0+"), `${routePath} should not include Android-only footer copy`);
+    assert.ok(!html.includes("<Team>"), `${routePath} should escape HTML in user display names`);
+  }
+});
+
+test("Instagram and Meta external crawlers receive handle preview HTML instead of SPA fallback", async () => {
+  const { env } = makeEnv();
+  const user = await registerUser(env, "203.0.113.142");
+  await req(env, "PUT", "/api/handles/me", {
+    body: { handle: "sam_dev", displayName: "Sam" },
+    session: user.session,
+    ip: "203.0.113.142",
+  });
+  const assetCalls = [];
+  env.ASSETS = {
+    async fetch(request) {
+      assetCalls.push(new URL(request.url).pathname);
+      return new Response("SPA", { status: 200, headers: { "content-type": "text/html" } });
+    },
+  };
+
+  for (const ua of [
+    "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Instagram 320.0.0.0",
+    "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)",
+  ]) {
+    const res = await worker.fetch(new Request("https://tempo.xdan.cc/@sam_dev", {
+      headers: { accept: "text/html", "user-agent": ua, "cf-connecting-ip": "203.0.113.143" },
+    }), env);
+    assert.equal(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('<meta property="og:title" content="Sam is on Tempo">'));
+    assert.ok(html.includes(`<meta property="og:image" content="${ORIGIN}/og-card.png">`));
+  }
+  assert.deepEqual(assetCalls, []);
+});
+
+

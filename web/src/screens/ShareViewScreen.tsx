@@ -23,10 +23,16 @@ interface ShareViewScreenProps {
   navigate: (to: string) => void;
 }
 
+export function isAndroidDevice(userAgent?: string): boolean {
+  const ua = userAgent ?? (typeof navigator !== "undefined" ? navigator.userAgent : "");
+  return /Android/i.test(ua);
+}
+
 export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
   const { t } = useI18n();
   const { refreshFromDb, info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
+  const isAndroid = isAndroidDevice();
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -139,14 +145,21 @@ export function ShareViewScreen({ shareId, navigate }: ShareViewScreenProps) {
               <button type="button" className="tempo-pill-btn tonal" onClick={() => void accept(false)}>
                 {t("ws_shareview_import_own")}
               </button>
-              <a
-                className="tempo-pill-btn outlined"
-                style={{ textDecoration: "none" }}
-                href={`tempo://t/${shareId}${window.location.hash}`}
-              >
-                {t("ws_shareview_open_android")}
-              </a>
+              {isAndroid && (
+                <a
+                  className="tempo-pill-btn outlined"
+                  style={{ textDecoration: "none" }}
+                  href={`tempo://t/${shareId}${window.location.hash}`}
+                >
+                  {t("ws_shareview_open_android")}
+                </a>
+              )}
             </div>
+            {!isAndroid && (
+              <p className="tempo-muted" style={{ margin: "12px 0 0", fontSize: 13 }}>
+                {t("ws_shareview_cross_platform_note")}
+              </p>
+            )}
           </>
         ) : null}
       </section>

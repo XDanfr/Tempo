@@ -888,6 +888,7 @@
   "ws_shareview_add_people": "添加到联系人（自动同步）",
   "ws_shareview_import_own": "导入为我的课表",
   "ws_shareview_open_android": "在 Android 应用中打开",
+  "ws_shareview_cross_platform_note": "免费支持 Android、iOS 和电脑网页端——直接在浏览器中打开并同步课表。",
   "ws_shareview_session_fallback": "课程",
   "ws_map_default_meetup": "聚会地点",
   "ws_map_offline_error": "离线状态下无法加载交互式地图预览；你仍可搜索或选择已保存的地点。",
