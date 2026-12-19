@@ -15,10 +15,15 @@
 
 <p align="center">
   <b>The social timetable.</b><br />
-  A flexible Material 3 Expressive timetable for school, college, work and everyday life.
+  A flexible Material 3 Expressive timetable for school, college, work and everyday life — on Android, or in any browser on iOS and PC via <a href="https://tempo.xdan.cc">Tempo Web</a>.
 </p>
 
 <p align="center">
+  <a href="https://tempo.xdan.cc"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/readme/buttons/open-web-dark.svg" />
+    <img src="docs/readme/buttons/open-web-light.svg" height="56" alt="Open Tempo Web" />
+  </picture></a>
+  &nbsp;
   <a href="https://github.com/XDanfr/Tempo/releases/latest"><picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/readme/buttons/download-apk-dark.svg" />
     <img src="docs/readme/buttons/download-apk-light.svg" height="56" alt="Download APK" />
@@ -34,15 +39,15 @@
 </p>
 
 <a id="whats-new"></a>
-## <img src="docs/readme/icons/h-new.svg" width="36" height="36" align="absmiddle" alt="" /> What's new in v0.8
+## <img src="docs/readme/icons/h-new.svg" width="36" height="36" align="absmiddle" alt="" /> What's new in v0.8.2 &amp; Tempo Web
 
-<img src="docs/readme/icons/b-privacy.svg" width="24" height="24" align="absmiddle" alt="" /> **Optional passkey accounts** with Android Keystore-backed vault encryption and end-to-end encrypted cloud sync across devices
+<img src="docs/readme/icons/b-continue.svg" width="24" height="24" align="absmiddle" alt="" /> **Tempo Web for iOS &amp; PC**: open [tempo.xdan.cc](https://tempo.xdan.cc) in any desktop or mobile browser with passkey sync, friends, groups and offline support
 
-<img src="docs/readme/icons/b-companion.svg" width="24" height="24" align="absmiddle" alt="" /> **Friends &amp; groups**: add friends by `@handle` or invite link, and create groups to see when everyone is free
+<img src="docs/readme/icons/b-privacy.svg" width="24" height="24" align="absmiddle" alt="" /> **Self-healing E2EE identity keys (v0.8.2)**: X25519 identity keys seal profile and group keys automatically so handle-added friend DMs and multi-device groups repair themselves, with clearer member name fallbacks and missing-key states
 
-<img src="docs/readme/icons/b-onboard.svg" width="24" height="24" align="absmiddle" alt="" /> **Encrypted chat &amp; meet-up pins**: message friends and groups privately or drop a map pin
+<img src="docs/readme/icons/b-companion.svg" width="24" height="24" align="absmiddle" alt="" /> **Short friend links &amp; hardening (v0.8.1)**: share your profile at `tempo.xdan.cc/@handle`, delete linked timetables cleanly, and benefit from atomic WebAuthn challenge checks and rate-limit hardening
 
-<img src="docs/readme/icons/b-layout.svg" width="24" height="24" align="absmiddle" alt="" /> **Bento Home &amp; 4-tab navigation**: refreshed Now, Timetable, Meet-ups and Friends tabs with expressive motion
+<img src="docs/readme/icons/b-onboard.svg" width="24" height="24" align="absmiddle" alt="" /> **Passkey accounts, chat &amp; Bento Home (v0.8)**: optional passkey accounts with E2EE cloud sync, friends &amp; groups, private chat with meet-up pins, and refreshed Now, Timetable, Meet-ups and Friends tabs
 
 <a id="features"></a>
 ## <img src="docs/readme/icons/h-features.svg" width="36" height="36" align="absmiddle" alt="" /> Features
@@ -71,6 +76,10 @@
 
 <a id="screenshots"></a>
 ## <img src="docs/readme/icons/h-screens.svg" width="36" height="36" align="absmiddle" alt="" /> Screenshots
+
+<p align="center">
+  <img src="docs/screenshots/web-desktop.jpg" width="760" alt="Tempo Web on desktop showing the Now view with a live session countdown, today's rhythm, achievements and desktop navigation rail" />
+</p>
 
 <p align="center">
   <img src="docs/screenshots/home-fold.jpg" width="260" alt="Tempo's Home on a foldable inner screen showing today's rhythm, quick actions and achievements" />
@@ -107,7 +116,7 @@
 <a id="privacy"></a>
 ## <img src="docs/readme/icons/h-start.svg" width="36" height="36" align="absmiddle" alt="" /> Privacy, security &amp; updates
 
-Tempo works completely offline without an account. When you opt into a passkey account or share links, your timetables, vault keys and messages are end-to-end encrypted on your device before upload, stored in an EU-jurisdiction Cloudflare D1 database (`tempo.xdan.cc`), and vault/session credentials are protected by Android Keystore. Update checks contact GitHub Releases and do not send your timetable.
+Tempo works completely offline without an account on both Android and [Tempo Web](https://tempo.xdan.cc). `tempo.xdan.cc` hosts both the Tempo Web app and end-to-end encrypted sync: when you opt into a passkey account or share links, your timetables, vault keys and messages are end-to-end encrypted on your device before upload and stored in an EU-jurisdiction Cloudflare D1 database. Vault and session credentials are protected by Android Keystore on Android and browser WebAuthn passkeys on Tempo Web. Android update checks contact GitHub Releases and do not send your timetable.
 
 <a id="support"></a>
 ## <img src="docs/readme/icons/h-sponsors.svg" width="36" height="36" align="absmiddle" alt="" /> Support &amp; contributing
