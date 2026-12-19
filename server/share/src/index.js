@@ -1200,14 +1200,27 @@ function assetLinks(env) {
 }
 
 // Read-only viewer in the xdan.cc/tempo style. Decrypts in the browser with the key from the #fragment;
-// the only other request is the Outfit font from xdan.cc.
+// loads the local Outfit font from /fonts/outfit-variable.woff2.
 const LOGO = "data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20108%20108'%3e%3cpath%20fill='%23142718'%20d='M24%200h60q24%200%2024%2024v60q0%2024-24%2024H24Q0%20108%200%2084V24Q0%200%2024%200Z'/%3e%3cpath%20fill='%23B7F397'%20d='M35%2030h4q5%200%205%205v38q0%205-5%205h-4q-5%200-5-5V35q0-5%205-5Z'/%3e%3cpath%20fill='%23B7F397'%20d='M52%2030h4q5%200%205%205v11q0%205-5%205h-4q-5%200-5-5V35q0-5%205-5Z'/%3e%3cpath%20fill='%23B7F397'%20d='M69%2030h4q5%200%205%205v24q0%205-5%205h-4q-5%200-5-5V35q0-5%205-5Z'/%3e%3cpath%20fill='%2379B89D'%20d='M52%2055h4q5%200%205%205v13q0%205-5%205h-4q-5%200-5-5V60q0-5%205-5Z'/%3e%3cpath%20fill='%2379B89D'%20d='M69%2068h4q5%200%205%205v0q0%205-5%205h-4q-5%200-5-5v0q0-5%205-5Z'/%3e%3c/svg%3e";
 const INSTALL = "https://xdan.cc/tempo/releases/";
+const DEFAULT_OG_IMAGE_ALT = "Tempo — The social timetable on Android, iOS, and PC Web";
 const escapeHtml = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-const handlePreview = (handle, displayName, found) => {
+const ogMeta = ({ title, description, origin, imageAlt = DEFAULT_OG_IMAGE_ALT }) => {
+  const safeTitle = escapeHtml(title);
+  const safeDesc = escapeHtml(description);
+  const safeImage = escapeHtml(`${origin}/og-card.png`);
+  const safeAlt = escapeHtml(imageAlt);
+  return `<meta property="og:type" content="website"><meta property="og:site_name" content="Tempo"><meta property="og:title" content="${safeTitle}"><meta property="og:description" content="${safeDesc}"><meta property="og:image" content="${safeImage}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="${safeAlt}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${safeTitle}"><meta name="twitter:description" content="${safeDesc}"><meta name="twitter:image" content="${safeImage}">`;
+};
+const handlePreview = (handle, displayName, found, origin = "https://tempo.xdan.cc") => {
+  const rawName = displayName || `@${handle}`;
+  const rawTitle = found ? `${rawName} is on Tempo` : "Profile not found · Tempo";
+  const rawDesc = found
+    ? `Add @${handle} as a friend on Tempo to see when you're both free. Free on Android, iOS, and PC Web.`
+    : "This Tempo profile link doesn't match an active handle.";
   const safeHandle = escapeHtml(handle);
-  const safeName = escapeHtml(displayName || `@${handle}`);
-  const title = found ? `${safeName} is on Tempo` : "Profile not found · Tempo";
+  const safeName = escapeHtml(rawName);
+  const title = escapeHtml(rawTitle);
   const heading = found ? `${safeName} is<br><span>on Tempo</span>` : `Can't find<br><span>@${safeHandle}</span>`;
   const lead = found
     ? `Add @${safeHandle} as a friend on Tempo to see when you're both free.`
@@ -1217,8 +1230,9 @@ const handlePreview = (handle, displayName, found) => {
     : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><meta name="theme-color" content="#0b0f0a"><title>${title}</title>
+${ogMeta({ title: rawTitle, description: rawDesc, origin })}
 <link rel="icon" href="${LOGO}">
-<style>@font-face{font-family:Outfit;font-style:normal;font-weight:100 900;font-display:swap;src:url(https://xdan.cc/assets/outfit-variable-RlK29BP0.woff2) format("woff2")}
+<style>@font-face{font-family:Outfit;font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/outfit-variable.woff2) format("woff2")}
 :root{color-scheme:dark;--bg:#0b0f0a;--surface:#11160f;--container:#1a2117;--high:#232b20;--fg:#e2e5dc;--muted:#a9b0a3;--green:#b7f397;--on-green:#0f2a06}
 *{box-sizing:border-box}html{background:var(--bg)}body{margin:0;font-family:Outfit,system-ui,sans-serif;color:var(--fg);background:var(--bg);-webkit-font-smoothing:antialiased;display:grid;place-items:center;min-height:100vh;padding:16px}
 main{width:100%;max-width:520px}
@@ -1237,13 +1251,14 @@ h1{margin:28px 0 12px;font-size:clamp(34px,9vw,52px);font-weight:500;line-height
 <h1>${heading}</h1>
 <p class="lead">${lead}</p>
 <div class="actions">${openBtn}<a class="btn outlined" href="${INSTALL}"><svg viewBox="0 0 24 24"><path d="M12 16 7 11l1.4-1.45 2.6 2.6V4h2v8.15l2.6-2.6L17 11l-5 5Zm-6 4q-.83 0-1.41-.59Q4 18.83 4 18v-3h2v3h12v-3h2v3q0 .83-.59 1.41Q18.83 20 18 20Z"/></svg>Get Tempo</a></div>
-<p class="small">Free on Android 8.0+ · Your timetables stay private</p>
+<p class="small">Free on Android, iOS, and PC Web · Your timetables stay private</p>
 </section></main></body></html>`;
 };
-const viewer = (id) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+const viewer = (id, origin = "https://tempo.xdan.cc") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex"><meta name="theme-color" content="#0b0f0a"><title>Tempo timetable</title>
+${ogMeta({ title: "Shared timetable · Tempo", description: "Open this end-to-end encrypted timetable in Tempo to see when you're both free — free on Android, iOS, and PC Web.", origin })}
 <link rel="icon" href="${LOGO}">
-<style>@font-face{font-family:Outfit;font-style:normal;font-weight:100 900;font-display:swap;src:url(https://xdan.cc/assets/outfit-variable-RlK29BP0.woff2) format("woff2")}
+<style>@font-face{font-family:Outfit;font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/outfit-variable.woff2) format("woff2")}
 :root{color-scheme:dark;--bg:#0b0f0a;--surface:#11160f;--container:#1a2117;--high:#232b20;--fg:#e2e5dc;--muted:#a9b0a3;--green:#b7f397;--on-green:#0f2a06;--mint:#79b89d;--spring:cubic-bezier(.34,1.56,.64,1)}
 *{box-sizing:border-box}html{background:var(--bg)}body{margin:0;font-family:Outfit,system-ui,sans-serif;color:var(--fg);background:var(--bg);-webkit-font-smoothing:antialiased}
 main{max-width:640px;margin:0 auto;padding:16px}
@@ -1273,8 +1288,8 @@ footer{margin:22px 0 32px;text-align:center;color:var(--muted);font-size:13px}fo
 <p class="lead" id="sub">It's end-to-end encrypted, so it's being decrypted here in your browser.</p>
 <div class="actions"><a class="btn filled" id="open" href="tempo://t/${id}"><svg viewBox="0 0 24 24"><path d="M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7ZM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7Z"/></svg>Open in Tempo</a>
 <a class="btn outlined" href="${INSTALL}"><svg viewBox="0 0 24 24"><path d="M12 16 7 11l1.4-1.45 2.6 2.6V4h2v8.15l2.6-2.6L17 11l-5 5Zm-6 4q-.83 0-1.41-.59Q4 18.83 4 18v-3h2v3h12v-3h2v3q0 .83-.59 1.41Q18.83 20 18 20Z"/></svg>Install Tempo</a></div>
-<p class="small">Free on Android 8.0+ · Your timetables stay private</p></section>
-<section class="week" id="week" aria-live="polite"><svg class="wave" viewBox="0 0 600 12" preserveAspectRatio="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" d="M0 6q6-6 12 0t12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0"/></svg></section>
+<p class="small">Free on Android, iOS, and PC Web · Your timetables stay private</p></section>
+<section class="week" id="week" aria-live="polite"><svg class="wave" viewBox="0 0 600 12" preserveAspectRatio="none" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" d="M0 6q6-6 12 0t12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0 12 0"/></svg></section>
 <footer>Shared privately with <a href="https://xdan.cc/tempo">Tempo</a>. Tempo's server can't read it.</footer></main>
 <script>(async()=>{const id=${JSON.stringify(id)};const k=new URLSearchParams(location.hash.slice(1)).get("k");
 const title=document.getElementById("title"),sub=document.getElementById("sub"),week=document.getElementById("week");document.getElementById("open").href="tempo://t/"+id+location.hash;
@@ -1312,7 +1327,7 @@ export default {
     const handlePage = url.pathname.match(/^\/@([A-Za-z0-9_]{3,24})$/);
     if (handlePage) {
       const ua = (request.headers.get("user-agent") || "").toLowerCase();
-      const isCrawler = /bot|crawler|spider|discord|slack|whatsapp|telegram|facebookexternalhit|twitterbot|applebot|preview|curl|wget/i.test(ua);
+      const isCrawler = /bot|crawler|spider|discord|slack|whatsapp|telegram|facebookexternalhit|twitterbot|applebot|instagram|meta-externalagent|preview|curl|wget/i.test(ua);
       const acceptsHtml = (request.headers.get("accept") || "").includes("text/html");
       if (env.ASSETS && !isCrawler && acceptsHtml) {
         return env.ASSETS.fetch(request);
@@ -1321,11 +1336,11 @@ export default {
       if (limited) return limited;
       const h = cleanHandle(handlePage[1]);
       const row = await env.DB.prepare("SELECT handle, display_name FROM handles WHERE handle = ?").bind(h).first();
-      return new Response(handlePreview(h, row?.display_name, !!row), {
+      return new Response(handlePreview(h, row?.display_name, !!row, url.origin), {
         status: row ? 200 : 404,
         headers: {
           "content-type": "text/html; charset=utf-8",
-          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src https://xdan.cc; base-uri 'none'; form-action 'none'",
+          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'",
           "referrer-policy": "no-referrer",
           "x-content-type-options": "nosniff",
           "x-robots-tag": "noindex",
@@ -1335,11 +1350,11 @@ export default {
     }
     if (env.ASSETS) return env.ASSETS.fetch(request);
     const view = url.pathname.match(/^\/t\/([A-Za-z0-9_-]{22})$/);
-    if (view) return new Response(viewer(view[1]), { headers: { "content-type": "text/html; charset=utf-8",
-      "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src https://xdan.cc; connect-src 'self'; base-uri 'none'; form-action 'none'",
+    if (view) return new Response(viewer(view[1], url.origin), { headers: { "content-type": "text/html; charset=utf-8",
+      "content-security-policy": "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'",
       "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" } });
-    if (/^\/f\/[A-Za-z0-9_-]{22}$/.test(url.pathname)) return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Tempo friend invite</title><body style="font-family:system-ui;background:#0b0f0a;color:#e2e3dc;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><div><h1 style="font-weight:600">You're invited to be friends on Tempo</h1><p>Open this link on your phone with Tempo installed.</p><p><a style="color:#b7f397" href="https://xdan.cc/tempo">Get Tempo</a></p></div>`, { headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
-    if (/^\/g\/[A-Za-z0-9_-]{22}$/.test(url.pathname)) return new Response(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Tempo group invite</title><body style="font-family:system-ui;background:#0b0f0a;color:#e2e3dc;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><div><h1 style="font-weight:600">You're invited to a Tempo group</h1><p>Open this link on your phone with Tempo installed to share frees together.</p><p><a style="color:#b7f397" href="https://xdan.cc/tempo">Get Tempo</a></p></div>`, { headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'" } });
+    if (/^\/f\/[A-Za-z0-9_-]{22}$/.test(url.pathname)) return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#0b0f0a"><title>Tempo friend invite</title>${ogMeta({ title: "Tempo friend invite", description: "You're invited to be friends on Tempo. Share live schedules and find free time on Android, iOS, and PC Web.", origin: url.origin })}<style>@font-face{font-family:Outfit;font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/outfit-variable.woff2) format("woff2")}</style></head><body style="font-family:Outfit,system-ui,sans-serif;background:#0b0f0a;color:#e2e3dc;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><div><h1 style="font-weight:600">You're invited to be friends on Tempo</h1><p>Open this link in Tempo to see when you're both free.</p><p style="color:#a9b0a3;font-size:13px">Free on Android, iOS, and PC Web · Your timetables stay private</p><p><a style="color:#b7f397" href="https://xdan.cc/tempo">Get Tempo</a></p></div></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'" } });
+    if (/^\/g\/[A-Za-z0-9_-]{22}$/.test(url.pathname)) return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#0b0f0a"><title>Tempo group invite</title>${ogMeta({ title: "Tempo group invite", description: "You're invited to a Tempo group to share free time together — free on Android, iOS, and PC Web.", origin: url.origin })}<style>@font-face{font-family:Outfit;font-style:normal;font-weight:100 900;font-display:swap;src:url(/fonts/outfit-variable.woff2) format("woff2")}</style></head><body style="font-family:Outfit,system-ui,sans-serif;background:#0b0f0a;color:#e2e3dc;display:grid;place-items:center;min-height:90vh;text-align:center;padding:24px"><div><h1 style="font-weight:600">You're invited to a Tempo group</h1><p>Open this link in Tempo to share frees together.</p><p style="color:#a9b0a3;font-size:13px">Free on Android, iOS, and PC Web · Your timetables stay private</p><p><a style="color:#b7f397" href="https://xdan.cc/tempo">Get Tempo</a></p></div></body></html>`, { headers: { "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; font-src 'self'" } });
     if (url.pathname === "/") return Response.redirect("https://xdan.cc/tempo", 302);
     return new Response("Tempo shares timetables privately. Get Tempo at https://xdan.cc/tempo", { status: 404 });
   },

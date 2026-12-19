@@ -895,6 +895,7 @@
   "ws_shareview_add_people": "Add to People (live updates)",
   "ws_shareview_import_own": "Import as my own",
   "ws_shareview_open_android": "Open in Android app",
+  "ws_shareview_cross_platform_note": "Free on Android, iOS, and PC Web — open and keep timetables synced right here in your browser.",
   "ws_shareview_session_fallback": "Session",
   "ws_map_default_meetup": "Meet-up spot",
   "ws_map_offline_error": "Interactive map preview couldn't load offline; you can still search or pick a saved spot.",
