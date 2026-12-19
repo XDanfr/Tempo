@@ -25,8 +25,6 @@ import {
 import { ModalSheet } from "./components/ModalSheet";
 import { PngExportModal } from "./components/PngExportModal";
 import { TimetableManager } from "./components/TimetableManager";
-import { WhatsNewModal } from "./components/WhatsNewModal";
-import { LATEST_VERSION, markWhatsNewSeen, shouldAutoShowWhatsNew } from "./core/releases";
 import { ComparisonScreen } from "./screens/ComparisonScreen";
 import { FriendInviteScreen, GroupJoinScreen, HandleScreen } from "./screens/DeepLinkScreens";
 import { FriendsScreen } from "./screens/FriendsScreen";
@@ -80,7 +78,6 @@ export function App() {
 
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [applySw, setApplySw] = useState<(() => Promise<void>) | null>(null);
-  const [showWhatsNew, setShowWhatsNew] = useState(false);
 
   // Editor modal states
   const [sessionModal, setSessionModal] = useState<{
@@ -172,20 +169,6 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [ready, collection, active, people]);
 
-  const isDeepLink =
-    routeKind === "share" ||
-    routeKind === "friend-invite" ||
-    routeKind === "group-invite" ||
-    routeKind === "handle";
-
-  // Show "What's new" once per release for returning onboarded users; new installs stay quiet.
-  useEffect(() => {
-    if (!ready || !active || isDeepLink) return;
-    if (shouldAutoShowWhatsNew(active.onboarded, LATEST_VERSION)) {
-      setShowWhatsNew(true);
-    }
-  }, [ready, active?.onboarded, isDeepLink]);
-
   if (!ready || !active) {
     return (
       <div style={{ display: "grid", placeItems: "center", minHeight: "100dvh", fontFamily: "var(--tempo-font)" }}>
@@ -194,6 +177,11 @@ export function App() {
     );
   }
 
+  const isDeepLink =
+    routeKind === "share" ||
+    routeKind === "friend-invite" ||
+    routeKind === "group-invite" ||
+    routeKind === "handle";
   const hideChrome = !active.onboarded && !isDeepLink;
   const todayIso = todayIsoLocal();
   const progressMode = collection ? collectionProgressMode(collection) : active.progress;
@@ -283,13 +271,7 @@ export function App() {
             {() => <YouScreen navigate={setLocation} />}
           </Route>
           <Route path="/settings">
-            {() => (
-              <SettingsScreen
-                timetable={active}
-                readOnly={readOnly}
-                onOpenWhatsNew={() => setShowWhatsNew(true)}
-              />
-            )}
+            {() => <SettingsScreen timetable={active} readOnly={readOnly} />}
           </Route>
           <Route path="/meetups">
             {() => <MeetupsScreen threadId={null} navigate={setLocation} />}
@@ -376,14 +358,6 @@ export function App() {
         timetable={active}
         dateIso={selectedDate}
         onClose={() => setShowImageExport(false)}
-      />
-
-      <WhatsNewModal
-        open={showWhatsNew}
-        onClose={() => {
-          markWhatsNewSeen(LATEST_VERSION);
-          setShowWhatsNew(false);
-        }}
       />
 
       <ModalSheet

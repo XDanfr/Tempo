@@ -570,32 +570,3 @@ export function EyeIcon({ size = 18 }: IconProps) {
     </svg>
   );
 }
-
-export function DevicesIcon({ size = 18 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M4 17V7a2 2 0 0 1 2-2h12" />
-      <path d="M2 17h11" />
-      <rect x="15" y="9" width="7" height="11" rx="1.5" />
-      <path d="M18.5 17.2h.01" />
-    </svg>
-  );
-}
-
-export function ShieldIcon({ size = 18 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 3 5 6v6c0 4.5 3 7.7 7 9 4-1.3 7-4.5 7-9V6l-7-3Z" />
-      <path d="m9.5 12 1.8 1.8 3.5-3.6" />
-    </svg>
-  );
-}
-
-export function NewReleasesIcon({ size = 18 }: IconProps) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M12 2.8 14.3 5l3.2-.3.9 3.1 2.8 1.6-1.2 3 1.2 3-2.8 1.6-.9 3.1-3.2-.3L12 21.2 9.7 19l-3.2.3-.9-3.1-2.8-1.6 1.2-3-1.2-3 2.8-1.6.9-3.1 3.2.3L12 2.8Z" />
-      <path d="M12 8v4.5M12 15.8h.01" />
-    </svg>
-  );
-}

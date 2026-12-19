@@ -128,7 +128,6 @@ fun TempoApp(
         var showImageExport by rememberSaveable { mutableStateOf(false) }
         var showProgress by rememberSaveable { mutableStateOf(false) }
         var forceUpdatePrompt by rememberSaveable { mutableStateOf(false) }
-        var forceWhatsNew by rememberSaveable { mutableStateOf(false) }
         var viewingFriendTimetableId by rememberSaveable { mutableStateOf<String?>(null) }
         var timetableIsWeek by rememberSaveable { mutableStateOf(false) }
         var pendingThreadId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -449,7 +448,6 @@ fun TempoApp(
                                     timetable, model::update, state.collection?.profileName ?: "", model::setProfileName,
                                     progress = state.collection?.progressMode ?: ProgressMode.CELEBRATIONS, setProgress = model::setProgress,
                                     achievements = state.collection?.achievements != false, setAchievements = model::setAchievements, openUpdate = { forceUpdatePrompt = true },
-                                    openWhatsNew = { forceWhatsNew = true },
                                     appearance = state.collection?.ownAppearance ?: timetable.appearance, setAppearance = model::setOwnAppearance, editable = !readOnly,
                                     initialPage = pendingSettingsPage,
                                     onPageChange = { pendingSettingsPage = it },
@@ -505,12 +503,7 @@ fun TempoApp(
             ) { col ->
                 ComparisonScreen(col, asDialog = false) { showComparison = false }
             }
-            WhatsNewOnUpdate(
-                collection = state.collection,
-                forceOpen = forceWhatsNew,
-                onDismiss = { forceWhatsNew = false },
-                onOpenAccount = { destination = Destination.YOU },
-            )
+            WhatsNewOnUpdate(state.collection, onOpenAccount = { destination = Destination.YOU })
             val progressSummary = timetable?.takeIf { it.onboarded && it.progress == ProgressMode.STREAKS }?.let { t ->
                 remember(t) { cc.xdan.tempo.schedule.Progress.summary(t, java.time.LocalDate.now()) } }
             val (achievementQueue, consumeAchievement) = rememberAchievementQueue(state.collection.takeIf { timetable?.onboarded == true },

@@ -17,7 +17,6 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import cc.xdan.tempo.BuildConfig
 import cc.xdan.tempo.R
 import cc.xdan.tempo.i18n.LocaleStore
 import cc.xdan.tempo.i18n.labelRes
@@ -36,7 +35,7 @@ enum class SettingsPage(val label: String) {
  * that follow someone else's link have no timetable section, since they can't be edited.
  */
 @Composable
-fun SettingsScreen(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit, profileName: String = "", setProfileName: (String) -> Unit = {}, openUpdate: () -> Unit = {}, openWhatsNew: () -> Unit = {},
+fun SettingsScreen(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit, profileName: String = "", setProfileName: (String) -> Unit = {}, openUpdate: () -> Unit = {},
     progress: ProgressMode = ProgressMode.CELEBRATIONS, setProgress: (ProgressMode) -> Unit = {}, achievements: Boolean = true, setAchievements: (Boolean) -> Unit = {},
     appearance: Appearance = timetable.appearance, setAppearance: (Appearance) -> Unit = { a -> update { it.copy(appearance = a) } }, editable: Boolean = true,
     initialPage: SettingsPage? = null,
@@ -57,7 +56,6 @@ fun SettingsScreen(timetable: Timetable, update: ((Timetable) -> Timetable) -> U
                 SettingsRow(Icons.Outlined.Celebration, stringResource(R.string.settings_progress), stringResource(progress.labelRes())) { page = SettingsPage.CELEBRATIONS }
                 SettingsRow(Icons.Outlined.Translate, stringResource(R.string.settings_language), languageOptionLabel(selectedLanguageTag)) { page = SettingsPage.LANGUAGE }
                 SettingsRow(Icons.Outlined.SystemUpdate, stringResource(R.string.settings_updates)) { page = SettingsPage.UPDATES }
-                SettingsRow(Icons.Outlined.NewReleases, stringResource(R.string.settings_whats_new), stringResource(R.string.settings_version_label, BuildConfig.VERSION_NAME), onClick = openWhatsNew)
             }
             if (editable) item {
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))

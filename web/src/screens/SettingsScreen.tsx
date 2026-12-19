@@ -19,12 +19,11 @@ import {
   todayIsoLocal,
 } from "../core/model";
 import { PeriodPlanner } from "../core/schedule";
-import { LATEST_VERSION } from "../core/releases";
 import { presetColorScheme } from "../design/theme";
 import { LOCALE_OPTIONS, LocalePreference, TranslationKey, useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
 import { SegmentedChoiceGroup, TempoSwitch, TempoSwitchRow, ToggleChip } from "../components/AccessibleControls";
-import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, EyeIcon, FlameIcon, NewReleasesIcon, PaletteIcon } from "../components/Icons";
+import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, EyeIcon, FlameIcon, PaletteIcon } from "../components/Icons";
 import { registerEscapeHandler, unregisterEscapeHandler } from "../components/modalStack";
 
 type SubPage = "root" | "appearance" | "progress" | "language" | "dates" | "hours" | "periods";
@@ -85,11 +84,9 @@ const PROGRESS_KEYS: Record<ProgressMode, TranslationKey> = {
 export function SettingsScreen({
   timetable,
   readOnly,
-  onOpenWhatsNew,
 }: {
   timetable: Timetable;
   readOnly: boolean;
-  onOpenWhatsNew?: () => void;
 }) {
   const { t, tp, preference: localePref, setPreference: setLocalePref } = useI18n();
   const idPrefix = useId();
@@ -815,22 +812,6 @@ export function SettingsScreen({
             </div>
             <span>→</span>
           </button>
-          <button
-            type="button"
-            className="tempo-settings-row"
-            onClick={() => onOpenWhatsNew?.()}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <NewReleasesIcon size={19} />
-              <div>
-                <div style={{ fontWeight: 700 }}>{t("settings_whats_new")}</div>
-                <div className="tempo-muted" style={{ fontSize: 13 }}>
-                  {t("settings_version_label", { version: LATEST_VERSION })}
-                </div>
-              </div>
-            </div>
-            <span>→</span>
-          </button>
         </div>
 
         {readOnly ? (
@@ -935,17 +916,10 @@ export function SettingsScreen({
           <div>
             <h2 style={{ margin: 0, fontSize: 17 }}>{t("settings_about_author")}</h2>
             <div className="tempo-muted" style={{ fontSize: 12, marginTop: 2 }}>
-              {t("settings_about_web_version", { version: LATEST_VERSION })}
+              {t("settings_about_web_subtitle")}
             </div>
           </div>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <button
-              type="button"
-              className="tempo-pill-btn tonal tempo-pressable"
-              onClick={() => onOpenWhatsNew?.()}
-            >
-              {t("settings_whats_new")}
-            </button>
             <a className="tempo-pill-btn outlined" href="https://github.com/sponsors/XDanfr" target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
               {t("settings_sponsor")}
             </a>
