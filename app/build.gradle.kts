@@ -66,6 +66,36 @@ android {
     buildFeatures { compose = true; buildConfig = true; resValues = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
+
+abstract class SyncReleasesManifestTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val sourceFile: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copyManifest() {
+        val out = outputDir.get().asFile
+        out.mkdirs()
+        sourceFile.get().asFile.copyTo(File(out, "releases.json"), overwrite = true)
+    }
+}
+
+androidComponents {
+    onVariants { variant ->
+        val taskName = "sync${variant.name.replaceFirstChar { it.uppercase() }}ReleasesManifest"
+        val taskProvider = tasks.register<SyncReleasesManifestTask>(taskName) {
+            sourceFile.set(rootProject.layout.projectDirectory.file("releases.json"))
+        }
+        variant.sources.assets?.addGeneratedSourceDirectory(
+            taskProvider,
+            SyncReleasesManifestTask::outputDir,
+        )
+    }
+}
+
 kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":core:model"))

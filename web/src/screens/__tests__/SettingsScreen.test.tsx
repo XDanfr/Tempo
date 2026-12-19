@@ -74,4 +74,22 @@ describe("screens/SettingsScreen read-only guards", () => {
 
     expect(setProgressSpy).toHaveBeenCalledWith("STREAKS");
   });
+
+  it("displays current version and triggers What's new from App section and About card", async () => {
+    const { mine } = seedSettingsStore("mine");
+    const openWhatsNew = vi.fn();
+    const user = userEvent.setup();
+
+    render(<SettingsScreen timetable={mine} readOnly={false} onOpenWhatsNew={openWhatsNew} />);
+
+    expect(screen.getByText("Version 0.8.2")).toBeInTheDocument();
+    expect(screen.getByText(/Tempo Web 0\.8\.2/)).toBeInTheDocument();
+
+    const buttons = screen.getAllByRole("button", { name: /What's new/i });
+    expect(buttons.length).toBe(2);
+
+    await user.click(buttons[0]);
+    await user.click(buttons[1]);
+    expect(openWhatsNew).toHaveBeenCalledTimes(2);
+  });
 });

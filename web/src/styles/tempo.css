@@ -1943,3 +1943,82 @@ button.tempo-now-card {
     padding: 12px 20px;
   }
 }
+
+/* What's new sheet */
+.tempo-whats-new-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.tempo-whats-new-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 16px;
+  border-radius: 999px;
+  border: none;
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--tempo-font);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--tempo-motion-effects), color var(--tempo-motion-effects), transform var(--tempo-motion-fast-spatial);
+}
+
+.tempo-whats-new-chip:hover {
+  color: var(--md-sys-color-on-surface);
+}
+
+.tempo-whats-new-chip.is-selected {
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary);
+}
+
+.tempo-whats-new-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tempo-whats-new-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.tempo-whats-new-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--tempo-shape-xs);
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.tempo-whats-new-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.tempo-whats-new-item-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--md-sys-color-on-surface);
+}
+
+.tempo-whats-new-item-detail {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--md-sys-color-on-surface-variant);
+}
+

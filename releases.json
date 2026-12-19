@@ -1,0 +1,97 @@
+{
+  "releases": [
+    {
+      "versionName": "0.8.2",
+      "androidVersionCode": 15,
+      "date": "2026-12-18",
+      "headline": "Identity keys, Tempo Web & clearer groups",
+      "compatibility": "Tempo requires Android 8.0 or newer and works offline on Android and Tempo Web. Existing timetables, accounts, and shared links stay compatible.",
+      "highlights": [
+        {
+          "icon": "key",
+          "title": "Self-healing encrypted chats",
+          "detail": "X25519 identity keys repair handle-friend DMs and group keys automatically.",
+          "platforms": "all"
+        },
+        {
+          "icon": "devices",
+          "title": "Tempo Web for iOS & PC",
+          "detail": "Use Tempo in any browser with responsive two-pane desktop and mobile week views.",
+          "platforms": "all"
+        },
+        {
+          "icon": "group",
+          "title": "Clearer group member names",
+          "detail": "Group members always show their display name or @handle instead of generic labels.",
+          "platforms": "all"
+        },
+        {
+          "icon": "lock",
+          "title": "Missing-key thread safeguards",
+          "detail": "Threads still waiting for encryption keys say so clearly and pause sending until ready.",
+          "platforms": "all"
+        }
+      ]
+    },
+    {
+      "versionName": "0.8.1",
+      "androidVersionCode": 14,
+      "date": "2026-12-12",
+      "headline": "Short friend links, linked-timetable cleanup & security hardening",
+      "compatibility": "Tempo requires Android 8.0 or newer. Existing timetables and friend links stay compatible.",
+      "highlights": [
+        {
+          "icon": "link",
+          "title": "Short /@handle friend links",
+          "detail": "Share your profile with a clean link that previews and opens straight in Tempo.",
+          "platforms": "all"
+        },
+        {
+          "icon": "delete",
+          "title": "Delete linked timetables",
+          "detail": "Remove friends' timetables added from share links or files cleanly from the switcher or Friends tab.",
+          "platforms": "all"
+        },
+        {
+          "icon": "shield",
+          "title": "Security & rate-limit hardening",
+          "detail": "Atomic single-use passkey challenges, full rate-limit coverage, and cleaner deletion tombstones.",
+          "platforms": "all"
+        }
+      ]
+    },
+    {
+      "versionName": "0.8.0",
+      "androidVersionCode": 13,
+      "date": "2026-12-01",
+      "headline": "Tempo accounts, Friends & groups, encrypted chat and Bento Home",
+      "compatibility": "Tempo requires Android 8.0 or newer. Existing 0.7.0 share links migrate automatically into friend sharing.",
+      "highlights": [
+        {
+          "icon": "key",
+          "title": "Tempo accounts",
+          "detail": "Optional passkey sign-in with end-to-end encrypted cloud sync across your devices.",
+          "platforms": "all"
+        },
+        {
+          "icon": "group",
+          "title": "Friends & groups",
+          "detail": "Add friends by @handle or invite link, and join groups to find shared frees together.",
+          "platforms": "all"
+        },
+        {
+          "icon": "chat",
+          "title": "Encrypted chat & pins",
+          "detail": "Message friends and groups privately, or drop a map pin for meet-ups.",
+          "platforms": "all"
+        },
+        {
+          "icon": "home",
+          "title": "Bento Home & 4-tab layout",
+          "detail": "Refreshed Home, Schedule, Meet-ups and Friends tabs with expressive motion.",
+          "platforms": "all"
+        }
+      ]
+    }
+  ]
+}
