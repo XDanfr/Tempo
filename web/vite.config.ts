@@ -74,6 +74,11 @@ export default defineConfig({
       },
     }),
   ],
+  server: {
+    fs: {
+      allow: [".."],
+    },
+  },
   build: {
     outDir: "dist",
     sourcemap: false,

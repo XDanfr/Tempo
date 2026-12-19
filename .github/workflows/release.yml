@@ -114,18 +114,37 @@ jobs:
             echo "A release already exists for $tag. Refusing to replace it."
             exit 1
           fi
-          cat > "$RUNNER_TEMP/tempo-release-notes.md" <<EOF
-          ## What's new in Tempo $version
+          python3 - "$version" "$RUNNER_TEMP/tempo-release-notes.md" <<'PY'
+          import json, pathlib, sys
 
-          - Choose from expanded subject colour and app theme palettes, including vivid red, with animated theme changes and richer dark surfaces.
-          - Apply widget theme choices immediately, and save widget setup when leaving for the home screen.
-          - Use a two-column theme picker with Forest and Material You first, plus a custom widget theme popup.
-          - Keep existing timetable files and saved data compatible.
+          version = sys.argv[1]
+          output = pathlib.Path(sys.argv[2])
+          data = json.loads(pathlib.Path('releases.json').read_text(encoding='utf-8'))
+          releases = data.get('releases', [])
+          entry = next((r for r in releases if r.get('versionName') == version), None)
+          if entry is None:
+              raise SystemExit(f'Missing release entry for version {version} in releases.json')
 
-          ## Compatibility
+          highlights = [
+              h for h in entry.get('highlights', [])
+              if h.get('platforms', 'all') in ('android', 'all')
+          ]
+          if not highlights:
+              raise SystemExit(f'No Android highlights found for version {version} in releases.json')
 
-          Tempo requires Android 8.0 or newer. Homework and assignment tracking with widget due dates is planned for a future release.
-          EOF
+          lines = [f"## What's new in Tempo {version}", ""]
+          headline = (entry.get('headline') or '').strip()
+          if headline:
+              lines.extend([headline, ""])
+          for h in highlights:
+              lines.append(f"- **{h['title']}**: {h['detail']}")
+
+          compatibility = (entry.get('compatibility') or '').strip()
+          if compatibility:
+              lines.extend(["", "## Compatibility", "", compatibility])
+
+          output.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+          PY
           gh release create "$tag" --target "$GITHUB_SHA" --title "Tempo $version" --notes-file "$RUNNER_TEMP/tempo-release-notes.md" --draft release/*
       - name: Upload signed APK and update metadata
         uses: actions/upload-artifact@v4

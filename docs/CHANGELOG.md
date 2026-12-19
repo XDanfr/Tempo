@@ -12,7 +12,7 @@
 - **Delete linked timetables**: Friends' timetables added from a share link or file can now be deleted from the timetable switcher and the Friends tab, unfollowing the link cleanly.
 - **Security & rate-limit hardening**: Atomic single-use WebAuthn challenge consumption, complete rate-limit coverage across mutating and read endpoints, and cleared `owner_hash` / `owner_id` on deleted share and group tombstones.
 
-## Unreleased
+## 0.8.0
 
 - **Friends tab & sharing overhaul**: Friends and groups now live in their own bottom-bar tab (while Subjects moved into Schedule's top bar and overflow menu), making Friends & Groups the main way to share timetables. Existing 0.7.0 share links are automatically migrated into friend sharing (when you have an owned link) and listed under From share links & files so accepting a friend invite adopts them without duplicates.
 - **Groups**: signed in, create groups (up to 30 members) and invite others with an encrypted link. Members can share their timetable (without rooms or notes) so Home and Week show when everyone or most of the group is free together. Leave or remove members, or delete a group at any time.

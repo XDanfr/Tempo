@@ -54,6 +54,8 @@
     <string name="settings_appearance">Appearance</string>
     <string name="settings_progress">Progress</string>
     <string name="settings_updates">Updates</string>
+    <string name="settings_whats_new">What\'s new</string>
+    <string name="settings_version_label">Version %1$s</string>
     <string name="settings_schedule">Dates and weeks</string>
     <string name="settings_hours">Day hours</string>
     <string name="settings_periods">Periods</string>
@@ -1049,6 +1051,8 @@
     <string name="about_tempo_version_axis">Tempo %1$s · Part of Axis</string>
     <string name="about_github_btn">Tempo on GitHub</string>
     <string name="whats_new_title">What\'s new in Tempo 0.8</string>
+    <string name="whats_new_title_version">What\'s new in Tempo %1$s</string>
+    <string name="whats_new_released_subtitle">Released %1$s · Android &amp; Web</string>
     <string name="whats_new_setup_account">Set up Tempo account</string>
     <string name="whats_new_maybe_later">Maybe later</string>
     <string name="whats_new_accounts_title">Tempo accounts</string>

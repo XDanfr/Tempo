@@ -54,6 +54,8 @@
     <string name="settings_appearance">外观</string>
     <string name="settings_progress">进度</string>
     <string name="settings_updates">更新</string>
+    <string name="settings_whats_new">更新日志</string>
+    <string name="settings_version_label">版本 %1$s</string>
     <string name="settings_schedule">日期与周次</string>
     <string name="settings_hours">每日时间段</string>
     <string name="settings_periods">节次</string>
@@ -1044,6 +1046,8 @@
     <string name="about_tempo_version_axis">Tempo %1$s · Axis 系列</string>
     <string name="about_github_btn">GitHub 上的 Tempo</string>
     <string name="whats_new_title">Tempo 0.8 新功能</string>
+    <string name="whats_new_title_version">Tempo %1$s 更新内容</string>
+    <string name="whats_new_released_subtitle">发布于 %1$s · Android 与网页版</string>
     <string name="whats_new_setup_account">设置 Tempo 账号</string>
     <string name="whats_new_maybe_later">以后再说</string>
     <string name="whats_new_accounts_title">Tempo 账号</string>
