@@ -214,8 +214,9 @@ internal suspend fun refreshWidgets(
         return
     }
 
-    val collection = TimetableRepository(context).collection.first()
-    val now = ZonedDateTime.now()
+    val collection = cc.xdan.tempo.showcase.ShowcaseHooks.session?.collection
+        ?: TimetableRepository(context).collection.first()
+    val now = cc.xdan.tempo.model.TempoClock.zonedDateTime()
     val fontScale = context.resources.configuration.fontScale
     var nextRefresh = now.plusDays(1).toInstant().toEpochMilli()
 

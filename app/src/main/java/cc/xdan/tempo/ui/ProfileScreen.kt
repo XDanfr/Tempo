@@ -90,6 +90,7 @@ import cc.xdan.tempo.design.subjectForeground
 import cc.xdan.tempo.i18n.labelRes
 import cc.xdan.tempo.i18n.weekdayShortRes
 import cc.xdan.tempo.model.ProgressMode
+import cc.xdan.tempo.model.TempoClock
 import cc.xdan.tempo.model.Timetable
 import cc.xdan.tempo.model.TimetableCollection
 import cc.xdan.tempo.model.minuteLabel
@@ -147,17 +148,28 @@ fun ProfileScreen(
     openSettings: (SettingsPage?) -> Unit,
 ) {
     val context = LocalContext.current
-    val today = remember { LocalDate.now() }
-    val unlocked = remember(timetable) { Achievements.unlocked(context) }
+    val showcaseSession = cc.xdan.tempo.showcase.ShowcaseHooks.session
+    val today = remember(TempoClock.revision) { TempoClock.localDate() }
+    val unlocked = remember(timetable, showcaseSession) {
+        showcaseSession?.unlockedAchievements ?: Achievements.unlocked(context)
+    }
     val summary = remember(timetable, today) { Progress.summary(timetable, today) }
     var showAllAchievements by rememberSaveable { mutableStateOf(false) }
     var editing by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf(profileName) }
-    val signedInAccount = remember(collection?.activeId) { cc.xdan.tempo.account.AccountStore.current(context) }
-    var headerHandle by remember(signedInAccount?.accountId) { mutableStateOf<String?>(null) }
+    val signedInAccount = remember(collection?.activeId, showcaseSession) {
+        showcaseSession?.account ?: cc.xdan.tempo.account.AccountStore.current(context)
+    }
+    var headerHandle by remember(signedInAccount?.accountId, showcaseSession) {
+        mutableStateOf(showcaseSession?.handle)
+    }
     var editingHeaderHandle by remember { mutableStateOf(false) }
     var handleSavedCallback by remember { mutableStateOf<((String) -> Unit)?>(null) }
-    LaunchedEffect(signedInAccount?.accountId) {
+    LaunchedEffect(signedInAccount?.accountId, showcaseSession) {
+        if (showcaseSession != null) {
+            headerHandle = showcaseSession.handle
+            return@LaunchedEffect
+        }
         val acc = signedInAccount ?: return@LaunchedEffect
         headerHandle = runCatching { cc.xdan.tempo.account.Accounts.myHandle(acc) }.getOrNull()
     }
@@ -603,8 +615,8 @@ private fun AllAchievementsDialog(
 /** How far along a countable achievement is, as (have, need); null for one-off actions. */
 fun achievementProgress(achievement: Achievement, timetable: Timetable): Pair<Int, Int>? = when (achievement) {
     Achievement.FULL_LIBRARY -> timetable.subjects.size to 5
-    Achievement.ON_A_ROLL -> Progress.summary(timetable, LocalDate.now()).bestStreak to 5
-    Achievement.LEVEL_THREE -> Progress.summary(timetable, LocalDate.now()).level to 3
+    Achievement.ON_A_ROLL -> Progress.summary(timetable, cc.xdan.tempo.model.TempoClock.localDate()).bestStreak to 5
+    Achievement.LEVEL_THREE -> Progress.summary(timetable, cc.xdan.tempo.model.TempoClock.localDate()).level to 3
     else -> null
 }
 
@@ -616,20 +628,28 @@ fun achievementProgress(achievement: Achievement, timetable: Timetable): Pair<In
 @Composable
 private fun AccountCard(profileName: String, timetable: Timetable, achievements: Int, collection: TimetableCollection?) {
     val context = LocalContext.current
+    val showcaseSession = cc.xdan.tempo.showcase.ShowcaseHooks.session
     val flow = rememberAccountFlow(profileName)
-    val account = flow.account
+    val account = showcaseSession?.account ?: flow.account
     var confirmDelete by remember { mutableStateOf(false) }
     var editingHandle by remember { mutableStateOf(false) }
     var managingSecurity by remember { mutableStateOf(false) }
-    var myHandle by remember(account?.accountId) { mutableStateOf<String?>(null) }
-    val level = remember(timetable) { if (timetable.progress == ProgressMode.STREAKS) Progress.summary(timetable, LocalDate.now()).level else 1 }
+    var myHandle by remember(account?.accountId, showcaseSession) { mutableStateOf(showcaseSession?.handle) }
+    val level = remember(timetable, cc.xdan.tempo.model.TempoClock.revision) {
+        if (timetable.progress == ProgressMode.STREAKS) Progress.summary(timetable, cc.xdan.tempo.model.TempoClock.localDate()).level else 1
+    }
     var profileVersion by remember { mutableIntStateOf(0) }
-    LaunchedEffect(account?.accountId) {
+    LaunchedEffect(account?.accountId, showcaseSession) {
+        if (showcaseSession != null) {
+            myHandle = showcaseSession.handle
+            return@LaunchedEffect
+        }
         val signedIn = account ?: return@LaunchedEffect
         myHandle = runCatching { cc.xdan.tempo.account.Accounts.myHandle(signedIn) }.getOrNull()
     }
     // Keep the encrypted profile current while signed in (name, level, achievements and the timetable friends see).
-    LaunchedEffect(account, profileName, level, achievements, profileVersion) {
+    LaunchedEffect(account, profileName, level, achievements, profileVersion, showcaseSession) {
+        if (showcaseSession != null) return@LaunchedEffect
         val signedIn = account ?: return@LaunchedEffect
         kotlinx.coroutines.delay(1_000)
         val link = (cc.xdan.tempo.account.FriendStore.migrateOwnedShare(context, collection) ?: cc.xdan.tempo.account.FriendStore.sharedTimetable(context))?.let { cc.xdan.tempo.share.ShareStore.owned(context, it)?.link }

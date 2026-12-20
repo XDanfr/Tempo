@@ -23,16 +23,28 @@ class MainActivity : ComponentActivity() {
     private var pendingTimetableId by mutableStateOf<String?>(null)
     private var openDestination by mutableStateOf<String?>(null)
     private var openScheduleDate by mutableStateOf<String?>(null)
+    private var openWeekView by mutableStateOf<Boolean?>(null)
 
     private fun handleIntent(intent: android.content.Intent?) {
         intent ?: return
+        val showcaseRequest = cc.xdan.tempo.showcase.ShowcaseHooks.handleIntent(applicationContext, intent)
+        if (showcaseRequest != null) {
+            showcaseRequest.openDestination?.let { dest ->
+                if (dest == "FRIENDS") openFriends = true
+                openDestination = dest
+            }
+            showcaseRequest.weekView?.let { openWeekView = it }
+            showcaseRequest.openScheduleDate?.let { openScheduleDate = it }
+            cc.xdan.tempo.widgets.WidgetRefresh.refreshNow(applicationContext)
+            return
+        }
         shareLinkOf(intent)?.let { shareIntent = it }
         inviteOf(intent)?.let { friendInvite = it }
         handleLinkOf(intent)?.let { handleRequest = it }
         groupInviteOf(intent)?.let { groupInvite = it }
         val destination = intent.getStringExtra("openDestination")
         if (destination == "FRIENDS") openFriends = true
-        if (destination == "NOW" || destination == "TIMETABLE") openDestination = destination
+        if (destination in setOf("NOW", "TIMETABLE", "MEETUPS", "YOU", "LIBRARY", "SETTINGS")) openDestination = destination
         intent.getStringExtra("openThreadId")?.let { openThreadId = it }
         intent.getStringExtra("widgetTimetableId")?.takeIf { it.isNotBlank() }?.let { pendingTimetableId = it }
         intent.getStringExtra("openScheduleDate")?.takeIf { it.isNotBlank() }?.let { openScheduleDate = it }
@@ -55,16 +67,23 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        cc.xdan.tempo.account.AccountStore.restore(this)
-        cc.xdan.tempo.account.FriendNotifications.ensureScheduled(applicationContext)
+        if (savedInstanceState == null) handleIntent(intent)
+        if (!cc.xdan.tempo.showcase.ShowcaseHooks.isActive) {
+            cc.xdan.tempo.account.AccountStore.restore(this)
+            cc.xdan.tempo.account.FriendNotifications.ensureScheduled(applicationContext)
+        }
         enableEdgeToEdge()
         val repository = TimetableRepository(applicationContext)
-        if (savedInstanceState == null) handleIntent(intent)
         setContent {
+            val showcaseSession = cc.xdan.tempo.showcase.ShowcaseHooks.session
             val model: TempoViewModel = viewModel(factory = object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T = TempoViewModel(repository) as T
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    TempoViewModel(repository, showcaseSession?.collection) as T
             })
+            LaunchedEffect(showcaseSession) {
+                model.setShowcaseCollection(showcaseSession?.collection)
+            }
             TempoApp(
                 model = model,
                 openFriends = openFriends,
@@ -75,6 +94,8 @@ class MainActivity : ComponentActivity() {
                 onOpenedDestination = { openDestination = null },
                 openScheduleDate = openScheduleDate,
                 onOpenedScheduleDate = { openScheduleDate = null },
+                openWeekView = openWeekView,
+                onOpenedWeekView = { openWeekView = null },
                 pendingTimetableId = pendingTimetableId,
             )
             val current by model.state.collectAsStateWithLifecycle()

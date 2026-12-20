@@ -21,7 +21,7 @@ fun DateNavigation(date: LocalDate, select: (LocalDate) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = { select(date.minusWeeks(1)) }) { Icon(Icons.Outlined.ChevronLeft, stringResource(R.string.date_nav_prev_week)) }
         TextButton(onClick = { choosing = true }, modifier = Modifier.weight(1f)) { Text(friendlyDate(date)) }
-        TextButton(onClick = { select(LocalDate.now()) }) { Text(stringResource(R.string.action_today)) }
+        TextButton(onClick = { select(cc.xdan.tempo.model.TempoClock.localDate()) }) { Text(stringResource(R.string.action_today)) }
         IconButton(onClick = { select(date.plusWeeks(1)) }) { Icon(Icons.Outlined.ChevronRight, stringResource(R.string.date_nav_next_week)) }
     }
     if (choosing) DateSelectionDialog(date, { choosing = false }, select)

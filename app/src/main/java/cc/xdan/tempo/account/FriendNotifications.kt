@@ -31,6 +31,7 @@ object FriendNotifications {
     fun prefs(context: Context) = context.getSharedPreferences("friend-notifications", Context.MODE_PRIVATE)
 
     fun ensureScheduled(context: Context) {
+        if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return
         runCatching {
             val work = WorkManager.getInstance(context)
             if (AccountStore.current(context)?.vaultKey != null) {

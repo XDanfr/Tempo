@@ -49,6 +49,16 @@ android {
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
     }
+    sourceSets {
+        getByName("debug") {
+            java.srcDir("src/showcase/java")
+            kotlin.srcDir("src/showcase/java")
+        }
+        getByName("qa") {
+            java.srcDir("src/showcase/java")
+            kotlin.srcDir("src/showcase/java")
+        }
+    }
     testOptions.unitTests.isIncludeAndroidResources = true
     packaging {
         resources {

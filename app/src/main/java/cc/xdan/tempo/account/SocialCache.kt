@@ -37,6 +37,7 @@ object SocialCache {
      * old-server tolerant; it never fails the refresh itself.
      */
     suspend fun refresh(context: Context, account: SignedIn, profileName: String? = null): SocialSnapshot {
+        cc.xdan.tempo.showcase.ShowcaseHooks.session?.socialSnapshot?.let { return it }
         suspend fun fetch(): Pair<Accounts.Friends, List<Accounts.Group>> = coroutineScope {
             val friendsJob = async { Accounts.friends(account, FriendStore.keys(context)) }
             val groupsJob = async { Accounts.groups(account, GroupStore.keys(context)) }

@@ -129,8 +129,9 @@ fun HomeScreen(
     val blocks = remember(timetable, today) { ScheduleResolver.resolve(timetable, today) }
     val shared = remember(timetable, people, today) { if (people.isEmpty()) emptyList() else sharedFrees(timetable, people, today) }
 
-    val account = remember(profileName) { AccountStore.current(context) }
-    val snapshot = account?.takeIf { it.vaultKey != null }?.let { SocialCache.forAccount(it.accountId) }
+    val showcaseSession = cc.xdan.tempo.showcase.ShowcaseHooks.session
+    val account = showcaseSession?.account ?: remember(profileName) { AccountStore.current(context) }
+    val snapshot = showcaseSession?.socialSnapshot ?: account?.takeIf { it.vaultKey != null }?.let { SocialCache.forAccount(it.accountId) }
     val favouriteIds = remember(snapshot, people) { FriendStore.favourites(context) }
     val threadMap = ChatClient.threads.toMap()
     val allActivePins = remember(threadMap) {

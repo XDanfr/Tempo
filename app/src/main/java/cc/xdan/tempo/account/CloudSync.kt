@@ -82,6 +82,7 @@ object CloudSync {
      * nothing is uploaded when nothing changed. Returns true when the collection was replaced from the cloud.
      */
     suspend fun sync(context: Context): Boolean = lock.withLock {
+        if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return@withLock false
         val account = AccountStore.current(context)?.takeIf { it.vaultKey != null } ?: return@withLock false
         val key = account.vaultKey!!
         val repository = TimetableRepository(context)

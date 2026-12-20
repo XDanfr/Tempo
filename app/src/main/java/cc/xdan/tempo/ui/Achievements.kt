@@ -99,7 +99,7 @@ object Achievements {
         val active = collection.active
         val people = collection.timetables.filter { it.id != collection.activeId && it.timetable.person != null }
             .map { it.timetable.person!! to it.timetable }
-        val today = LocalDate.now()
+        val today = TempoClock.localDate()
         val summary = if (collection.progressMode == ProgressMode.STREAKS && active.person == null) Progress.summary(active.copy(bonusXp = xp(context)), today) else null
         return buildSet {
             if (mine.any { it.onboarded }) add(Achievement.FIRST_TIMETABLE)

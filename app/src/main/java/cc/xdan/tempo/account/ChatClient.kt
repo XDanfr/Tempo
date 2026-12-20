@@ -48,6 +48,7 @@ object ChatClient {
 
     /** Fetches encrypted messages for [threadId] newer than the cached latest message. */
     suspend fun fetch(context: Context, account: SignedIn, threadId: String, key: String? = threadKey(context, account, threadId)): List<ChatMessage> {
+        if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return threads[threadId].orEmpty()
         if (key == null) return threads[threadId].orEmpty()
         val cached = threads[threadId].orEmpty()
         val after = cached.maxOfOrNull { it.createdAt } ?: 0L
@@ -106,6 +107,7 @@ object ChatClient {
 
     /** Refreshes all visible groups & DM threads in the social snapshot so Home, Meet-ups, and notifications stay current. */
     suspend fun refreshAll(context: Context, account: SignedIn, snapshot: SocialSnapshot) {
+        if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return
         snapshot.groups.forEach { group ->
             runCatching { fetch(context, account, group.id) }
         }
@@ -116,7 +118,7 @@ object ChatClient {
     }
 
     /** Resolves currently active meet-up pins in [messages] (or all cached threads) with RSVP counts and clears folded in. */
-    fun activePins(messages: List<ChatMessage>, nowMs: Long = System.currentTimeMillis()): List<ActivePin> {
+    fun activePins(messages: List<ChatMessage>, nowMs: Long = cc.xdan.tempo.model.TempoClock.millis()): List<ActivePin> {
         val clearedPinIds = messages
             .filter { it.payload.type == "pin_clear" && it.payload.replyToPinId != null }
             .mapNotNull { it.payload.replyToPinId }
