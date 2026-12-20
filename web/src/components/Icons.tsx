@@ -22,7 +22,7 @@ export function CalendarIcon({ size = 22, filled = false }: IconProps) {
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
       <rect x="3" y="5" width="18" height="16" rx="3" fill={filled ? "currentColor" : "none"} />
       <path d="M8 3v4M16 3v4" />
-      <path d="M3 10h18" stroke={filled ? "var(--md-sys-color-secondary-container, #1c2817)" : "currentColor"} />
+      <path d="M3 10h18" stroke={filled ? "var(--md-sys-color-secondary-container)" : "currentColor"} />
     </svg>
   );
 }
@@ -33,7 +33,7 @@ export function ExploreIcon({ size = 22, filled = false }: IconProps) {
       <circle cx="12" cy="12" r="9.2" />
       <polygon
         points="15.8,8.2 13.7,13.7 8.2,15.8 10.3,10.3"
-        fill={filled ? "var(--md-sys-color-secondary-container, #1c2817)" : "currentColor"}
+        fill={filled ? "var(--md-sys-color-secondary-container)" : "currentColor"}
         stroke="none"
       />
     </svg>
@@ -48,7 +48,7 @@ export function LocationPinIcon({ size = 22, filled = false }: IconProps) {
         cx="12"
         cy="10"
         r="2.4"
-        fill={filled ? "var(--md-sys-color-secondary-container, #1c2817)" : "none"}
+        fill={filled ? "var(--md-sys-color-secondary-container)" : "none"}
         stroke={filled ? "none" : "currentColor"}
       />
     </svg>

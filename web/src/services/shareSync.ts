@@ -10,6 +10,7 @@ import {
 } from "../core/crypto";
 import { removeTimetableFromCollection, Timetable, TimetableCollection, updateTimetableInCollection } from "../core/model";
 import { getTempoDb, updateCollectionAtomic } from "../storage/db";
+import { isDemoModeActive } from "../demo/demoMode";
 import { ApiError, apiRequest, throwApiError } from "./api";
 import {
   getRawStoreMeta,
@@ -69,11 +70,13 @@ export function parseFollowedShare(raw: string | undefined | null): FollowedShar
 
 export const ShareStore = {
   async getOwned(timetableId: string): Promise<OwnedShare | null> {
+    if (isDemoModeActive()) return null;
     const db = await getTempoDb();
     return parseOwnedShare(await db.get("shares", `own:${timetableId}`));
   },
 
   async saveOwned(timetableId: string, share: OwnedShare): Promise<void> {
+    if (isDemoModeActive()) return;
     const db = await getTempoDb();
     const key = `own:${timetableId}`;
     await db.put("shares", encodeOwnedShare(share), key);
@@ -81,6 +84,7 @@ export const ShareStore = {
   },
 
   async forgetOwned(timetableId: string): Promise<void> {
+    if (isDemoModeActive()) return;
     const db = await getTempoDb();
     const key = `own:${timetableId}`;
     await db.delete("shares", key);
@@ -89,6 +93,7 @@ export const ShareStore = {
   },
 
   async allOwned(): Promise<Record<string, OwnedShare>> {
+    if (isDemoModeActive()) return {};
     const db = await getTempoDb();
     const keys = await db.getAllKeys("shares");
     const out: Record<string, OwnedShare> = {};
@@ -101,16 +106,19 @@ export const ShareStore = {
   },
 
   async getUploadedHash(timetableId: string): Promise<string | undefined> {
+    if (isDemoModeActive()) return undefined;
     const db = await getTempoDb();
     return db.get("shares", `hash:${timetableId}`);
   },
 
   async setUploadedHash(timetableId: string, hash: string): Promise<void> {
+    if (isDemoModeActive()) return;
     const db = await getTempoDb();
     await db.put("shares", hash, `hash:${timetableId}`);
   },
 
   async follow(timetableId: string, link: ShareLink, rev = 0): Promise<void> {
+    if (isDemoModeActive()) return;
     const db = await getTempoDb();
     const key = `follow:${timetableId}`;
     await db.put("shares", encodeFollowedShare(link, rev), key);
@@ -118,6 +126,7 @@ export const ShareStore = {
   },
 
   async unfollow(timetableId: string): Promise<void> {
+    if (isDemoModeActive()) return;
     const db = await getTempoDb();
     const key = `follow:${timetableId}`;
     await db.delete("shares", key);
@@ -125,6 +134,7 @@ export const ShareStore = {
   },
 
   async followed(): Promise<Record<string, FollowedShare>> {
+    if (isDemoModeActive()) return {};
     const db = await getTempoDb();
     const keys = await db.getAllKeys("shares");
     const out: Record<string, FollowedShare> = {};

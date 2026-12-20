@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
-import { addDaysIso, collectionOwnAppearance, displayDate, isoDayOfWeek, minuteLabel, todayIsoLocal } from "../core/model";
+import { addDaysIso, collectionOwnAppearance, displayDate, isoDayOfWeek, minuteLabel, selectedPreset, todayIsoLocal } from "../core/model";
 import { compareTimetablesDate, scheduleLanes, ScheduleResolver } from "../core/schedule";
-import { argbToHex, breakAccentArgb, subjectForeground, subjectOutline } from "../design/theme";
+import { argbToHex, breakAccentArgb, subjectForeground, subjectOutline, themeSurfaceArgb } from "../design/theme";
 import { useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
 import { SegmentedChoiceGroup } from "../components/AccessibleControls";
@@ -29,7 +29,7 @@ export function ComparisonScreen({ navigate: _navigate }: { navigate: (to: strin
     (appearance?.mode === "SYSTEM" &&
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-color-scheme: dark)").matches);
-  const surfaceArgb = isDark ? 0xff11160f : 0xfff8faf6;
+  const surfaceArgb = themeSurfaceArgb(appearance ? selectedPreset(appearance) : "FOREST", isDark);
 
   const chosen = useMemo(
     () => tables.filter((t) => selectedIds.includes(t.id)),

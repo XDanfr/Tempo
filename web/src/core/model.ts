@@ -234,14 +234,24 @@ export function daysBetweenIso(startIso: string, endIso: string): number {
   return Math.round((parseIsoDateUtcMs(endIso) - parseIsoDateUtcMs(startIso)) / MS_PER_DAY);
 }
 
-export function todayIsoLocal(now: Date = new Date()): string {
+let fixedNowMs: number | null = null;
+
+export function setFixedNow(date: Date | null): void {
+  fixedNowMs = date && !Number.isNaN(date.getTime()) ? date.getTime() : null;
+}
+
+export function getNow(): Date {
+  return fixedNowMs !== null ? new Date(fixedNowMs) : new Date();
+}
+
+export function todayIsoLocal(now: Date = getNow()): string {
   const y = String(now.getFullYear()).padStart(4, "0");
   const m = String(now.getMonth() + 1).padStart(2, "0");
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
 
-export function currentMinuteLocal(now: Date = new Date()): number {
+export function currentMinuteLocal(now: Date = getNow()): number {
   return now.getHours() * 60 + now.getMinutes();
 }
 

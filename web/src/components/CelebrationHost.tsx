@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ACHIEVEMENT_UNLOCKED_EVENT, ACHIEVEMENT_XP, ACHIEVEMENTS, AchievementId, achievementBonusXp } from "../core/achievements";
 import { Progress } from "../core/schedule";
+import { hexToArgb, subjectForeground } from "../design/theme";
 import { localizedAchievementTitle, useI18n } from "../i18n";
 import { avatarPastelColour, ScallopedBadge, TrophyIcon } from "./Icons";
 
@@ -126,9 +127,14 @@ function UnlockedCard({ item }: { item: Extract<Celebration, { kind: "unlocked" 
         </div>
       ) : (
         <div className="tempo-celebration-row tempo-celebration-fade">
-          <ScallopedBadge size={44} fill={avatarPastelColour(def?.title ?? item.id)} color="#10140e">
-            <TrophyIcon size={20} />
-          </ScallopedBadge>
+          {(() => {
+            const fill = avatarPastelColour(def?.title ?? item.id);
+            return (
+              <ScallopedBadge size={44} fill={fill} color={subjectForeground(hexToArgb(fill))}>
+                <TrophyIcon size={20} />
+              </ScallopedBadge>
+            );
+          })()}
           <div>
             <div className="tempo-celebration-label">
               {item.xpAfter != null ? t("wy_achievement_unlocked_xp", { xp: ACHIEVEMENT_XP }) : t("wy_achievement_unlocked")}

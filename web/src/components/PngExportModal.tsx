@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { displayDate, minuteLabel, ThemeMode, ThemePreset, Timetable } from "../core/model";
 import { ImagePrivacy, scheduleImagePlan } from "../core/schedule";
-import { argbToHex, presetColorScheme, subjectForeground, subjectOutline } from "../design/theme";
+import { argbToHex, hexToArgb, presetColorScheme, subjectForeground, subjectOutline } from "../design/theme";
 import { TranslationKey, useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
 import { SegmentedChoiceGroup, TempoSwitchRow } from "./AccessibleControls";
@@ -52,8 +52,9 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
     if (open) {
       setExportDate(dateIso);
       setPreset(timetable.appearance.preset);
+      setThemeMode(timetable.appearance.mode);
     }
-  }, [open, dateIso, timetable.appearance.preset]);
+  }, [open, dateIso, timetable.appearance.preset, timetable.appearance.mode]);
 
   const plan = useMemo(
     () => scheduleImagePlan(timetable, exportDate, week, width, privacy),
@@ -62,102 +63,127 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
+    let urlToRevoke: string | null = null;
+
     const systemDark = typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
     const dark = themeMode === "DARK" || (themeMode === "SYSTEM" && systemDark);
     const scheme = presetColorScheme(preset, dark);
-    const surfaceArgb = dark ? 0xff11160f : 0xfff8faf6;
+    const surfaceArgb = hexToArgb(scheme.surfaceContainerLow);
 
-    const pad = Math.round(width * 0.045);
-    const headerH = 74;
-    const dayHeaderH = 38;
-    const rowH = 54;
-    const rowGap = 8;
-    const dayGap = 20;
+    const drawCanvas = () => {
+      if (cancelled) return;
+      const pad = Math.round(width * 0.045);
+      const headerH = 74;
+      const dayHeaderH = 38;
+      const rowH = 54;
+      const rowGap = 8;
+      const dayGap = 20;
 
-    let totalHeight = pad * 2 + headerH;
-    for (const d of plan.days) {
-      totalHeight += dayHeaderH + Math.max(1, d.rows.length) * (rowH + rowGap) + dayGap;
-    }
+      let totalHeight = pad * 2 + headerH;
+      for (const d of plan.days) {
+        totalHeight += dayHeaderH + Math.max(1, d.rows.length) * (rowH + rowGap) + dayGap;
+      }
 
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = totalHeight;
-    setDimensions({ w: width, h: totalHeight });
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = totalHeight;
+      setDimensions({ w: width, h: totalHeight });
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
 
-    ctx.fillStyle = scheme.background;
-    ctx.fillRect(0, 0, width, totalHeight);
+      ctx.fillStyle = scheme.background;
+      ctx.fillRect(0, 0, width, totalHeight);
 
-    ctx.fillStyle = scheme.onBackground;
-    ctx.font = `700 ${Math.round(width * 0.032)}px Outfit, system-ui, sans-serif`;
-    ctx.fillText(plan.title, pad, pad + 34);
-    ctx.fillStyle = scheme.onSurfaceVariant;
-    ctx.font = `500 ${Math.round(width * 0.018)}px Outfit, system-ui, sans-serif`;
-    ctx.fillText(week ? t("export_week_of", { date: displayDate(plan.days[0].date) }) : displayDate(exportDate), pad, pad + 60);
+      ctx.fillStyle = scheme.onBackground;
+      ctx.font = `700 ${Math.round(width * 0.032)}px Outfit, system-ui, sans-serif`;
+      ctx.fillText(plan.title, pad, pad + 34);
+      ctx.fillStyle = scheme.onSurfaceVariant;
+      ctx.font = `500 ${Math.round(width * 0.018)}px Outfit, system-ui, sans-serif`;
+      ctx.fillText(week ? t("export_week_of", { date: displayDate(plan.days[0].date) }) : displayDate(exportDate), pad, pad + 60);
 
-    let y = pad + headerH;
-    const contentW = width - pad * 2;
-    const drawRoundRect = (x: number, ry: number, w: number, h: number, r: number) => {
-      ctx.beginPath();
-      ctx.roundRect(x, ry, w, h, r);
+      let y = pad + headerH;
+      const contentW = width - pad * 2;
+      const drawRoundRect = (x: number, ry: number, w: number, h: number, r: number) => {
+        ctx.beginPath();
+        ctx.roundRect(x, ry, w, h, r);
+      };
+
+      for (const day of plan.days) {
+        ctx.fillStyle = scheme.primary;
+        ctx.font = `700 ${Math.round(width * 0.02)}px Outfit, system-ui, sans-serif`;
+        ctx.fillText(displayDate(day.date), pad, y + 24);
+        y += dayHeaderH;
+
+        if (day.rows.length === 0) {
+          ctx.fillStyle = scheme.onSurfaceVariant;
+          ctx.font = `500 ${Math.round(width * 0.017)}px Outfit, system-ui, sans-serif`;
+          ctx.fillText(t("home_nothing_scheduled"), pad, y + 28);
+          y += rowH + rowGap;
+        } else {
+          for (const row of day.rows) {
+            drawRoundRect(pad, y, contentW, rowH, 16);
+            if (row.colour !== null && !row.outlined) {
+              ctx.fillStyle = argbToHex(row.colour);
+              ctx.fill();
+              ctx.fillStyle = subjectForeground(row.colour);
+            } else {
+              ctx.fillStyle = scheme.surfaceContainerLow;
+              ctx.fill();
+              ctx.strokeStyle = row.colour !== null ? subjectOutline(row.colour, surfaceArgb) : scheme.outlineVariant;
+              ctx.lineWidth = 2;
+              ctx.stroke();
+              ctx.fillStyle = scheme.onSurface;
+            }
+
+            ctx.font = `700 ${Math.round(width * 0.019)}px Outfit, system-ui, sans-serif`;
+            const label = row.location ? `${row.title} · ${row.location}` : row.title;
+            ctx.fillText(label, pad + 18, y + 32);
+
+            const timeStr = `${minuteLabel(row.time.start)}–${minuteLabel(row.time.end)}`;
+            ctx.font = `600 ${Math.round(width * 0.016)}px Outfit, system-ui, sans-serif`;
+            const tw = ctx.measureText(timeStr).width;
+            ctx.fillText(timeStr, pad + contentW - tw - 18, y + 32);
+
+            y += rowH + rowGap;
+          }
+        }
+        y += dayGap;
+      }
+
+      canvas.toBlob((blob) => {
+        if (!blob) return;
+        const nextUrl = URL.createObjectURL(blob);
+        if (cancelled) {
+          URL.revokeObjectURL(nextUrl);
+          return;
+        }
+        setPngBlob(blob);
+        urlToRevoke = nextUrl;
+        setPreviewUrl(nextUrl);
+      }, "image/png");
     };
 
-    for (const day of plan.days) {
-      ctx.fillStyle = scheme.primary;
-      ctx.font = `700 ${Math.round(width * 0.02)}px Outfit, system-ui, sans-serif`;
-      ctx.fillText(displayDate(day.date), pad, y + 24);
-      y += dayHeaderH;
-
-      if (day.rows.length === 0) {
-        ctx.fillStyle = scheme.onSurfaceVariant;
-        ctx.font = `500 ${Math.round(width * 0.017)}px Outfit, system-ui, sans-serif`;
-        ctx.fillText(t("home_nothing_scheduled"), pad, y + 28);
-        y += rowH + rowGap;
-      } else {
-        for (const row of day.rows) {
-          drawRoundRect(pad, y, contentW, rowH, 16);
-          if (row.colour !== null && !row.outlined) {
-            ctx.fillStyle = argbToHex(row.colour);
-            ctx.fill();
-            ctx.fillStyle = subjectForeground(row.colour);
-          } else {
-            ctx.fillStyle = scheme.surfaceContainerLow;
-            ctx.fill();
-            ctx.strokeStyle = row.colour !== null ? subjectOutline(row.colour, surfaceArgb) : scheme.outlineVariant;
-            ctx.lineWidth = 2;
-            ctx.stroke();
-            ctx.fillStyle = scheme.onSurface;
+    const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+    if (!fonts) {
+      drawCanvas();
+    } else {
+      void (async () => {
+        try {
+          await fonts.ready;
+          if (typeof fonts.load === "function") {
+            await Promise.allSettled([
+              fonts.load('500 16px "Outfit"'),
+              fonts.load('600 16px "Outfit"'),
+              fonts.load('700 16px "Outfit"'),
+            ]);
           }
-
-          ctx.font = `700 ${Math.round(width * 0.019)}px Outfit, system-ui, sans-serif`;
-          const label = row.location ? `${row.title} · ${row.location}` : row.title;
-          ctx.fillText(label, pad + 18, y + 32);
-
-          const timeStr = `${minuteLabel(row.time.start)}–${minuteLabel(row.time.end)}`;
-          ctx.font = `600 ${Math.round(width * 0.016)}px Outfit, system-ui, sans-serif`;
-          const tw = ctx.measureText(timeStr).width;
-          ctx.fillText(timeStr, pad + contentW - tw - 18, y + 32);
-
-          y += rowH + rowGap;
+        } catch {
+          // Proceed with drawing if font API rejects
         }
-      }
-      y += dayGap;
+        drawCanvas();
+      })();
     }
-
-    let cancelled = false;
-    let urlToRevoke: string | null = null;
-    canvas.toBlob((blob) => {
-      if (!blob) return;
-      const nextUrl = URL.createObjectURL(blob);
-      if (cancelled) {
-        URL.revokeObjectURL(nextUrl);
-        return;
-      }
-      setPngBlob(blob);
-      urlToRevoke = nextUrl;
-      setPreviewUrl(nextUrl);
-    }, "image/png");
 
     return () => {
       cancelled = true;

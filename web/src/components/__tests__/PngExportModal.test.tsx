@@ -195,4 +195,85 @@ describe("PngExportModal", () => {
     expect(anchorClickSpy).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it("awaits document.fonts.ready and loads Outfit 500/600/700 before drawing, cancelling if unmounted early", async () => {
+    const timetable = createTimetable({ name: "My Timetable" });
+    let resolveReady!: () => void;
+    const readyPromise = new Promise<void>((r) => {
+      resolveReady = r;
+    });
+    const loadSpy = vi.fn().mockResolvedValue([]);
+    const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
+    Object.defineProperty(document, "fonts", {
+      configurable: true,
+      value: { ready: readyPromise, load: loadSpy },
+    });
+
+    try {
+      act(() => {
+        root.render(
+          <PngExportModal
+            open={true}
+            timetable={timetable}
+            dateIso="2026-05-04"
+            onClose={() => undefined}
+          />,
+        );
+      });
+
+      // Has not drawn yet while document.fonts.ready is pending
+      expect(toBlobCallbacks.length).toBe(0);
+
+      await act(async () => {
+        resolveReady();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(loadSpy).toHaveBeenCalledWith('500 16px "Outfit"');
+      expect(loadSpy).toHaveBeenCalledWith('600 16px "Outfit"');
+      expect(loadSpy).toHaveBeenCalledWith('700 16px "Outfit"');
+      expect(toBlobCallbacks.length).toBe(1);
+
+      // Now test cancellation before ready resolves
+      toBlobCallbacks = [];
+      let resolveSecondReady!: () => void;
+      const secondReady = new Promise<void>((r) => {
+        resolveSecondReady = r;
+      });
+      Object.defineProperty(document, "fonts", {
+        configurable: true,
+        value: { ready: secondReady, load: loadSpy },
+      });
+
+      act(() => {
+        root.render(
+          <PngExportModal
+            open={true}
+            timetable={timetable}
+            dateIso="2026-05-05"
+            onClose={() => undefined}
+          />,
+        );
+      });
+
+      act(() => {
+        root.unmount();
+      });
+
+      await act(async () => {
+        resolveSecondReady();
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      expect(toBlobCallbacks.length).toBe(0);
+    } finally {
+      if (originalFonts) {
+        Object.defineProperty(document, "fonts", originalFonts);
+      } else {
+        delete (document as { fonts?: unknown }).fonts;
+      }
+    }
+  });
 });

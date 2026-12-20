@@ -10,12 +10,15 @@ import {
   ProgressMode,
   removeTimetableFromCollection,
   selectTimetableInCollection,
+  setFixedNow,
   Timetable,
   TimetableCollection,
   todayIsoLocal,
   updateTimetableInCollection,
+  validateCollection,
 } from "../core/model";
-import { recordAchievementEvent } from "../core/achievements";
+import { recordAchievementEvent, resetDemoAchievements } from "../core/achievements";
+import { buildDemoCollection, DemoVariant, parseDemoQuery, setDemoModeActive } from "../demo/demoMode";
 import { ensureCrossTabChannel, onCrossTabEvent } from "../storage/crossTab";
 import { readCollection, requestPersistentStorage, updateCollectionAtomic } from "../storage/db";
 
@@ -26,6 +29,8 @@ export type Feedback =
 
 interface TempoStoreState {
   ready: boolean;
+  demoMode: boolean;
+  demoVariant: DemoVariant | null;
   collection: TimetableCollection | null;
   error: string | null;
   feedback: Feedback | null;
@@ -86,6 +91,25 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
     transform: (current: TimetableCollection) => TimetableCollection,
   ): Promise<void> {
     try {
+      if (get().demoMode) {
+        const beforeSnap = get().collection;
+        if (!beforeSnap) return;
+        const afterSnap = transform(beforeSnap);
+        validateCollection(afterSnap);
+        const changed = history.record(beforeSnap, afterSnap, label);
+        set({
+          collection: afterSnap,
+          canUndo: history.canUndo,
+          canRedo: history.canRedo,
+          undoLabel: history.undoLabel,
+          redoLabel: history.redoLabel,
+          feedback:
+            changed && label !== null
+              ? { kind: "changed", id: ++feedbackCounter, label, revision: history.revision }
+              : get().feedback,
+        });
+        return;
+      }
       let beforeSnap: TimetableCollection | null = null;
       const afterSnap = await updateCollectionAtomic((prev) => {
         beforeSnap = prev;
@@ -110,6 +134,8 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
 
   return {
     ready: false,
+    demoMode: false,
+    demoVariant: null,
     collection: null,
     error: null,
     feedback: null,
@@ -125,13 +151,31 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
     immersiveThread: false,
 
     async init() {
-      ensureCrossTabChannel();
       if (get().ready) return;
       if (initPromise) return initPromise;
       const run = (async () => {
         try {
+          const search = typeof window !== "undefined" ? window.location.search : "";
+          const demoConfig = parseDemoQuery(search);
+          if (demoConfig) {
+            setDemoModeActive(true);
+            setFixedNow(demoConfig.fixedTime ?? null);
+            resetDemoAchievements();
+            const col = buildDemoCollection(demoConfig);
+            set({
+              ready: true,
+              demoMode: true,
+              demoVariant: demoConfig.variant,
+              collection: col,
+              selectedDate: todayIsoLocal(),
+            });
+            return;
+          }
+          ensureCrossTabChannel();
+          setDemoModeActive(false);
+          setFixedNow(null);
           const col = await readCollection();
-          set({ ready: true, collection: col });
+          set({ ready: true, demoMode: false, demoVariant: null, collection: col });
           void requestPersistentStorage();
         } catch (e) {
           set({
@@ -147,6 +191,7 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
     },
 
     async refreshFromDb() {
+      if (get().demoMode) return;
       const col = await readCollection();
       const current = get().collection;
       if (!deepEqual(current, col)) {
@@ -260,7 +305,7 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
       try {
         let applied = false;
         let label: string | null = null;
-        const afterSnap = await updateCollectionAtomic((prev) => {
+        const applyUndo = (prev: TimetableCollection): TimetableCollection => {
           if (expectedRevision !== undefined && expectedRevision !== history.revision) {
             return prev;
           }
@@ -269,7 +314,15 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
           label = history.didUndo(prev);
           applied = true;
           return target;
-        });
+        };
+        let afterSnap: TimetableCollection;
+        if (get().demoMode) {
+          const current = get().collection;
+          if (!current) return;
+          afterSnap = applyUndo(current);
+        } else {
+          afterSnap = await updateCollectionAtomic(applyUndo);
+        }
         if (!applied) return;
         recordAchievementEvent("SECOND_THOUGHTS");
         set({
@@ -294,7 +347,7 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
       try {
         let applied = false;
         let label: string | null = null;
-        const afterSnap = await updateCollectionAtomic((prev) => {
+        const applyRedo = (prev: TimetableCollection): TimetableCollection => {
           if (expectedRevision !== undefined && expectedRevision !== history.revision) {
             return prev;
           }
@@ -303,7 +356,15 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
           label = history.didRedo(prev);
           applied = true;
           return target;
-        });
+        };
+        let afterSnap: TimetableCollection;
+        if (get().demoMode) {
+          const current = get().collection;
+          if (!current) return;
+          afterSnap = applyRedo(current);
+        } else {
+          afterSnap = await updateCollectionAtomic(applyRedo);
+        }
         if (!applied) return;
         set({
           collection: afterSnap,
@@ -370,6 +431,9 @@ export function resetTempoStoreForTests(): void {
   history = new ChangeHistory<TimetableCollection>(50);
   feedbackCounter = 0;
   initPromise = null;
+  setDemoModeActive(false);
+  setFixedNow(null);
+  resetDemoAchievements();
   useTempoStore.setState(
     {
       ...useTempoStore.getInitialState(),
@@ -382,7 +446,7 @@ export function resetTempoStoreForTests(): void {
 onCrossTabEvent((event) => {
   if (event.type === "collection-updated" || event.type === "sync-completed") {
     const state = useTempoStore.getState();
-    if (state.ready) {
+    if (state.ready && !state.demoMode) {
       void state.refreshFromDb().catch(() => undefined);
     }
   }

@@ -30,6 +30,15 @@ export function argbToHex(argb: number): string {
   return "#" + rgb.toString(16).padStart(6, "0");
 }
 
+export function hexToArgb(hex: string): number {
+  const clean = hex.startsWith("#") ? hex.slice(1) : hex;
+  return Number.parseInt("ff" + clean, 16) >>> 0;
+}
+
+export function themeSurfaceArgb(preset: ThemePreset, dark: boolean): number {
+  return hexToArgb(presetColorScheme(preset, dark).surfaceContainerLow);
+}
+
 function argbToRgb(argb: number): [number, number, number] {
   const u = argb >>> 0;
   return [(u >> 16) & 0xff, (u >> 8) & 0xff, u & 0xff];
@@ -300,6 +309,8 @@ export function applyTempoTheme(
       : { xs: "8px", sm: "12px", md: "16px", lg: "20px", xl: "24px" };
 
   for (const el of targets) {
+    el.style.setProperty("--md-ref-typeface-brand", "var(--tempo-font)");
+    el.style.setProperty("--md-ref-typeface-plain", "var(--tempo-font)");
     el.style.setProperty("--tempo-shape-xs", shapes.xs);
     el.style.setProperty("--tempo-shape-sm", shapes.sm);
     el.style.setProperty("--tempo-shape-md", shapes.md);

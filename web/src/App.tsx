@@ -38,6 +38,7 @@ import { SettingsScreen } from "./screens/SettingsScreen";
 import { ShareViewScreen } from "./screens/ShareViewScreen";
 import { TimetableScreen } from "./screens/TimetableScreen";
 import { YouScreen } from "./screens/YouScreen";
+import { parseDemoQuery } from "./demo/demoMode";
 import { useAccountStore } from "./state/accountStore";
 import { useTempoStore } from "./state/store";
 
@@ -62,6 +63,7 @@ export function App() {
   const [location, setLocation] = useLocation();
   const {
     ready,
+    demoMode,
     collection,
     error,
     dismissError,
@@ -105,27 +107,30 @@ export function App() {
 
   useEffect(() => {
     void init();
-    void restore();
+    const search = typeof window !== "undefined" ? window.location.search : "";
+    if (!parseDemoQuery(search)) {
+      void restore();
+    }
   }, [init, restore]);
 
   // Initial sync once local store & account session are restored
   useEffect(() => {
-    if (!ready || !accountReady) return;
+    if (demoMode || !ready || !accountReady) return;
     void syncNow(true);
-  }, [ready, accountReady, syncNow]);
+  }, [demoMode, ready, accountReady, syncNow]);
 
   // 15-second debounced cloud & owned-share sync after collection edits
   useEffect(() => {
-    if (!ready || !accountReady || !collection) return;
+    if (demoMode || !ready || !accountReady || !collection) return;
     const timer = window.setTimeout(() => {
       void syncNow(true);
     }, 15_000);
     return () => window.clearTimeout(timer);
-  }, [collection, ready, accountReady, syncNow]);
+  }, [demoMode, collection, ready, accountReady, syncNow]);
 
   // Sync on tab foreground and network reconnect
   useEffect(() => {
-    if (!ready || !accountReady) return;
+    if (demoMode || !ready || !accountReady) return;
     const onForeground = () => {
       if (document.visibilityState === "visible") void syncNow(true);
     };
@@ -136,7 +141,7 @@ export function App() {
       document.removeEventListener("visibilitychange", onForeground);
       window.removeEventListener("online", onOnline);
     };
-  }, [ready, accountReady, syncNow]);
+  }, [demoMode, ready, accountReady, syncNow]);
 
   useEffect(() => {
     const updateSW = registerSW({
@@ -180,11 +185,11 @@ export function App() {
 
   // Show "What's new" once per release for returning onboarded users; new installs stay quiet.
   useEffect(() => {
-    if (!ready || !active || isDeepLink) return;
+    if (demoMode || !ready || !active || isDeepLink) return;
     if (shouldAutoShowWhatsNew(active.onboarded, LATEST_VERSION)) {
       setShowWhatsNew(true);
     }
-  }, [ready, active?.onboarded, isDeepLink]);
+  }, [demoMode, ready, active?.onboarded, isDeepLink]);
 
   if (!ready || !active) {
     return (
@@ -215,7 +220,7 @@ export function App() {
       onApplyUpdate={() => void applySw?.()}
       overlay={
         <CelebrationHost
-          celebrate={progressMode !== "OFF" && (collection?.achievements ?? true) && !readOnly}
+          celebrate={!demoMode && progressMode !== "OFF" && (collection?.achievements ?? true) && !readOnly}
           checkInXp={progressSummary ? progressSummary.xp - achievementBonusXp() : null}
           level={progressSummary?.level ?? null}
           scope={collection?.activeId ?? ""}
