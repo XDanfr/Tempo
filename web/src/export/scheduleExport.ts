@@ -412,7 +412,8 @@ function drawScheduleCard(
     ctx.fill();
 
     const iconSize = Math.round(24 * scale);
-    const iconColor = ensureContrastHex(chipBg, primaryTextHex, 4.5);
+    const preferredIconColor = row.colour !== null ? argbToHex(row.colour) : primaryTextHex;
+    const iconColor = ensureContrastHex(chipBg, preferredIconColor, 3.0);
     drawSubjectIcon(
       ctx,
       row.icon,
@@ -505,7 +506,7 @@ function renderScheduleGridCanvas(
   const scheme: TempoColorRoles = presetColorScheme(options.preset, options.dark);
   const surfaceArgb = hexToArgb(scheme.surfaceContainerLow);
   const showIcons = options.showIcons !== false;
-  const showLegend = options.showLegend ?? true;
+  const showLegend = false;
 
   const padX = Math.round((options.aspect === "AUTO" ? 40 : 52) * wScale);
   const topMargin = spec.safeTop > 0 ? Math.round(spec.safeTop * wScale) : Math.round(52 * wScale);

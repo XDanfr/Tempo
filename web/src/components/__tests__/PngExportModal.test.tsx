@@ -300,17 +300,15 @@ describe("PngExportModal", () => {
     expect(widthInput()).not.toBeNull();
 
     const switches = Array.from(document.querySelectorAll('[role="switch"]'));
-    expect(switches.length).toBe(7);
-    // Order: Timetable name (on), Subject and break names (on), Icons (on), Key/legend (off in Day), Locations (off), Notes (off), Tempo footer (off in Auto)
+    expect(switches.length).toBe(5);
+    // Order: Timetable name (on), Subject and break names (on), Icons (on), Locations (off), Notes (off)
     expect(switches[0].getAttribute("aria-checked")).toBe("true");
     expect(switches[1].getAttribute("aria-checked")).toBe("true");
     expect(switches[2].getAttribute("aria-checked")).toBe("true");
     expect(switches[3].getAttribute("aria-checked")).toBe("false");
     expect(switches[4].getAttribute("aria-checked")).toBe("false");
-    expect(switches[5].getAttribute("aria-checked")).toBe("false");
-    expect(switches[6].getAttribute("aria-checked")).toBe("false");
 
-    // Select Post 4:5 -> 1080 x 1350, custom width hidden, Tempo footer auto-enabled
+    // Select Post 4:5 -> 1080 x 1350, custom width hidden
     const clickPreset = (label: string) => {
       const btn = Array.from(document.querySelectorAll("button")).find(
         (b) => b.textContent?.trim() === label,
@@ -324,7 +322,6 @@ describe("PngExportModal", () => {
     clickPreset("Post 4:5");
     expect(widthInput()).toBeNull();
     expect(document.body.textContent).toContain("1080 × 1350 px");
-    expect(Array.from(document.querySelectorAll('[role="switch"]'))[6].getAttribute("aria-checked")).toBe("true");
 
     clickPreset("Square 1:1");
     expect(document.body.textContent).toContain("1080 × 1080 px");
