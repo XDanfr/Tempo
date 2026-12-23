@@ -966,5 +966,11 @@
   "wh_viewing_timetable": "正在查看 {name}",
   "wh_view_only_edits_disabled": "仅查看 · 已禁用编辑",
   "wh_switch_to_mine": "切换到我的课表",
-  "settings_view_only_notice": "查看好友课表时无法修改日程设置。"
+  "settings_view_only_notice": "查看好友课表时无法修改日程设置。",
+  "settings_install_app": "安装 Tempo",
+  "settings_install_app_desc": "将 Tempo 添加到主屏幕或桌面，随时离线使用",
+  "install_banner_title": "安装 Tempo",
+  "install_banner_body": "将 Tempo 安装到设备，快速打开并支持离线使用。",
+  "install_banner_action": "安装",
+  "install_banner_dismiss": "暂不"
 }
