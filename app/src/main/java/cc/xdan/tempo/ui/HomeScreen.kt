@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -373,7 +374,7 @@ fun HomeScreen(
                         }
                     } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(favPeople, key = { it.first }) { (personName, tt) ->
+                            itemsIndexed(favPeople, key = { index, (personName, _) -> "p:$index:$personName" }) { _, (personName, tt) ->
                                 val ov = remember(tt, now) { overview(tt, now) }
                                 val cur = ov.current
                                 val endedForPerson = remember(tt, now, cur) {

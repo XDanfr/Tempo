@@ -3,32 +3,50 @@
     {
       "versionName": "0.8.2",
       "androidVersionCode": 15,
-      "date": "2026-12-18",
-      "headline": "Identity keys, Tempo Web & clearer groups",
+      "date": "2026-12-23",
+      "headline": "Redesigned widgets, Tempo Web, share cards & reliability fixes",
       "compatibility": "Tempo requires Android 8.0 or newer and works offline on Android and Tempo Web. Existing timetables, accounts, and shared links stay compatible.",
       "highlights": [
         {
-          "icon": "key",
-          "title": "Self-healing encrypted chats",
-          "detail": "X25519 identity keys repair handle-friend DMs and group keys automatically.",
-          "platforms": "all"
+          "icon": "home",
+          "title": "Redesigned home screen widgets",
+          "detail": "Rebuilt with Jetpack Glance across Compact, Square, Wide, and Expanded sizes with Outfit typography, tabular countdowns, theme sync, and smarter streak badge placement.",
+          "platforms": "android"
         },
         {
           "icon": "devices",
           "title": "Tempo Web for iOS & PC",
-          "detail": "Use Tempo in any browser with responsive two-pane desktop and mobile week views.",
+          "detail": "Use Tempo in any browser as an installable PWA with responsive two-pane desktop and mobile week views, swipe paging, live Now cards, and an interactive demo mode.",
+          "platforms": "all"
+        },
+        {
+          "icon": "link",
+          "title": "Grid exports & social share cards",
+          "detail": "Export your timetable grid as a crisp PNG with subject-coloured day icons and aspect-ratio presets, or share Weekly Recap Story cards on Android and Web.",
+          "platforms": "all"
+        },
+        {
+          "icon": "key",
+          "title": "Self-healing encrypted chats",
+          "detail": "X25519 identity keys and sealed key wraps repair handle-friend DMs and group keys automatically, with live polling, optimistic sends, and automatic re-deposits after re-adding.",
           "platforms": "all"
         },
         {
           "icon": "group",
-          "title": "Clearer group member names",
-          "detail": "Group members always show their display name or @handle instead of generic labels.",
+          "title": "Clearer groups & safer invites",
+          "detail": "Group members show display names or @handles, removed members are blocked with rotatable invite tokens, Meet-up threads route via URL, and missing-key threads pause sending clearly.",
           "platforms": "all"
         },
         {
-          "icon": "lock",
-          "title": "Missing-key thread safeguards",
-          "detail": "Threads still waiting for encryption keys say so clearly and pause sending until ready.",
+          "icon": "chat",
+          "title": "Multi-language support",
+          "detail": "Added multi-language localization with Chinese translations across the app and Weekly Recap cards.",
+          "platforms": "all"
+        },
+        {
+          "icon": "shield",
+          "title": "Sync, editor & crash fixes",
+          "detail": "Added cloud sync tombstones, multi-tab storage and recovery-vault guards, strict CBOR bounds, session split/overlap fixes, map fixes, and fixed a crash when two favourite friends share the same name.",
           "platforms": "all"
         }
       ]

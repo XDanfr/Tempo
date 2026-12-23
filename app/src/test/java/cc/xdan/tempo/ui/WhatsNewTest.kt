@@ -93,7 +93,8 @@ class WhatsNewTest {
         }
         rule.waitForIdle()
         rule.onNodeWithText("What's new in Tempo 0.8.2").assertIsDisplayed()
-        rule.onNodeWithText("Self-healing encrypted chats").assertIsDisplayed()
+        rule.onNodeWithText("Redesigned home screen widgets").assertIsDisplayed()
+        rule.onNodeWithText("Self-healing encrypted chats").assertExists()
 
         // Switch to 0.8.1 via version chip
         rule.onNodeWithText("0.8.1").performClick()
