@@ -515,7 +515,7 @@ private class TempoGlanceSnapshotWidget(
             R.layout.widget_duration
         }
         val remoteViews = RemoteViews(context.packageName, layoutRes).apply {
-            setTextViewText(R.id.widget_duration, text)
+            setTextViewText(R.id.widget_duration, text.replace(' ', '\u00A0'))
             setTextColor(R.id.widget_duration, ink.toArgb())
             setTextViewTextSize(R.id.widget_duration, TypedValue.COMPLEX_UNIT_SP, sp)
         }
