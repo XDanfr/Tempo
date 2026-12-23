@@ -54,6 +54,7 @@ export interface WeeklyRecapStoryCardOptions {
   bestDayTitle: string;
   streakValue: string;
   levelValue: string;
+  totalXpLabel: string;
 }
 
 export interface AchievementStoryCardOptions {
@@ -296,7 +297,7 @@ export function renderWeeklyRecapStoryCard(options: WeeklyRecapStoryCardOptions)
   const captionY = gridY + tileH * 2 + gap + 62;
   ctx.fillStyle = ensureContrastHex(surfaceBg, scheme.onSurfaceVariant, 4.5);
   ctx.font = fontSpec(600, 26);
-  drawCenteredText(ctx, `${options.totalXp} XP total`, centerX, captionY, innerW);
+  drawCenteredText(ctx, options.totalXpLabel, centerX, captionY, innerW);
 
   // Shared Tempo footer
   const footerY = STORY_HEIGHT - STORY_SAFE_BOTTOM - 104;

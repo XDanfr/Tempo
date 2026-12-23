@@ -88,10 +88,11 @@ describe("export/socialCards", () => {
         attendanceLabel: "Sessions attended",
         xpLabel: "Weekly XP",
         streakLabel: "Current streak",
-        levelLabel: "Level 4",
+        levelLabel: "Level",
         bestDayTitle: "Best day",
         streakValue: "7 days",
         levelValue: "Level 4",
+        totalXpLabel: "820 XP total",
       });
 
       expect(result.width).toBe(1080);
@@ -99,7 +100,10 @@ describe("export/socialCards", () => {
       expect(fillTexts).toContain("14 / 16");
       expect(fillTexts).toContain("+240 XP");
       expect(fillTexts).toContain("7 days");
+      expect(fillTexts).toContain("Level");
+      expect(fillTexts).toContain("Level 4");
       expect(fillTexts).toContain("Wed, 6 May");
+      expect(fillTexts).toContain("820 XP total");
       expect(fillTexts).toContain("Tempo");
     }
   });
