@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.material.icons.Icons
@@ -16,10 +17,10 @@ import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -27,6 +28,7 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.action.Action
 import androidx.glance.action.clickable
+import androidx.glance.appwidget.AndroidRemoteViews
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.action.actionSendBroadcast
 import androidx.glance.appwidget.action.actionStartActivity
@@ -46,13 +48,10 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
-import androidx.glance.layout.wrapContentWidth
+import androidx.glance.layout.wrapContentSize
 import androidx.glance.semantics.contentDescription
 import androidx.glance.semantics.semantics
-import androidx.glance.text.FontWeight
-import androidx.glance.text.Text
 import androidx.glance.text.TextAlign
-import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import cc.xdan.tempo.MainActivity
 import cc.xdan.tempo.R
@@ -169,6 +168,7 @@ private class TempoGlanceSnapshotWidget(
 
     @Composable
     private fun Label(
+        context: Context,
         text: String,
         color: Color,
         sp: Int = 12,
@@ -177,16 +177,21 @@ private class TempoGlanceSnapshotWidget(
         align: TextAlign = TextAlign.Start,
         modifier: GlanceModifier = GlanceModifier,
     ) {
-        Text(
-            text = text,
-            modifier = modifier,
-            style = TextStyle(
-                color = ColorProvider(color),
-                fontSize = sp.sp,
-                fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
-                textAlign = align,
-            ),
-            maxLines = maxLines,
+        val layoutRes = when {
+            bold && align == TextAlign.Center -> R.layout.widget_label_bold_center
+            bold -> R.layout.widget_label_bold_start
+            align == TextAlign.Center -> R.layout.widget_label_medium_center
+            else -> R.layout.widget_label_medium_start
+        }
+        val remoteViews = RemoteViews(context.packageName, layoutRes).apply {
+            setTextViewText(R.id.widget_label, text)
+            setTextColor(R.id.widget_label, color.toArgb())
+            setTextViewTextSize(R.id.widget_label, TypedValue.COMPLEX_UNIT_SP, sp.toFloat())
+            setInt(R.id.widget_label, "setMaxLines", maxLines)
+        }
+        AndroidRemoteViews(
+            remoteViews = remoteViews,
+            modifier = GlanceModifier.wrapContentSize().then(modifier),
         )
     }
 
@@ -396,7 +401,7 @@ private class TempoGlanceSnapshotWidget(
             ) {
                 VectorImg(icon, palette.onPillChip, 12)
                 Spacer(GlanceModifier.width(4.dp))
-                Label(text = label, color = palette.onPillChip, sp = 11)
+                Label(context = context, text = label, color = palette.onPillChip, sp = 11)
             }
         }
     }
@@ -443,7 +448,7 @@ private class TempoGlanceSnapshotWidget(
             ) {
                 VectorImg(Icons.Outlined.LocalFireDepartment, ink, iconDp.toInt())
                 Spacer(GlanceModifier.width(3.dp))
-                Label(text = text, color = ink, sp = textSp.toInt(), bold = true)
+                Label(context = context, text = text, color = ink, sp = textSp.toInt(), bold = true)
             }
         }
     }
@@ -486,7 +491,7 @@ private class TempoGlanceSnapshotWidget(
             ) {
                 VectorImg(icon, ink, 14)
                 Spacer(GlanceModifier.width(5.dp))
-                Label(text = label, color = ink, sp = 11, bold = true)
+                Label(context = context, text = label, color = ink, sp = 11, bold = true)
             }
         }
     }
@@ -499,18 +504,24 @@ private class TempoGlanceSnapshotWidget(
         widthDp: Float,
         heightDp: Float,
         maxSp: Float,
+        align: TextAlign = TextAlign.Center,
     ) {
         val safeW = widthDp.coerceAtLeast(16f)
         val safeH = heightDp.coerceAtLeast(14f)
         val sp = WidgetGraphics.fittedDurationSp(context, text, safeW, safeH, maxSp)
-        Text(
-            text = text,
-            style = TextStyle(
-                color = ColorProvider(ink),
-                fontSize = sp.sp,
-                fontWeight = FontWeight.Bold,
-            ),
-            maxLines = 1,
+        val layoutRes = if (align == TextAlign.Start) {
+            R.layout.widget_duration_start
+        } else {
+            R.layout.widget_duration
+        }
+        val remoteViews = RemoteViews(context.packageName, layoutRes).apply {
+            setTextViewText(R.id.widget_duration, text)
+            setTextColor(R.id.widget_duration, ink.toArgb())
+            setTextViewTextSize(R.id.widget_duration, TypedValue.COMPLEX_UNIT_SP, sp)
+        }
+        AndroidRemoteViews(
+            remoteViews = remoteViews,
+            modifier = GlanceModifier.wrapContentSize(),
         )
     }
 
@@ -549,6 +560,7 @@ private class TempoGlanceSnapshotWidget(
                             ) {
                                 if (m.showStatus) {
                                     Label(
+                                        context = context,
                                         text = snap.statusLabel,
                                         color = palette.heroSubtleInk,
                                         sp = 11,
@@ -567,6 +579,7 @@ private class TempoGlanceSnapshotWidget(
                                 Spacer(GlanceModifier.width(5.dp))
                             }
                             Label(
+                                context = context,
                                 text = snap.title,
                                 color = palette.onHeroContainer,
                                 sp = if (height >= 76f) 17 else 15,
@@ -575,7 +588,7 @@ private class TempoGlanceSnapshotWidget(
                             )
                         }
                         if (m.showLocation && snap.location != null) {
-                            Label(text = snap.location, color = palette.heroSubtleInk, sp = 11)
+                            Label(context = context, text = snap.location, color = palette.heroSubtleInk, sp = 11)
                         }
                         if (m.showProgress && countdown.progress != null) {
                             Spacer(GlanceModifier.height(4.dp))
@@ -614,7 +627,7 @@ private class TempoGlanceSnapshotWidget(
                             heightDp = timerHeight,
                             maxSp = if (height >= 76f) 28f else 22f,
                         )
-                        Label(text = countdown.unitLabel, color = endInk, sp = 11, bold = true)
+                        Label(context = context, text = countdown.unitLabel, color = endInk, sp = 11, bold = true)
                     }
                 }
             }
@@ -643,6 +656,7 @@ private class TempoGlanceSnapshotWidget(
                                 Spacer(GlanceModifier.width(5.dp))
                             }
                             Label(
+                                context = context,
                                 text = snap.title,
                                 color = palette.onHeroContainer,
                                 sp = if (height < 52f) 13 else if (height >= 72f) 17 else 15,
@@ -659,9 +673,10 @@ private class TempoGlanceSnapshotWidget(
                                 widthDp = timerBoxWidth,
                                 heightDp = timerBoxHeight,
                                 maxSp = if (height >= 72f) 18f else 14f,
+                                align = TextAlign.Start,
                             )
                         } else if (m.fallbackDetail != null) {
-                            Label(text = m.fallbackDetail, color = palette.heroSubtleInk, sp = 11)
+                            Label(context = context, text = m.fallbackDetail, color = palette.heroSubtleInk, sp = 11)
                         }
                     }
                     if (m.showStreak && snap.streak != null) {
@@ -693,6 +708,7 @@ private class TempoGlanceSnapshotWidget(
                 verticalAlignment = Alignment.Vertical.CenterVertically,
             ) {
                 Label(
+                    context = context,
                     text = snap.statusLabel,
                     color = palette.accentInk,
                     sp = 11,
@@ -709,6 +725,7 @@ private class TempoGlanceSnapshotWidget(
                         Spacer(GlanceModifier.width(6.dp))
                     }
                     Label(
+                        context = context,
                         text = snap.title,
                         color = palette.footerInk,
                         sp = if (height >= 185f) 18 else 16,
@@ -762,12 +779,13 @@ private class TempoGlanceSnapshotWidget(
                                 maxSp = 34f,
                             )
                             if (m.labelInsideCookie) {
-                                Label(text = countdown.unitLabel, color = cookieInk, sp = 11, bold = true)
+                                Label(context = context, text = countdown.unitLabel, color = cookieInk, sp = 11, bold = true)
                             }
                         }
                     }
                     if (!m.labelInsideCookie) {
                         Label(
+                            context = context,
                             text = countdown.unitLabel,
                             color = palette.footerSubtleInk,
                             sp = 11,
@@ -777,6 +795,7 @@ private class TempoGlanceSnapshotWidget(
                     }
                     if (m.showFooter && m.footerText != null) {
                         Label(
+                            context = context,
                             text = m.footerText,
                             color = palette.footerSubtleInk,
                             sp = 11,
@@ -799,6 +818,7 @@ private class TempoGlanceSnapshotWidget(
                         SymbolIcon(snap.accent, palette.onCountdownContainer, 26)
                     }
                     Label(
+                        context = context,
                         text = snap.subtitle,
                         color = palette.footerSubtleInk,
                         sp = 12,
@@ -867,6 +887,7 @@ private class TempoGlanceSnapshotWidget(
                                 verticalAlignment = Alignment.Vertical.CenterVertically,
                             ) {
                                 Label(
+                                    context = context,
                                     text = snapshot.statusLabel,
                                     color = palette.heroSubtleInk,
                                     sp = 11,
@@ -878,6 +899,7 @@ private class TempoGlanceSnapshotWidget(
                                 }
                             }
                             Label(
+                                context = context,
                                 text = snapshot.title,
                                 color = palette.onHeroContainer,
                                 sp = if (totalWidthDp >= 340f) 20 else 18,
@@ -890,6 +912,7 @@ private class TempoGlanceSnapshotWidget(
                         Spacer(GlanceModifier.height(6.dp))
                         if (snapshot.isTerminal) {
                             Label(
+                                context = context,
                                 text = snapshot.subtitle,
                                 color = palette.heroSubtleInk,
                                 sp = 12,
@@ -946,7 +969,7 @@ private class TempoGlanceSnapshotWidget(
                             maxSp = 36f,
                         )
                         Spacer(GlanceModifier.height(2.dp))
-                        Label(text = countdown.unitLabel, color = endInk, sp = 12, bold = true)
+                        Label(context = context, text = countdown.unitLabel, color = endInk, sp = 12, bold = true)
                     }
                 }
             }
@@ -1009,9 +1032,10 @@ private class TempoGlanceSnapshotWidget(
                                     )
                                 }
                                 Spacer(GlanceModifier.width(8.dp))
-                                Label(text = footer.item.startLabel, color = palette.accentInk, sp = 12, bold = true)
+                                Label(context = context, text = footer.item.startLabel, color = palette.accentInk, sp = 12, bold = true)
                                 Spacer(GlanceModifier.width(8.dp))
                                 Label(
+                                    context = context,
                                     text = footer.item.title,
                                     color = palette.footerInk,
                                     sp = 13,
@@ -1034,9 +1058,10 @@ private class TempoGlanceSnapshotWidget(
                                     .maybeClickable(context, footer.tapAction),
                                 verticalAlignment = Alignment.Vertical.CenterVertically,
                             ) {
-                                Label(text = footer.label, color = palette.accentInk, sp = 12, bold = true)
+                                Label(context = context, text = footer.label, color = palette.accentInk, sp = 12, bold = true)
                                 Spacer(GlanceModifier.width(8.dp))
                                 Label(
+                                    context = context,
                                     text = footer.detail,
                                     color = palette.footerInk,
                                     sp = 13,
@@ -1099,6 +1124,7 @@ private class TempoGlanceSnapshotWidget(
                                 verticalAlignment = Alignment.Vertical.CenterVertically,
                             ) {
                                 Label(
+                                    context = context,
                                     text = snap.statusLabel,
                                     color = palette.heroSubtleInk,
                                     sp = 11,
@@ -1111,7 +1137,7 @@ private class TempoGlanceSnapshotWidget(
                                 }
                             }
                             Spacer(GlanceModifier.height(2.dp))
-                            Label(text = snap.title, color = palette.onHeroContainer, sp = 18, bold = true, maxLines = 2)
+                            Label(context = context, text = snap.title, color = palette.onHeroContainer, sp = 18, bold = true, maxLines = 2)
                             if (snap.countdown != null) {
                                 Spacer(GlanceModifier.height(4.dp))
                                 DurationView(
@@ -1121,6 +1147,7 @@ private class TempoGlanceSnapshotWidget(
                                     widthDp = (m.sizeSpec.widthDp - 44f).coerceAtLeast(60f),
                                     heightDp = (heroDp - 78f).coerceIn(18f, 30f),
                                     maxSp = 22f,
+                                    align = TextAlign.Start,
                                 )
                                 if (snap.countdown.progress != null) {
                                     Spacer(GlanceModifier.height(6.dp))
@@ -1134,7 +1161,7 @@ private class TempoGlanceSnapshotWidget(
                                 }
                             } else if (snap.subtitle.isNotBlank()) {
                                 Spacer(GlanceModifier.height(4.dp))
-                                Label(text = snap.subtitle, color = palette.heroSubtleInk, sp = 12, maxLines = 3)
+                                Label(context = context, text = snap.subtitle, color = palette.heroSubtleInk, sp = 12, maxLines = 3)
                             }
                         }
                     }
@@ -1159,6 +1186,7 @@ private class TempoGlanceSnapshotWidget(
                         verticalAlignment = Alignment.Vertical.CenterVertically,
                     ) {
                         Label(
+                            context = context,
                             text = m.sectionHeader,
                             color = palette.accentInk,
                             sp = 11,
@@ -1166,7 +1194,7 @@ private class TempoGlanceSnapshotWidget(
                             modifier = GlanceModifier.defaultWeight(),
                         )
                         if (m.overflowCount > 0) {
-                            Label(text = "+${m.overflowCount} more", color = palette.footerSubtleInk, sp = 11)
+                            Label(context = context, text = "+${m.overflowCount} more", color = palette.footerSubtleInk, sp = 11)
                             if (m.showStreak && snap.streak != null) Spacer(GlanceModifier.width(8.dp))
                         }
                         if (m.showStreak && snap.streak != null) {
@@ -1189,6 +1217,7 @@ private class TempoGlanceSnapshotWidget(
                             contentAlignment = Alignment.CenterStart,
                         ) {
                             Label(
+                                context = context,
                                 text = m.emptyAgendaMessage.orEmpty(),
                                 color = palette.footerSubtleInk,
                                 sp = 12,
@@ -1197,69 +1226,72 @@ private class TempoGlanceSnapshotWidget(
                         }
                     }
                 } else {
-                    rows.forEachIndexed { index, item ->
-                        val isFree = item.kind == AgendaItemKind.FREE
-                        val rowColors = resolveAgendaRowColors(
-                            scheme = scheme,
-                            dark = dark,
-                            accentArgb = item.accentArgb,
-                            useSubjectAccents = useSubjectAccents,
-                            isFree = isFree,
-                        )
-                        val slot = when {
-                            rows.size == 1 -> SurfaceSlot.TILE_SINGLE
-                            index == 0 -> SurfaceSlot.TILE_TOP
-                            index == rows.lastIndex -> SurfaceSlot.TILE_BOTTOM
-                            else -> SurfaceSlot.TILE_MIDDLE
-                        }
-                        SurfaceBox(
-                            context = context,
-                            slot = slot,
-                            fill = rowColors.container,
-                            strokeColor = if (rowColors.isDashed) rowColors.accentBar else null,
-                            dashedStroke = rowColors.isDashed,
-                            modifier = GlanceModifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .semantics {
-                                    contentDescription = "${item.startLabel}, ${item.title}" +
-                                        (item.location?.let { ", $it" } ?: "")
-                                }
-                                .maybeClickable(context, item.tapAction),
-                        ) {
-                            Row(
-                                modifier = GlanceModifier.fillMaxSize().padding(horizontal = 14.dp),
-                                verticalAlignment = Alignment.Vertical.CenterVertically,
+                    Column(GlanceModifier.fillMaxWidth()) {
+                        rows.forEachIndexed { index, item ->
+                            val isFree = item.kind == AgendaItemKind.FREE
+                            val rowColors = resolveAgendaRowColors(
+                                scheme = scheme,
+                                dark = dark,
+                                accentArgb = item.accentArgb,
+                                useSubjectAccents = useSubjectAccents,
+                                isFree = isFree,
+                            )
+                            val slot = when {
+                                rows.size == 1 -> SurfaceSlot.TILE_SINGLE
+                                index == 0 -> SurfaceSlot.TILE_TOP
+                                index == rows.lastIndex -> SurfaceSlot.TILE_BOTTOM
+                                else -> SurfaceSlot.TILE_MIDDLE
+                            }
+                            SurfaceBox(
+                                context = context,
+                                slot = slot,
+                                fill = rowColors.container,
+                                strokeColor = if (rowColors.isDashed) rowColors.accentBar else null,
+                                dashedStroke = rowColors.isDashed,
+                                modifier = GlanceModifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .semantics {
+                                        contentDescription = "${item.startLabel}, ${item.title}" +
+                                            (item.location?.let { ", $it" } ?: "")
+                                    }
+                                    .maybeClickable(context, item.tapAction),
                             ) {
-                                if (isFree) {
-                                    VectorImg(Icons.Outlined.EventAvailable, rowColors.accentBar, 18)
-                                } else {
-                                    Image(
-                                        provider = ImageProvider(R.drawable.widget_accent_bar),
-                                        contentDescription = null,
-                                        modifier = GlanceModifier.width(4.dp).height(24.dp),
-                                        contentScale = ContentScale.FillBounds,
-                                        colorFilter = ColorFilter.tint(ColorProvider(rowColors.accentBar)),
+                                Row(
+                                    modifier = GlanceModifier.fillMaxSize().padding(horizontal = 14.dp),
+                                    verticalAlignment = Alignment.Vertical.CenterVertically,
+                                ) {
+                                    if (isFree) {
+                                        VectorImg(Icons.Outlined.EventAvailable, rowColors.accentBar, 18)
+                                    } else {
+                                        Image(
+                                            provider = ImageProvider(R.drawable.widget_accent_bar),
+                                            contentDescription = null,
+                                            modifier = GlanceModifier.width(4.dp).height(24.dp),
+                                            contentScale = ContentScale.FillBounds,
+                                            colorFilter = ColorFilter.tint(ColorProvider(rowColors.accentBar)),
+                                        )
+                                    }
+                                    Spacer(GlanceModifier.width(10.dp))
+                                    Label(context = context, text = item.startLabel, color = rowColors.metaInk, sp = 12, bold = true)
+                                    Spacer(GlanceModifier.width(10.dp))
+                                    Label(
+                                        context = context,
+                                        text = item.title,
+                                        color = rowColors.titleInk,
+                                        sp = 14,
+                                        bold = !isFree,
+                                        modifier = GlanceModifier.defaultWeight(),
                                     )
-                                }
-                                Spacer(GlanceModifier.width(10.dp))
-                                Label(text = item.startLabel, color = rowColors.metaInk, sp = 12, bold = true)
-                                Spacer(GlanceModifier.width(10.dp))
-                                Label(
-                                    text = item.title,
-                                    color = rowColors.titleInk,
-                                    sp = 14,
-                                    bold = !isFree,
-                                    modifier = GlanceModifier.defaultWeight(),
-                                )
-                                if (!m.stackedHero && item.location != null) {
-                                    Spacer(GlanceModifier.width(8.dp))
-                                    Label(text = item.location, color = rowColors.metaInk, sp = 11)
+                                    if (!m.stackedHero && item.location != null) {
+                                        Spacer(GlanceModifier.width(8.dp))
+                                        Label(context = context, text = item.location, color = rowColors.metaInk, sp = 11)
+                                    }
                                 }
                             }
-                        }
-                        if (index != rows.lastIndex) {
-                            Spacer(GlanceModifier.height(WidgetShapeRules.GAP.dp))
+                            if (index != rows.lastIndex) {
+                                Spacer(GlanceModifier.height(WidgetShapeRules.GAP.dp))
+                            }
                         }
                     }
                 }

@@ -5,6 +5,9 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.Typeface
+import android.text.TextUtils
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Chronometer
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -112,6 +116,14 @@ class GlanceWidgetRendererTest {
         return flattenViews(root)
     }
 
+    private fun assertOutfitTypeface(tv: TextView, label: String) {
+        val tf = tv.typeface
+        assertNotNull("$label typeface must not be null", tf)
+        assertNotEquals("$label fell back to Typeface.DEFAULT", Typeface.DEFAULT, tf)
+        assertNotEquals("$label fell back to Typeface.DEFAULT_BOLD", Typeface.DEFAULT_BOLD, tf)
+        assertNotEquals("$label fell back to Typeface.SANS_SERIF", Typeface.SANS_SERIF, tf)
+    }
+
     @Test
     fun rendersAllCanonicalSizesWithFittedDurationCheckInAndPrivacy() = runBlocking {
         val config = WidgetConfig(showLocation = false)
@@ -120,14 +132,26 @@ class GlanceWidgetRendererTest {
         val sizes = listOf(140 to 56, 280 to 84, 200 to 210, 360 to 184, 360 to 340, 180 to 420)
         for ((w, h) in sizes) {
             val views = inflateAndMeasure(snapshot, w, h)
-            val texts = views.filterIsInstance<TextView>().map { it.text.toString() }
+            val textViews = views.filterIsInstance<TextView>().filter { it.text.isNotEmpty() }
+            val texts = textViews.map { it.text.toString() }
             assertTrue("$w×$h missing Physics: $texts", texts.contains("Physics"))
             assertFalse("$w×$h leaked hidden room: $texts", texts.any { it.contains("Room 301") })
             assertTrue("$w×$h must not use Chronometer", views.filterIsInstance<Chronometer>().isEmpty())
+            assertTrue("$w×$h expected rendered TextViews", textViews.isNotEmpty())
+            textViews.forEach { tv -> assertOutfitTypeface(tv, "$w×$h '${tv.text}'") }
 
-            val timer = views.filterIsInstance<TextView>().firstOrNull { it.text.toString().contains("45m") }
+            val timer = textViews.firstOrNull { it.text.toString().contains("45m") }
             assertNotNull("$w×$h missing fitted 45m timer: $texts", timer)
             assertTrue("$w×$h clipped timer bounds", timer!!.width > 0 && timer.height > 0)
+            assertEquals("$w×$h timer must preserve tabular figures", "tnum", timer.fontFeatureSettings)
+
+            val isInlineCountdown = (w == 140 && h == 56) || (w == 180 && h == 420)
+            val expectedHorizontalGravity = if (isInlineCountdown) Gravity.START else Gravity.CENTER_HORIZONTAL
+            assertEquals(
+                "$w×$h timer horizontal gravity mismatch",
+                expectedHorizontalGravity,
+                timer.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK,
+            )
 
             if (w == 360 && h >= 184) {
                 assertTrue("$w×$h missing Check in button: $texts", texts.contains("Check in"))
@@ -155,15 +179,20 @@ class GlanceWidgetRendererTest {
         for (snapshot in cases) {
             for ((w, h) in listOf(140 to 56, 200 to 210, 360 to 184, 360 to 340)) {
                 val views = inflateAndMeasure(snapshot, w, h, fontScale = 1.5f, dark = true)
-                val texts = views.filterIsInstance<TextView>().map { it.text.toString() }
+                val textViews = views.filterIsInstance<TextView>().filter { it.text.isNotEmpty() }
+                val texts = textViews.map { it.text.toString() }
                 assertTrue("${snapshot.phase} $w×$h missing title ${snapshot.title}: $texts", texts.contains(snapshot.title))
-                val timers = views.filterIsInstance<TextView>().filter {
+                textViews.forEach { tv -> assertOutfitTypeface(tv, "${snapshot.phase} $w×$h '${tv.text}'") }
+                val timers = textViews.filter {
                     val t = it.text.toString()
                     t == snapshot.countdown?.formatted || t == snapshot.countdown?.inlineText
                 }
                 if (snapshot.countdown != null) {
                     assertTrue("${snapshot.phase} $w×$h missing countdown text", timers.isNotEmpty())
                     assertTrue(timers.all { it.width > 0 && it.height > 0 })
+                    timers.forEach { timer ->
+                        assertEquals("${snapshot.phase} $w×$h timer missing tnum", "tnum", timer.fontFeatureSettings)
+                    }
                 }
             }
         }
@@ -382,6 +411,100 @@ class GlanceWidgetRendererTest {
                 val subtitleCount = texts.count { it == snap.subtitle }
                 assertEquals("$w×$h duplicated terminal subtitle: $texts", 1, subtitleCount)
             }
+        }
+    }
+
+    @Test
+    fun expandedFiveRowWidgetAndWeightedRowsEllipsizeLongNamesAndPreserveAccessibility() = runBlocking {
+        val longSubject = "Advanced Quantum Mechanics & Relativistic Electrodynamics Seminar"
+        val fiveRowTable = Timetable(
+            onboarded = true,
+            subjects = listOf(
+                Subject("s1", "Physics", icon = SubjectIcon.PHYSICS, colour = 0xFFE5E9A8, location = "Room 301"),
+                Subject("s2", longSubject, icon = SubjectIcon.PHYSICS, colour = 0xFFF2C4B2, location = "Hall A"),
+                Subject("s3", "Organic Chemistry Laboratory", icon = SubjectIcon.ART, colour = 0xFFA2DFFF, location = "Lab 2"),
+                Subject("s4", "Modern European History", icon = SubjectIcon.HISTORY, colour = 0xFFD9C2F0, location = "Room 104"),
+                Subject("s5", "Linear Algebra & Differential Equations", icon = SubjectIcon.CODE, colour = 0xFFFFE0A3, location = "Room 205"),
+                Subject("s6", "Computer Architecture", icon = SubjectIcon.CODE, colour = 0xFFB8E6C1, location = "Lab 4"),
+            ),
+            sessions = listOf(
+                Session("a", "s1", 1, TimeSpan(600, 660)),
+                Session("b", "s2", 1, TimeSpan(660, 720)),
+                Session("c", "s3", 1, TimeSpan(720, 780)),
+                Session("d", "s4", 1, TimeSpan(780, 840)),
+                Session("e", "s5", 1, TimeSpan(840, 900)),
+                Session("f", "s6", 1, TimeSpan(900, 960)),
+            ),
+            breaks = emptyList(),
+            days = listOf(DayHours(1, TimeSpan(540, 1020))),
+        )
+        val snap = buildWidgetSnapshot(
+            timetable = fiveRowTable,
+            config = WidgetConfig(showLocation = true),
+            now = now,
+            appWidgetId = 1,
+            timetableId = "local",
+            streaksEnabled = true,
+        ).copy(streak = WidgetStreakBadge(days = 7, multiplier = 1.2f, checkedToday = false, paused = false))
+
+        for (scale in listOf(1.0f, 1.5f)) {
+            val widgetW = (360 * scale).toInt()
+            val widgetH = (480 * scale).toInt()
+            val views = inflateAndMeasure(snap, widthDp = widgetW, heightDp = widgetH, fontScale = scale)
+            val root = views.first() as ViewGroup
+            val textViews = views.filterIsInstance<TextView>().filter { it.text.isNotEmpty() }
+            val texts = textViews.map { it.text.toString() }
+
+            // All 5 agenda rows render within Glance layout-pool limits.
+            assertTrue("scale=$scale missing long subject row: $texts", texts.contains(longSubject))
+            assertTrue("scale=$scale missing 2nd agenda row: $texts", texts.contains("Organic Chemistry Laboratory"))
+            assertTrue("scale=$scale missing 3rd agenda row: $texts", texts.contains("Modern European History"))
+            assertTrue("scale=$scale missing 4th agenda row: $texts", texts.contains("Linear Algebra & Differential Equations"))
+            assertTrue("scale=$scale missing 5th agenda row: $texts", texts.contains("Computer Architecture"))
+
+            // InfoChip (time range + room), StreakPill, and CheckInPill all render with Outfit fonts.
+            assertTrue("scale=$scale missing Room 301 InfoChip: $texts", texts.contains("Room 301"))
+            assertTrue("scale=$scale missing Check in pill: $texts", texts.contains("Check in"))
+            assertTrue("scale=$scale missing StreakPill: $texts", texts.any { it.startsWith("7") })
+
+            // Weighted long subject name uses END ellipsizing and stays within widget bounds.
+            val longRowTv = textViews.first { it.text.toString() == longSubject }
+            assertEquals("scale=$scale long row must ellipsize at END", TextUtils.TruncateAt.END, longRowTv.ellipsize)
+            assertEquals("scale=$scale long row must clamp to 1 line", 1, longRowTv.maxLines)
+
+            for (tv in textViews) {
+                if (tv.visibility != View.VISIBLE || tv.text.isNullOrEmpty()) continue
+                assertOutfitTypeface(tv, "Expanded 5-row scale=$scale '${tv.text}'")
+                val bounds = Rect(0, 0, tv.width, tv.height)
+                root.offsetDescendantRectToMyCoords(tv, bounds)
+                assertTrue(
+                    "scale=$scale TextView '${tv.text}' left=${bounds.left} right=${bounds.right} overflowed width=$widgetW",
+                    bounds.left >= 0 && bounds.right <= widgetW,
+                )
+                assertTrue(
+                    "scale=$scale TextView '${tv.text}' top=${bounds.top} bottom=${bounds.bottom} overflowed height=$widgetH",
+                    bounds.top >= 0 && bounds.bottom <= widgetH,
+                )
+            }
+
+            // TalkBack accessibility semantics: semantic contentDescriptions are preserved on containers.
+            val descriptions = views.mapNotNull { it.contentDescription?.toString() }
+            assertTrue(
+                "scale=$scale missing countdown accessibility description: $descriptions",
+                descriptions.any { it == snap.countdown?.accessibilityDescription },
+            )
+            assertTrue(
+                "scale=$scale missing check-in accessibility description: $descriptions",
+                descriptions.any { it == "Check in to Physics" },
+            )
+            assertTrue(
+                "scale=$scale missing streak accessibility description: $descriptions",
+                descriptions.any { it == "7 day streak" },
+            )
+            assertTrue(
+                "scale=$scale missing agenda row accessibility description: $descriptions",
+                descriptions.any { it.contains(longSubject) },
+            )
         }
     }
 }
