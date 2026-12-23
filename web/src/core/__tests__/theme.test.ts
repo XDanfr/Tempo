@@ -99,4 +99,44 @@ describe("TempoTheme & SubjectColours", () => {
     expect(host.style.getPropertyValue("--md-ref-typeface-brand")).toBe("var(--tempo-font)");
     expect(host.style.getPropertyValue("--md-ref-typeface-plain")).toBe("var(--tempo-font)");
   });
+
+  it("updates all media-scoped theme-color meta tags on manual Light/Dark overrides and restores media on SYSTEM", () => {
+    const lightMeta = document.createElement("meta");
+    lightMeta.setAttribute("name", "theme-color");
+    lightMeta.setAttribute("media", "(prefers-color-scheme: light)");
+    lightMeta.setAttribute("content", "#f7fbf5");
+
+    const darkMeta = document.createElement("meta");
+    darkMeta.setAttribute("name", "theme-color");
+    darkMeta.setAttribute("media", "(prefers-color-scheme: dark)");
+    darkMeta.setAttribute("content", "#0b0f0a");
+
+    document.head.append(lightMeta, darkMeta);
+    try {
+      // Manual LIGHT override while system is dark: clears media and sets both tags to light background
+      const lightScheme = applyTempoTheme({ ...defaultAppearance(), preset: "FOREST", mode: "LIGHT" }, true, null);
+      expect(lightMeta.getAttribute("media")).toBeNull();
+      expect(darkMeta.getAttribute("media")).toBeNull();
+      expect(lightMeta.getAttribute("content")).toBe(lightScheme.background);
+      expect(darkMeta.getAttribute("content")).toBe(lightScheme.background);
+      expect(lightScheme.background).toBe("#f7fbf5");
+
+      // Manual DARK override while system is light: clears media and sets both tags to dark background
+      const darkScheme = applyTempoTheme({ ...defaultAppearance(), preset: "VIOLET", mode: "DARK" }, false, null);
+      expect(lightMeta.getAttribute("media")).toBeNull();
+      expect(darkMeta.getAttribute("media")).toBeNull();
+      expect(lightMeta.getAttribute("content")).toBe(darkScheme.background);
+      expect(darkMeta.getAttribute("content")).toBe(darkScheme.background);
+
+      // Returning to SYSTEM restores media attributes with the active preset's light and dark backgrounds
+      applyTempoTheme({ ...defaultAppearance(), preset: "VIOLET", mode: "SYSTEM" }, true, null);
+      expect(lightMeta.getAttribute("media")).toBe("(prefers-color-scheme: light)");
+      expect(darkMeta.getAttribute("media")).toBe("(prefers-color-scheme: dark)");
+      expect(lightMeta.getAttribute("content")).toBe(presetColorScheme("VIOLET", false).background);
+      expect(darkMeta.getAttribute("content")).toBe(presetColorScheme("VIOLET", true).background);
+    } finally {
+      lightMeta.remove();
+      darkMeta.remove();
+    }
+  });
 });

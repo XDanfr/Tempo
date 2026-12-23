@@ -21,6 +21,7 @@ import { applyTempoTheme, resolveDarkMode } from "../design/theme";
 import { localizedSessionWord, t, useI18n } from "../i18n";
 import { publishDisplayName } from "../services/profilePublish";
 import { useAccountStore } from "../state/accountStore";
+import { dismissInstallBanner, isInstallBannerDismissed, useInstallPrompt } from "../state/installPrompt";
 import { useTempoStore } from "../state/store";
 import {
   AddIcon,
@@ -137,6 +138,7 @@ export function AppShell({
   const isDesktop = useIsDesktop();
   const [fabExtended, setFabExtended] = useState(true);
   const themeRef = useRef<M3eThemeElement | null>(null);
+  const { canInstall, isInstalled, promptInstall } = useInstallPrompt();
   const [iosHintDismissed, setIosHintDismissed] = useState(() => {
     try {
       return localStorage.getItem("tempo-ios-hint-dismissed") === "1";
@@ -144,6 +146,7 @@ export function AppShell({
       return false;
     }
   });
+  const [installBannerDismissed, setInstallBannerDismissed] = useState(() => isInstallBannerDismissed());
 
   const appearance = useMemo(
     () => (collection ? collectionOwnAppearance(collection) : defaultAppearance()),
@@ -203,6 +206,7 @@ export function AppShell({
   const inTopBar = !effectiveHideChrome && (routeKind === "now" || routeKind === "timetable" || routeKind === "meetups" || routeKind === "friends");
   const showFab = !effectiveHideChrome && routeKind === "timetable" && !timetableIsWeek && active !== null && !readOnly;
   const showIosHint = shouldShowIosInstallHint() && !iosHintDismissed;
+  const showInstallBanner = canInstall && !isInstalled && !installBannerDismissed && !showIosHint;
   const trimmedName = collection?.profileName?.trim() || "";
   const firstName = trimmedName.split(/\s+/)[0] || "";
   const profileInitial = (trimmedName[0] ?? "T").toUpperCase();
@@ -398,6 +402,34 @@ export function AppShell({
                 >
                   Got it
                 </button>
+              </aside>
+            )}
+
+            {showInstallBanner && !isImmersiveMeetups && (
+              <aside className="tempo-ios-banner tempo-install-banner" role="region" aria-label={tr("install_banner_title")}>
+                <div style={{ fontSize: "13px", lineHeight: 1.4 }}>
+                  <strong>{tr("install_banner_title")}</strong>
+                  <div>{tr("install_banner_body")}</div>
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    className="tempo-pill-btn outlined"
+                    onClick={() => {
+                      setInstallBannerDismissed(true);
+                      dismissInstallBanner();
+                    }}
+                  >
+                    {tr("install_banner_dismiss")}
+                  </button>
+                  <button
+                    type="button"
+                    className="tempo-pill-btn"
+                    onClick={() => void promptInstall()}
+                  >
+                    {tr("install_banner_action")}
+                  </button>
+                </div>
               </aside>
             )}
 
