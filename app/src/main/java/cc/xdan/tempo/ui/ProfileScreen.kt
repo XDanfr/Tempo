@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -576,12 +577,18 @@ private fun AllAchievementsDialog(
     }
 
     opened?.let { achievement ->
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val scheme = MaterialTheme.colorScheme
+        var sharingBadge by remember(achievement) { mutableStateOf(false) }
         val done = achievement in unlocked
         val progress = remember(timetable, achievement) { achievementProgress(achievement, timetable) }
-        EditorSheet(stringResource(achievement.titleRes), { opened = null }) {
+        val badgeTitle = stringResource(achievement.titleRes)
+        val badgeDetail = stringResource(achievement.detailRes)
+        EditorSheet(badgeTitle, { opened = null }) {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { AchievementBadge(achievement, done, size = 88.dp) }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(achievement.detailRes), textAlign = TextAlign.Center)
+                Text(badgeDetail, textAlign = TextAlign.Center)
                 val showXp = timetable.progress == ProgressMode.STREAKS
                 if (done) {
                     val dateText = java.time.Instant.ofEpochMilli(unlocked.getValue(achievement)).atZone(java.time.ZoneId.systemDefault()).toLocalDate().let { friendlyDate(it) }
@@ -592,6 +599,45 @@ private fun AllAchievementsDialog(
                         color = MaterialTheme.colorScheme.primary,
                         textAlign = TextAlign.Center,
                     )
+                    Button(
+                        enabled = !sharingBadge,
+                        onClick = {
+                            sharingBadge = true
+                            val palette = imagePalette(scheme)
+                            val storyData = AchievementStoryData(
+                                title = badgeTitle,
+                                detail = badgeDetail,
+                                icon = achievement.icon,
+                                unlockedDateLabel = dateText,
+                                xpReward = if (showXp) Achievements.XP else null,
+                                accentArgb = personColour(achievement.name).let { c ->
+                                    android.graphics.Color.argb((c.alpha * 255).toInt(), (c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt())
+                                },
+                            )
+                            scope.launch {
+                                try {
+                                    val bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                        renderAchievementStoryPng(context, storyData, palette)
+                                    }
+                                    val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        writeShareablePng(context, bitmap, "Tempo-badge-${achievement.name.lowercase()}.png")
+                                    }
+                                    val chooser = android.content.Intent.createChooser(
+                                        buildSharePngIntent(uri, badgeTitle),
+                                        context.getString(R.string.png_share_chooser),
+                                    ).apply { addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                                    context.startActivity(chooser)
+                                } finally {
+                                    sharingBadge = false
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    ) {
+                        Icon(androidx.compose.material.icons.Icons.Outlined.Share, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (sharingBadge) stringResource(R.string.png_sharing) else stringResource(R.string.social_share_story_png))
+                    }
                 }
                 else {
                     progress?.let { (have, need) ->
