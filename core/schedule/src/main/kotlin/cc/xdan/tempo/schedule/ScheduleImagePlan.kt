@@ -3,15 +3,66 @@ package cc.xdan.tempo.schedule
 import cc.xdan.tempo.model.*
 import java.time.LocalDate
 
-data class ImagePrivacy(val timetableName: Boolean = true, val subjectNames: Boolean = true,
-    val locations: Boolean = false, val notes: Boolean = false)
-data class ImageRow(val time: TimeSpan, val title: String, val location: String, val notes: String,
-    val colour: Long?, val outlined: Boolean)
-data class ImageDay(val date: LocalDate, val rows: List<ImageRow>)
-data class ScheduleImagePlan(val title: String, val days: List<ImageDay>, val width: Int)
+enum class ExportAspectPreset(val width: Int?, val height: Int?) {
+    AUTO(null, null),
+    POST_4_5(1080, 1350),
+    SQUARE_1_1(1080, 1080),
+    STORY_9_16(1080, 1920),
+}
 
-fun scheduleImagePlan(table: Timetable, date: LocalDate, week: Boolean, width: Int, privacy: ImagePrivacy): ScheduleImagePlan {
-    require(width in 480..2048) { "Choose a width between 480 and 2048 pixels" }
+fun breakAccentArgb(kind: BreakKind): Long = when (kind) {
+    BreakKind.LUNCH -> 0xFFFFD59B
+    BreakKind.CHANGEOVER -> 0xFFACE0D3
+    BreakKind.BREAK -> 0xFFFFB6C6
+    BreakKind.CUSTOM -> 0xFFD3BCFF
+}
+
+fun BreakKind.defaultIcon(): SubjectIcon = when (this) {
+    BreakKind.BREAK -> SubjectIcon.BREAK
+    BreakKind.LUNCH -> SubjectIcon.LUNCH
+    BreakKind.CHANGEOVER -> SubjectIcon.CHANGEOVER
+    BreakKind.CUSTOM -> SubjectIcon.TIME
+}
+
+data class ImagePrivacy(
+    val timetableName: Boolean = true,
+    val subjectNames: Boolean = true,
+    val locations: Boolean = false,
+    val notes: Boolean = false,
+)
+
+data class ImageRow(
+    val time: TimeSpan,
+    val title: String,
+    val location: String,
+    val notes: String,
+    val colour: Long?,
+    val outlined: Boolean,
+    val icon: SubjectIcon = SubjectIcon.NONE,
+)
+
+data class ImageDay(val date: LocalDate, val rows: List<ImageRow>)
+
+data class ScheduleImagePlan(
+    val title: String,
+    val days: List<ImageDay>,
+    val width: Int,
+    val aspectPreset: ExportAspectPreset = ExportAspectPreset.AUTO,
+    val showFooter: Boolean = aspectPreset != ExportAspectPreset.AUTO,
+    val showTimetableName: Boolean = true,
+)
+
+fun scheduleImagePlan(
+    table: Timetable,
+    date: LocalDate,
+    week: Boolean,
+    width: Int,
+    privacy: ImagePrivacy,
+    aspectPreset: ExportAspectPreset = ExportAspectPreset.AUTO,
+    showFooter: Boolean = aspectPreset != ExportAspectPreset.AUTO,
+): ScheduleImagePlan {
+    val effectiveWidth = aspectPreset.width ?: width
+    require(effectiveWidth in 480..2048) { "Choose a width between 480 and 2048 pixels" }
     val first = if (week) date.minusDays((date.dayOfWeek.value - 1).toLong()) else date
     val days = (0 until if (week) 7 else 1).map { offset ->
         val day = first.plusDays(offset.toLong())
@@ -24,14 +75,42 @@ fun scheduleImagePlan(table: Timetable, date: LocalDate, week: Boolean, width: I
         }
         ImageDay(day, blocks.map { block ->
             when (block) {
-                is ScheduleBlock.Lesson -> ImageRow(block.time, if (privacy.subjectNames) block.subject.name else "Session",
-                    if (privacy.locations) block.location else "", if (privacy.notes) block.session.notes else "",
-                    block.subject.colour, table.appearance.blockStyle == BlockStyle.OUTLINED)
-                is ScheduleBlock.Break -> ImageRow(block.time, if (privacy.subjectNames) block.scheduled.name else "Break", "", "",
-                    0xFFE6E6E6, table.appearance.effectiveBreakStyle == BlockStyle.OUTLINED)
-                is ScheduleBlock.Free -> ImageRow(block.time, "Free", "", "", null, true)
+                is ScheduleBlock.Lesson -> ImageRow(
+                    time = block.time,
+                    title = if (privacy.subjectNames) block.subject.name else "Session",
+                    location = if (privacy.locations) block.location else "",
+                    notes = if (privacy.notes) block.session.notes else "",
+                    colour = block.subject.colour,
+                    outlined = table.appearance.blockStyle == BlockStyle.OUTLINED,
+                    icon = block.subject.icon,
+                )
+                is ScheduleBlock.Break -> ImageRow(
+                    time = block.time,
+                    title = if (privacy.subjectNames) block.scheduled.name else "Break",
+                    location = "",
+                    notes = "",
+                    colour = breakAccentArgb(block.scheduled.kind),
+                    outlined = table.appearance.effectiveBreakStyle == BlockStyle.OUTLINED,
+                    icon = block.scheduled.kind.defaultIcon(),
+                )
+                is ScheduleBlock.Free -> ImageRow(
+                    time = block.time,
+                    title = "Free",
+                    location = "",
+                    notes = "",
+                    colour = null,
+                    outlined = true,
+                    icon = SubjectIcon.NONE,
+                )
             }
         })
     }
-    return ScheduleImagePlan(if (privacy.timetableName) table.name else "Timetable", days, width)
+    return ScheduleImagePlan(
+        title = if (privacy.timetableName) table.name else "Timetable",
+        days = days,
+        width = effectiveWidth,
+        aspectPreset = aspectPreset,
+        showFooter = showFooter,
+        showTimetableName = privacy.timetableName,
+    )
 }

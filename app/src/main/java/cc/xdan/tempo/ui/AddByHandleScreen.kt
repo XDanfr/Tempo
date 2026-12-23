@@ -34,6 +34,7 @@ import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.PersonAdd
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -380,45 +381,130 @@ fun AddByHandleDialog(
                 }
 
                 item(key = "myHandleCard") {
+                    val scheme = MaterialTheme.colorScheme
+                    var sharingHandleStory by remember { mutableStateOf(false) }
                     M3Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    if (myHandle != null) stringResource(R.string.as_share_your_handle) else stringResource(R.string.as_claim_your_handle),
-                                    style = MaterialTheme.typography.titleMedium,
-                                )
-                                Text(
-                                    if (myHandle != null) "tempo.xdan.cc/@$myHandle"
-                                    else stringResource(R.string.as_pick_handle_hint),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (myHandle != null) {
-                                Surface(
-                                    onClick = {
-                                        val handle = myHandle ?: return@Surface
-                                        val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                        clip?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.as_clip_label_friend_link), "https://tempo.xdan.cc/@$handle"))
-                                        sentNotice = context.getString(R.string.as_copied_handle_url, handle)
-                                    },
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        if (myHandle != null) {
+                            val handle = myHandle!!
+                            val handleUrl = "https://tempo.xdan.cc/@$handle"
+                            Column(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Row(
-                                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            stringResource(R.string.as_share_your_handle),
+                                            style = MaterialTheme.typography.titleMedium,
+                                        )
+                                        Text(
+                                            "tempo.xdan.cc/@$handle",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    M3Surface(
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = androidx.compose.ui.graphics.Color.White,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                     ) {
-                                        Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                                        Text(stringResource(R.string.timetable_copy), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                        QrCodeView(
+                                            text = handleUrl,
+                                            modifier = Modifier.size(96.dp).padding(6.dp),
+                                        )
                                     }
                                 }
-                            } else {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    M3Surface(
+                                        onClick = {
+                                            val clip = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                            clip?.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.as_clip_label_friend_link), handleUrl))
+                                            sentNotice = context.getString(R.string.as_copied_handle_url, handle)
+                                        },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                        ) {
+                                            Icon(Icons.Outlined.ContentCopy, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                                            Text(stringResource(R.string.timetable_copy), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                                        }
+                                    }
+                                    M3Surface(
+                                        onClick = {
+                                            if (sharingHandleStory) return@M3Surface
+                                            sharingHandleStory = true
+                                            val palette = imagePalette(scheme)
+                                            scope.launch {
+                                                try {
+                                                    val bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                                        renderHandleStoryPng(context, handle, palette)
+                                                    }
+                                                    val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                                        writeShareablePng(context, bitmap, "Tempo-handle-$handle.png")
+                                                    }
+                                                    val chooser = android.content.Intent.createChooser(
+                                                        buildSharePngIntent(uri, "@$handle on Tempo"),
+                                                        context.getString(R.string.png_share_chooser),
+                                                    ).apply { addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                                                    context.startActivity(chooser)
+                                                } catch (e: Exception) {
+                                                    sentNotice = e.message ?: context.getString(R.string.png_render_error)
+                                                } finally {
+                                                    sharingHandleStory = false
+                                                }
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.weight(1.3f),
+                                    ) {
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                        ) {
+                                            Icon(androidx.compose.material.icons.Icons.Outlined.Share, null, Modifier.size(16.dp))
+                                            Text(
+                                                if (sharingHandleStory) stringResource(R.string.png_sharing) else stringResource(R.string.social_share_story_png),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            Row(
+                                Modifier.fillMaxWidth().padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        stringResource(R.string.as_claim_your_handle),
+                                        style = MaterialTheme.typography.titleMedium,
+                                    )
+                                    Text(
+                                        stringResource(R.string.as_pick_handle_hint),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
                                 FilledTonalButton(onClick = { editingHandle = true }, shape = CircleShape) {
                                     Text(stringResource(R.string.as_set_handle))
                                 }

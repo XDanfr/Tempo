@@ -46,6 +46,9 @@ import androidx.compose.material.icons.outlined.LocationOn
 import androidx.compose.material.icons.outlined.MeetingRoom
 import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularWavyProgressIndicator
@@ -1057,22 +1060,67 @@ private fun TodayRhythmCard(
 @Composable
 internal fun WeekRecapCard(timetable: Timetable, today: LocalDate) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val scheme = MaterialTheme.colorScheme
     val monday = today.with(DayOfWeek.MONDAY).minusWeeks(1)
     val prefs = remember { context.getSharedPreferences("home", android.content.Context.MODE_PRIVATE) }
     var hidden by remember(monday) { mutableStateOf(prefs.getString("recapHidden", null) == monday.toString()) }
+    var sharing by remember { mutableStateOf(false) }
     val recap = remember(timetable, monday) { Progress.weekRecap(timetable, monday) }
+    val summary = remember(timetable, today) { Progress.summary(timetable, today) }
+    val bestDayLabel = recap.bestDay?.let { stringResource(weekdayShortRes(it.dayOfWeek.value)) } ?: "–"
+    val weekRangeLabel = remember(monday, context) {
+        val locale = context.resources.configuration.locales[0]
+        "${cc.xdan.tempo.model.displayDate(monday, locale)} – ${cc.xdan.tempo.model.displayDate(monday.plusDays(6), locale)}"
+    }
     AnimatedVisibility(!hidden && recap.scheduled > 0) {
         Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
             Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.ah_last_week), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    TextButton(
+                        enabled = !sharing,
+                        onClick = {
+                            sharing = true
+                            val palette = imagePalette(scheme)
+                            val storyData = WeekRecapStoryData(
+                                attended = recap.attended,
+                                scheduled = recap.scheduled,
+                                xp = recap.xp,
+                                streak = summary.streak,
+                                bestDayLabel = bestDayLabel,
+                                weekRangeLabel = weekRangeLabel,
+                            )
+                            scope.launch {
+                                try {
+                                    val bitmap = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                                        renderWeekRecapStoryPng(context, storyData, palette)
+                                    }
+                                    val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        writeShareablePng(context, bitmap, "Tempo-recap-$monday.png")
+                                    }
+                                    val chooser = android.content.Intent.createChooser(
+                                        buildSharePngIntent(uri, context.getString(R.string.ah_last_week)),
+                                        context.getString(R.string.png_share_chooser),
+                                    ).apply { addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                                    context.startActivity(chooser)
+                                } finally {
+                                    sharing = false
+                                }
+                            }
+                        },
+                    ) {
+                        Icon(Icons.Outlined.Share, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(if (sharing) stringResource(R.string.png_sharing) else stringResource(R.string.png_share))
+                    }
                     TextButton(onClick = { prefs.edit().putString("recapHidden", monday.toString()).apply(); hidden = true }) { Text(stringResource(R.string.ah_hide)) }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(
                         "${recap.attended}/${recap.scheduled}" to stringResource(R.string.ah_checked_in_lower),
                         "+${recap.xp}" to stringResource(R.string.ah_xp),
-                        (recap.bestDay?.let { stringResource(weekdayShortRes(it.dayOfWeek.value)) } ?: "–") to stringResource(R.string.ah_best_day),
+                        bestDayLabel to stringResource(R.string.ah_best_day),
                     ).forEach { (value, label) ->
                         Surface(Modifier.weight(1f), shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = .5f)) {
                             Column(Modifier.padding(12.dp)) {
