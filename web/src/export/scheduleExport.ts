@@ -26,6 +26,7 @@ import {
 } from "./canvasCore";
 
 export type ExportAspectPreset = "AUTO" | "POST_4_5" | "SQUARE_1_1" | "STORY_9_16";
+export type ExportLayoutStyle = "LIST" | "GRID";
 
 export interface AspectPresetSpec {
   preset: ExportAspectPreset;
@@ -66,6 +67,10 @@ export interface ScheduleRenderOptions {
   subtitle: string;
   emptyDayLabel: string;
   moreLabel: (count: number) => string;
+  layout?: ExportLayoutStyle;
+  showIcons?: boolean;
+  showLegend?: boolean;
+  legendTitle?: string;
 }
 
 export interface ScheduleRenderResult {
@@ -150,6 +155,11 @@ export function renderScheduleCanvas(
   plan: ScheduleImagePlan,
   options: ScheduleRenderOptions,
 ): ScheduleRenderResult {
+  const useGrid = plan.days.length > 1 && (options.layout === "GRID" || options.aspect !== "AUTO");
+  if (useGrid) {
+    return renderScheduleGridCanvas(plan, options);
+  }
+
   const spec = EXPORT_ASPECT_SPECS[options.aspect];
   const width = spec.width ?? plan.width;
   const scheme: TempoColorRoles = presetColorScheme(options.preset, options.dark);
@@ -296,7 +306,7 @@ export function renderScheduleCanvas(
           truncatedCount += day.rows.length - rIdx;
           break;
         }
-        drawScheduleCard(ctx, row, metrics.padX, y, contentW, rh, metrics.scale, scheme, surfaceArgb);
+        drawScheduleCard(ctx, row, metrics.padX, y, contentW, rh, metrics.scale, scheme, surfaceArgb, options.showIcons !== false);
         renderedRows++;
         y += rh + metrics.rowGap;
       }
@@ -358,6 +368,7 @@ function drawScheduleCard(
   scale: number,
   scheme: TempoColorRoles,
   surfaceArgb: number,
+  showIcons = true,
 ): void {
   drawRoundedRect(ctx, x, y, w, h, EXPRESSIVE_CARD_RADIUS);
 
@@ -387,7 +398,7 @@ function drawScheduleCard(
   }
 
   const innerPadX = Math.round(22 * scale);
-  const hasIcon = row.icon !== "NONE";
+  const hasIcon = showIcons && row.icon !== "NONE";
   let textStartX = x + innerPadX;
 
   if (hasIcon) {
@@ -441,4 +452,340 @@ function drawScheduleCard(
     ctx.font = fontSpec(500, 18 * scale);
     drawTruncatedText(ctx, row.notes, textStartX, y + Math.round(h * 0.77), maxTextW);
   }
+}
+
+interface LegendItem {
+  title: string;
+  colour: number | null;
+  icon: ImageRow["icon"];
+  outlined: boolean;
+}
+
+function isFreeRow(row: ImageRow): boolean {
+  return row.colour === null && row.outlined && row.title === "Free";
+}
+
+function collectLegendItems(plan: ScheduleImagePlan): LegendItem[] {
+  const seen = new Map<string, LegendItem>();
+  for (const day of plan.days) {
+    for (const row of day.rows) {
+      if (isFreeRow(row)) continue;
+      const key = `${row.title}|${row.colour ?? "none"}|${row.icon}`;
+      if (!seen.has(key)) {
+        seen.set(key, {
+          title: row.title,
+          colour: row.colour,
+          icon: row.icon,
+          outlined: row.outlined,
+        });
+      }
+    }
+  }
+  return Array.from(seen.values());
+}
+
+function weekdayShortLabel(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+  try {
+    return new Intl.DateTimeFormat(undefined, { weekday: "short", timeZone: "UTC" }).format(dt);
+  } catch {
+    const names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    return names[dt.getUTCDay()] ?? isoDate;
+  }
+}
+
+function renderScheduleGridCanvas(
+  plan: ScheduleImagePlan,
+  options: ScheduleRenderOptions,
+): ScheduleRenderResult {
+  const spec = EXPORT_ASPECT_SPECS[options.aspect];
+  const width = spec.width ?? plan.width;
+  const wScale = width / 1080;
+  const scheme: TempoColorRoles = presetColorScheme(options.preset, options.dark);
+  const surfaceArgb = hexToArgb(scheme.surfaceContainerLow);
+  const showIcons = options.showIcons !== false;
+  const showLegend = options.showLegend ?? true;
+
+  const padX = Math.round((options.aspect === "AUTO" ? 40 : 52) * wScale);
+  const topMargin = spec.safeTop > 0 ? Math.round(spec.safeTop * wScale) : Math.round(52 * wScale);
+  const bottomMargin = spec.safeBottom > 0 ? Math.round(spec.safeBottom * wScale) : Math.round(48 * wScale);
+  const footerH = options.showFooter ? Math.round(62 * wScale) : 0;
+  const footerGap = options.showFooter ? Math.round(18 * wScale) : 0;
+  const headerH = options.showTitle ? Math.round(100 * wScale) : Math.round(46 * wScale);
+  const dayHeaderH = Math.round(52 * wScale);
+  const contentW = Math.max(1, width - padX * 2);
+
+  // Keep Mon-Fri always; include weekend days when they contain scheduled items.
+  const visibleDays = plan.days.filter(
+    (day, idx) => idx < 5 || day.rows.some((r) => !isFreeRow(r)),
+  );
+  const days = visibleDays.length > 0 ? visibleDays : plan.days;
+
+  const activeRows = days.flatMap((d) => d.rows.filter((r) => !isFreeRow(r)));
+  const rawMin = activeRows.length > 0 ? Math.min(...activeRows.map((r) => r.time.start)) : 8 * 60;
+  const rawMax = activeRows.length > 0 ? Math.max(...activeRows.map((r) => r.time.end)) : 17 * 60;
+  const startMin = Math.floor(rawMin / 60) * 60;
+  const endMin = Math.max(startMin + 60, Math.ceil(rawMax / 60) * 60);
+  const totalMinutes = Math.max(60, endMin - startMin);
+
+  const legendItems = showLegend ? collectLegendItems(plan) : [];
+  const legendRowsEst = legendItems.length > 0 ? Math.max(1, Math.ceil(legendItems.length / 4)) : 0;
+  const legendChipH = Math.round(36 * wScale);
+  const legendGapY = Math.round(8 * wScale);
+  const legendH = legendItems.length > 0
+    ? Math.round(34 * wScale) + legendRowsEst * (legendChipH + legendGapY) + Math.round(14 * wScale)
+    : 0;
+
+  const totalHeight = spec.height !== null
+    ? spec.height
+    : Math.max(
+      Math.round(width * 0.55),
+      Math.round(
+        topMargin + headerH + dayHeaderH + (totalMinutes / 60) * (88 * wScale) + legendH + footerGap + footerH + bottomMargin,
+      ),
+    );
+
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = totalHeight;
+  const ctx = canvas.getContext("2d");
+
+  const totalRendered = activeRows.length;
+  if (!ctx) {
+    return {
+      canvas,
+      width,
+      height: totalHeight,
+      renderedRows: totalRendered,
+      truncatedCount: 0,
+      safeTop: topMargin,
+      safeBottom: bottomMargin,
+    };
+  }
+
+  // Background
+  ctx.fillStyle = scheme.background;
+  ctx.fillRect(0, 0, width, totalHeight);
+
+  const footerTopY = totalHeight - bottomMargin - footerH;
+
+  // Measure actual legend wrapping before computing available grid height
+  const placedChips: Array<{ item: LegendItem; x: number; y: number; w: number }> = [];
+  let actualLegendH = 0;
+  if (legendItems.length > 0) {
+    const chipPadX = Math.round(14 * wScale);
+    const chipGapX = Math.round(10 * wScale);
+    const dotSize = Math.round(12 * wScale);
+    ctx.font = fontSpec(500, 17 * wScale);
+    let cx = 0;
+    let cy = Math.round(30 * wScale);
+    for (const item of legendItems) {
+      const iconW = showIcons && item.icon !== "NONE" ? Math.round(22 * wScale) : 0;
+      const textW = ctx.measureText(item.title).width;
+      const chipW = Math.min(contentW, Math.round(chipPadX * 2 + dotSize + 8 * wScale + iconW + textW));
+      if (cx > 0 && cx + chipW > contentW) {
+        cx = 0;
+        cy += legendChipH + legendGapY;
+      }
+      placedChips.push({ item, x: cx, y: cy, w: chipW });
+      cx += chipW + chipGapX;
+    }
+    actualLegendH = cy + legendChipH + Math.round(16 * wScale);
+  }
+
+  // Header
+  const titleColor = ensureContrastHex(scheme.background, scheme.onBackground, 4.5);
+  const subtitleColor = ensureContrastHex(scheme.background, scheme.onSurfaceVariant, 4.5);
+  const accentColor = ensureContrastHex(scheme.background, scheme.primary, 4.5);
+  let y = topMargin;
+  if (options.showTitle) {
+    ctx.fillStyle = titleColor;
+    ctx.font = fontSpec(700, 40 * wScale);
+    drawTruncatedText(ctx, plan.title, padX, y + Math.round(40 * wScale), contentW);
+    ctx.fillStyle = subtitleColor;
+    ctx.font = fontSpec(500, 21 * wScale);
+    drawTruncatedText(ctx, options.subtitle, padX, y + Math.round(74 * wScale), contentW);
+    y += headerH;
+  } else {
+    ctx.fillStyle = subtitleColor;
+    ctx.font = fontSpec(600, 23 * wScale);
+    drawTruncatedText(ctx, options.subtitle, padX, y + Math.round(28 * wScale), contentW);
+    y += headerH;
+  }
+
+  const gridTop = y + dayHeaderH;
+  const gridHeight = Math.max(
+    Math.round(180 * wScale),
+    footerTopY - footerGap - actualLegendH - gridTop,
+  );
+  const gridBottom = gridTop + gridHeight;
+  const pxPerMin = gridHeight / totalMinutes;
+
+  const timeAxisW = Math.round(68 * wScale);
+  const colGap = Math.round(8 * wScale);
+  const gridLeft = padX + timeAxisW;
+  const gridW = Math.max(1, contentW - timeAxisW);
+  const colW = (gridW - colGap * (days.length - 1)) / Math.max(1, days.length);
+
+  // Day column headers
+  days.forEach((day, idx) => {
+    const colLeft = gridLeft + idx * (colW + colGap);
+    const centerX = colLeft + colW / 2;
+    const shortName = weekdayShortLabel(day.date);
+    ctx.fillStyle = accentColor;
+    ctx.font = fontSpec(700, 20 * wScale);
+    const nw = ctx.measureText(shortName).width;
+    ctx.fillText(shortName, centerX - nw / 2, y + Math.round(22 * wScale));
+
+    const dayNum = String(Number(day.date.split("-")[2] || "1"));
+    ctx.fillStyle = subtitleColor;
+    ctx.font = fontSpec(500, 15 * wScale);
+    const dw = ctx.measureText(dayNum).width;
+    ctx.fillText(dayNum, centerX - dw / 2, y + Math.round(42 * wScale));
+  });
+
+  // Hourly gridlines & labels
+  const gridLineColor = blendHex(scheme.background, scheme.outlineVariant, 0.55);
+  ctx.fillStyle = subtitleColor;
+  ctx.font = fontSpec(500, 15 * wScale);
+  for (let m = startMin; m <= endMin; m += 60) {
+    const ly = Math.round(gridTop + (m - startMin) * pxPerMin);
+    ctx.fillStyle = gridLineColor;
+    ctx.fillRect(gridLeft, ly, gridW, Math.max(1, Math.round(1 * wScale)));
+    const label = minuteLabel(m % (24 * 60));
+    const lw = ctx.measureText(label).width;
+    ctx.fillStyle = subtitleColor;
+    const labelY = Math.min(gridBottom, Math.max(gridTop + Math.round(12 * wScale), ly + Math.round(5 * wScale)));
+    ctx.fillText(label, gridLeft - Math.round(10 * wScale) - lw, labelY);
+  }
+
+  // Draw every non-free block in its day column (ZERO "+N more" truncation)
+  const cellRadius = Math.min(Math.round(14 * wScale), Math.round(colW * 0.14));
+  const cellPadX = Math.round(8 * wScale);
+  const cellPadY = Math.round(6 * wScale);
+
+  days.forEach((day, idx) => {
+    const colLeft = gridLeft + idx * (colW + colGap);
+    for (const row of day.rows) {
+      if (isFreeRow(row)) continue;
+      const top = gridTop + (row.time.start - startMin) * pxPerMin + Math.round(1.5 * wScale);
+      const bottom = Math.max(top + Math.round(24 * wScale), gridTop + (row.time.end - startMin) * pxPerMin - Math.round(1.5 * wScale));
+      const cellH = bottom - top;
+
+      drawRoundedRect(ctx, colLeft, top, colW, cellH, cellRadius);
+      let cellBgHex: string;
+      let cellFgHex: string;
+      let cellSubHex: string;
+      if (row.colour !== null && !row.outlined) {
+        cellBgHex = argbToHex(row.colour);
+        ctx.fillStyle = cellBgHex;
+        ctx.fill();
+        cellFgHex = ensureContrastHex(cellBgHex, subjectForeground(row.colour), 4.5);
+        cellSubHex = ensureContrastHex(cellBgHex, blendHex(cellFgHex, cellBgHex, 0.18), 4.5);
+      } else {
+        cellBgHex = scheme.surfaceContainerLow;
+        ctx.fillStyle = cellBgHex;
+        ctx.fill();
+        ctx.strokeStyle = row.colour !== null ? subjectOutline(row.colour, surfaceArgb) : scheme.outlineVariant;
+        ctx.lineWidth = Math.max(1.5, Math.round(1.5 * wScale));
+        ctx.stroke();
+        cellFgHex = ensureContrastHex(cellBgHex, scheme.onSurface, 4.5);
+        cellSubHex = ensureContrastHex(cellBgHex, scheme.onSurfaceVariant, 4.5);
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(colLeft + 2, top + 2, Math.max(0, colW - 4), Math.max(0, cellH - 4));
+      ctx.clip();
+
+      let cy = top + cellPadY;
+      if (showIcons && row.icon !== "NONE" && cellH >= Math.round(46 * wScale)) {
+        const iconSize = Math.min(Math.round(18 * wScale), Math.round(cellH * 0.3));
+        drawSubjectIcon(ctx, row.icon, colLeft + cellPadX, cy, iconSize, cellFgHex);
+        cy += iconSize + Math.round(4 * wScale);
+      }
+
+      const titlePx = cellH < Math.round(40 * wScale) ? 13 * wScale : cellH < Math.round(62 * wScale) ? 15 * wScale : 16 * wScale;
+      ctx.fillStyle = cellFgHex;
+      ctx.font = fontSpec(700, titlePx);
+      drawTruncatedText(ctx, row.title, colLeft + cellPadX, cy + Math.round(titlePx), colW - cellPadX * 2);
+      cy += Math.round(titlePx * 1.25);
+
+      if (row.location && cy + Math.round(14 * wScale) <= bottom - cellPadY) {
+        ctx.fillStyle = cellSubHex;
+        ctx.font = fontSpec(500, 12 * wScale);
+        drawTruncatedText(ctx, row.location, colLeft + cellPadX, cy + Math.round(11 * wScale), colW - cellPadX * 2);
+      }
+
+      ctx.restore();
+    }
+  });
+
+  // Optional Key / Legend
+  if (placedChips.length > 0) {
+    const legendTop = gridBottom + Math.round(16 * wScale);
+    ctx.fillStyle = subtitleColor;
+    ctx.font = fontSpec(700, 18 * wScale);
+    ctx.fillText(options.legendTitle ?? "Key", padX, legendTop + Math.round(18 * wScale));
+
+    const chipPadX = Math.round(14 * wScale);
+    const dotSize = Math.round(12 * wScale);
+    for (const chip of placedChips) {
+      const cx = padX + chip.x;
+      const cy = legendTop + chip.y;
+      const chipBgHex = chip.item.colour !== null && !chip.item.outlined
+        ? argbToHex(chip.item.colour)
+        : scheme.surfaceContainerLow;
+      const chipFgHex = chip.item.colour !== null && !chip.item.outlined
+        ? ensureContrastHex(chipBgHex, subjectForeground(chip.item.colour), 4.5)
+        : ensureContrastHex(chipBgHex, scheme.onSurface, 4.5);
+
+      drawRoundedRect(ctx, cx, cy, chip.w, legendChipH, legendChipH / 2);
+      ctx.fillStyle = chipBgHex;
+      ctx.fill();
+
+      let tx = cx + chipPadX;
+      drawCircle(ctx, tx + dotSize / 2, cy + legendChipH / 2, dotSize / 2);
+      ctx.fillStyle = chip.item.colour !== null ? argbToHex(chip.item.colour) : scheme.primary;
+      ctx.fill();
+      if (chip.item.colour !== null && !chip.item.outlined) {
+        ctx.strokeStyle = chipFgHex;
+        ctx.lineWidth = Math.max(1, Math.round(1 * wScale));
+        ctx.stroke();
+      }
+      tx += dotSize + Math.round(8 * wScale);
+
+      if (showIcons && chip.item.icon !== "NONE") {
+        const isize = Math.round(16 * wScale);
+        drawSubjectIcon(ctx, chip.item.icon, tx, cy + Math.round((legendChipH - isize) / 2), isize, chipFgHex);
+        tx += Math.round(22 * wScale);
+      }
+
+      ctx.fillStyle = chipFgHex;
+      ctx.font = fontSpec(600, 16 * wScale);
+      drawTruncatedText(ctx, chip.item.title, tx, cy + Math.round(legendChipH * 0.65), chip.w - (tx - cx) - chipPadX);
+    }
+  }
+
+  if (options.showFooter) {
+    drawTempoFooter(ctx, {
+      x: padX,
+      y: footerTopY,
+      width: contentW,
+      scheme,
+      scale: wScale,
+      bgHex: scheme.background,
+    });
+  }
+
+  return {
+    canvas,
+    width,
+    height: totalHeight,
+    renderedRows: totalRendered,
+    truncatedCount: 0,
+    safeTop: topMargin,
+    safeBottom: bottomMargin,
+  };
 }

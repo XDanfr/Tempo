@@ -9,6 +9,7 @@ import {
 } from "../export/canvasCore";
 import {
   ExportAspectPreset,
+  ExportLayoutStyle,
   isSocialAspectPreset,
   renderScheduleCanvas,
   resolveExportWidth,
@@ -53,6 +54,11 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
   const { info } = useTempoStore();
   const [exportDate, setExportDate] = useState(dateIso);
   const [week, setWeek] = useState(false);
+  const [layout, setLayout] = useState<ExportLayoutStyle>("LIST");
+  const [layoutTouched, setLayoutTouched] = useState(false);
+  const [showIcons, setShowIcons] = useState(true);
+  const [showLegend, setShowLegend] = useState(false);
+  const [legendTouched, setLegendTouched] = useState(false);
   const [aspect, setAspect] = useState<ExportAspectPreset>("AUTO");
   const [customWidth, setCustomWidth] = useState(1080);
   const [preset, setPreset] = useState<ThemePreset>(timetable.appearance.preset);
@@ -113,6 +119,10 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
         subtitle,
         emptyDayLabel: t("home_nothing_scheduled"),
         moreLabel: (count) => t("export_more_items", { count }),
+        layout,
+        showIcons,
+        showLegend,
+        legendTitle: t("export_legend_title"),
       });
 
       setDimensions({ w: result.width, h: result.height });
@@ -144,7 +154,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
       cancelled = true;
       if (urlToRevoke) URL.revokeObjectURL(urlToRevoke);
     };
-  }, [open, plan, aspect, themeMode, preset, week, exportDate, privacy.timetableName, showFooter]);
+  }, [open, plan, aspect, themeMode, preset, week, exportDate, privacy.timetableName, showFooter, layout, showIcons, showLegend]);
 
   const filename = sanitizePngFilename(plan.title);
 
@@ -195,12 +205,35 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
               variant="segmented"
               aria-label={t("wh_schedule_view_aria")}
               value={week}
-              onChange={setWeek}
+              onChange={(nextWeek) => {
+                setWeek(nextWeek);
+                if (!layoutTouched) {
+                  const nextLayout: ExportLayoutStyle = nextWeek ? "GRID" : "LIST";
+                  setLayout(nextLayout);
+                  if (!legendTouched) setShowLegend(nextLayout === "GRID");
+                }
+              }}
               options={[
                 { value: false, label: t("action_day") },
                 { value: true, label: t("action_week") },
               ]}
             />
+            {week && (
+              <SegmentedChoiceGroup
+                variant="segmented"
+                aria-label={t("export_layout")}
+                value={layout}
+                onChange={(nextLayout) => {
+                  setLayoutTouched(true);
+                  setLayout(nextLayout);
+                  if (!legendTouched) setShowLegend(nextLayout === "GRID");
+                }}
+                options={[
+                  { value: "GRID" as ExportLayoutStyle, label: t("export_layout_grid") },
+                  { value: "LIST" as ExportLayoutStyle, label: t("export_layout_list") },
+                ]}
+              />
+            )}
             <input
               type="date"
               className="tempo-input"
@@ -275,6 +308,21 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
               <span>{t("export_subject_names")}</span>
             </TempoSwitchRow>
             <TempoSwitchRow
+              checked={showIcons}
+              onChange={setShowIcons}
+            >
+              <span>{t("export_icons")}</span>
+            </TempoSwitchRow>
+            <TempoSwitchRow
+              checked={showLegend}
+              onChange={(next) => {
+                setLegendTouched(true);
+                setShowLegend(next);
+              }}
+            >
+              <span>{t("export_legend")}</span>
+            </TempoSwitchRow>
+            <TempoSwitchRow
               checked={privacy.locations}
               onChange={(next) => setPrivacy((p) => ({ ...p, locations: next }))}
             >
@@ -305,7 +353,11 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
         <div className="tempo-export-preview-stage">
           {previewUrl ? (
             <div className="tempo-export-preview-frame">
-              <img src={previewUrl} alt={t("export_preview_alt")} style={{ width: "100%", display: "block" }} />
+              <img
+                src={previewUrl}
+                alt={t("export_preview_alt")}
+                style={{ maxWidth: "100%", maxHeight: "min(62vh, 540px)", width: "auto", height: "auto", display: "block", margin: "0 auto" }}
+              />
             </div>
           ) : (
             <div className="tempo-muted" style={{ fontSize: 13, padding: 24 }}>

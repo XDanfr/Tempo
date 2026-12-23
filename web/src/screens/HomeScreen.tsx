@@ -18,7 +18,8 @@ import {
 } from "../core/model";
 import { overview, Progress, ScheduleBlock, ScheduleResolver, sharedFrees, weekOverview } from "../core/schedule";
 import { argbToHex, breakAccentArgb, hexToArgb, subjectForeground } from "../design/theme";
-import { exportAndShareStoryCanvas, renderWeeklyRecapStoryCard } from "../export/socialCards";
+import { renderWeeklyRecapStoryCard } from "../export/socialCards";
+import { ShareCardModal } from "../components/ShareCardModal";
 import { localizedAchievementDetail, localizedAchievementTitle, localizedSessionWord, t as translate, useI18n } from "../i18n";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
@@ -159,6 +160,7 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
 
   const [favourites] = useState<string[]>(readStoredFavourites);
   const [mapPickerOpen, setMapPickerOpen] = useState(false);
+  const [shareCard, setShareCard] = useState<{ title: string; filenameBase: string; renderCanvas: () => HTMLCanvasElement } | null>(null);
   const [defaultThreadId, setDefaultThreadId] = useState<string | null>(null);
   const [groupsSummary, setGroupsSummary] = useState<Array<{ id: string; name: string }>>([]);
   const [livePins, setLivePins] = useState<Array<{ threadTitle: string; place: string; goingCount: number; creator: string; note?: string; expiresAt: number }>>([]);
@@ -939,8 +941,10 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
                 className="tempo-pill-btn tonal"
                 onClick={() => {
                   const preset = selectedPreset(ownAppearance);
-                  void exportAndShareStoryCanvas(
-                    () =>
+                  setShareCard({
+                    title: t("social_recap_eyebrow"),
+                    filenameBase: "Tempo-Weekly-Recap",
+                    renderCanvas: () =>
                       renderWeeklyRecapStoryCard({
                         recap,
                         level: summary.level,
@@ -959,11 +963,7 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
                         streakValue: t("wy_you_days_value", { count: summary.streak }),
                         levelValue: t("profile_level", { level: summary.level }),
                         totalXpLabel: t("social_recap_total_xp", { xp: summary.xp }),
-                      }),
-                    "Tempo-Weekly-Recap",
-                    t("social_recap_eyebrow"),
-                  ).then((outcome) => {
-                    if (outcome === "downloaded") info(t("export_saved"));
+                      }).canvas,
                   });
                 }}
               >
@@ -1103,6 +1103,13 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
           </Suspense>
         </ErrorBoundary>
       )}
+      <ShareCardModal
+        open={shareCard !== null}
+        title={shareCard?.title ?? ""}
+        filenameBase={shareCard?.filenameBase ?? "Tempo"}
+        renderCanvas={shareCard?.renderCanvas ?? null}
+        onClose={() => setShareCard(null)}
+      />
     </div>
   );
 }

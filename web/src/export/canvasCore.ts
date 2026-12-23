@@ -16,7 +16,14 @@ export const STORY_SAFE_TOP = 216;
 export const STORY_SAFE_BOTTOM = 200;
 
 export const FONT_FAMILY = 'Outfit, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-export const TEMPO_MARK_PATH = "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 4v5l3 2";
+/** Exact 5-bar filled Tempo logo paths from web/public/icons/tempo-icon.svg (viewBox 0 0 108 108). */
+export const TEMPO_LOGO_BAR_PATHS: readonly string[] = [
+  "M35 30h4q5 0 5 5v38q0 5-5 5h-4q-5 0-5-5V35q0-5 5-5Z",
+  "M52 30h4q5 0 5 5v11q0 5-5 5h-4q-5 0-5-5V35q0-5 5-5Z",
+  "M69 30h4q5 0 5 5v24q0 5-5 5h-4q-5 0-5-5V35q0-5 5-5Z",
+  "M52 55h4q5 0 5 5v13q0 5-5 5h-4q-5 0-5-5V60q0-5 5-5Z",
+  "M69 68h4q5 0 5 5v0q0 5-5 5h-4q-5 0-5-5v0q0-5 5-5Z",
+];
 export const TROPHY_ICON_PATH =
   "M7 4h10v4a5 5 0 0 1-10 0V4ZM7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 13v4M9 20h6M10 17h4";
 
@@ -238,6 +245,33 @@ export interface TempoFooterOptions {
   bgHex?: string;
 }
 
+export function drawTempoLogo(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  colorHex: string,
+): void {
+  const s = size / 108;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(s, s);
+  ctx.fillStyle = colorHex;
+  if (typeof Path2D !== "undefined") {
+    for (const d of TEMPO_LOGO_BAR_PATHS) {
+      ctx.fill(new Path2D(d));
+    }
+  } else {
+    // Minimal Canvas fallback when Path2D is unavailable
+    ctx.fillRect(30, 30, 14, 48);
+    ctx.fillRect(47, 30, 14, 21);
+    ctx.fillRect(64, 30, 14, 34);
+    ctx.fillRect(47, 55, 14, 23);
+    ctx.fillRect(64, 68, 14, 10);
+  }
+  ctx.restore();
+}
+
 export function drawTempoFooter(
   ctx: CanvasRenderingContext2D,
   { x, y, width, scheme, scale = 1, bgHex }: TempoFooterOptions,
@@ -247,16 +281,16 @@ export function drawTempoFooter(
   ctx.fillStyle = dividerColor;
   ctx.fillRect(x, y, width, Math.max(1, Math.round(1.5 * scale)));
 
-  const markSize = Math.round(22 * scale);
-  const textY = y + Math.round(34 * scale);
+  const markSize = Math.round(30 * scale);
+  const textY = y + Math.round(36 * scale);
   const brandColor = ensureContrastHex(surfaceBg, scheme.primary, 4.5);
   const urlColor = ensureContrastHex(surfaceBg, scheme.onSurfaceVariant, 4.5);
 
-  drawSvgPath2D(ctx, TEMPO_MARK_PATH, x, textY - Math.round(markSize * 0.78), markSize, brandColor, 2.1);
+  drawTempoLogo(ctx, x - Math.round(6 * scale), textY - Math.round(markSize * 0.72), markSize, brandColor);
 
   ctx.fillStyle = brandColor;
   ctx.font = fontSpec(700, Math.round(20 * scale));
-  ctx.fillText("Tempo", x + markSize + Math.round(10 * scale), textY);
+  ctx.fillText("Tempo", x + markSize + Math.round(2 * scale), textY);
 
   ctx.fillStyle = urlColor;
   ctx.font = fontSpec(500, Math.round(17 * scale));

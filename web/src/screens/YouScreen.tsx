@@ -3,7 +3,8 @@ import { AchievementDef, evaluateAchievements } from "../core/achievements";
 import { activeTimetable, collectionOwnAppearance, collectionProgressMode, displayDate, isReadOnlyTimetable, selectedPreset, todayIsoLocal } from "../core/model";
 import { Progress } from "../core/schedule";
 import { hexToArgb, resolveDarkMode, subjectForeground } from "../design/theme";
-import { exportAndShareStoryCanvas, renderAchievementStoryCard } from "../export/socialCards";
+import { renderAchievementStoryCard } from "../export/socialCards";
+import { ShareCardModal } from "../components/ShareCardModal";
 import { AccountFlowModal } from "../components/AccountFlowModal";
 import {
   avatarPastelColour,
@@ -48,6 +49,7 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [allAchievementsOpen, setAllAchievementsOpen] = useState(false);
   const [selectedAch, setSelectedAch] = useState<(AchievementDef & { unlocked: boolean; unlockedAt?: number; currentProgress?: number }) | null>(null);
+  const [shareCard, setShareCard] = useState<{ title: string; filenameBase: string; renderCanvas: () => HTMLCanvasElement } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [myHandle, setMyHandle] = useState<string | null>(null);
   const [hasOwnedShare, setHasOwnedShare] = useState(false);
@@ -586,8 +588,10 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
                     window.matchMedia("(prefers-color-scheme: dark)").matches;
                   const dark = resolveDarkMode(appearance, systemDark);
                   const preset = selectedPreset(appearance);
-                  void exportAndShareStoryCanvas(
-                    () =>
+                  setShareCard({
+                    title,
+                    filenameBase: `Tempo-${title}`,
+                    renderCanvas: () =>
                       renderAchievementStoryCard({
                         title,
                         detail,
@@ -597,11 +601,7 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
                         dark,
                         eyebrow: t("social_achievement_eyebrow"),
                         xpBonusLabel: t("wy_you_ach_unlocked_xp"),
-                      }),
-                    `Tempo-${title}`,
-                    title,
-                  ).then((outcome) => {
-                    if (outcome === "downloaded") info(t("export_saved"));
+                      }).canvas,
                   });
                 }}
               >
@@ -649,6 +649,13 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
       </ModalSheet>
 
       <AccountFlowModal open={accountModalOpen} onClose={() => setAccountModalOpen(false)} />
+      <ShareCardModal
+        open={shareCard !== null}
+        title={shareCard?.title ?? ""}
+        filenameBase={shareCard?.filenameBase ?? "Tempo"}
+        renderCanvas={shareCard?.renderCanvas ?? null}
+        onClose={() => setShareCard(null)}
+      />
     </div>
   );
   void PersonIcon;

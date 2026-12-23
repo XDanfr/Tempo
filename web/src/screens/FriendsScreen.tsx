@@ -2,7 +2,8 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { collectionOwnAppearance, currentMinuteLocal, minuteLabel, ownTimetable, selectedPreset, todayIsoLocal } from "../core/model";
 import { groupFrees, isGroupEveryoneFree, overview, Progress, sharedFrees } from "../core/schedule";
 import { resolveDarkMode } from "../design/theme";
-import { exportAndShareStoryCanvas, renderHandleStoryCard } from "../export/socialCards";
+import { renderHandleStoryCard } from "../export/socialCards";
+import { ShareCardModal } from "../components/ShareCardModal";
 import { AccountFlowModal } from "../components/AccountFlowModal";
 import { TempoSwitch, TempoSwitchRow, ToggleChip, ToggleChipGroup } from "../components/AccessibleControls";
 import {
@@ -112,6 +113,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
 
   const [addFriendOpen, setAddFriendOpen] = useState(false);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [shareCard, setShareCard] = useState<{ title: string; filenameBase: string; renderCanvas: () => HTMLCanvasElement } | null>(null);
   const [shareWithNewGroup, setShareWithNewGroup] = useState(true);
   const [infoSheet, setInfoSheet] = useState<"friends" | "groups" | null>(null);
   const [newGroupName, setNewGroupName] = useState("");
@@ -1032,19 +1034,17 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                         window.matchMedia("(prefers-color-scheme: dark)").matches;
                       const preset = ownAppearance ? selectedPreset(ownAppearance) : "FOREST";
                       const dark = ownAppearance ? resolveDarkMode(ownAppearance, systemDark) : systemDark;
-                      void exportAndShareStoryCanvas(
-                        () =>
+                      setShareCard({
+                        title: `@${myHandle}`,
+                        filenameBase: `Tempo-@${myHandle}`,
+                        renderCanvas: () =>
                           renderHandleStoryCard({
                             handle: myHandle,
                             preset,
                             dark,
                             eyebrow: t("social_handle_eyebrow"),
                             ctaLabel: t("social_qr_scan_hint"),
-                          }),
-                        `Tempo-@${myHandle}`,
-                        `@${myHandle}`,
-                      ).then((outcome) => {
-                        if (outcome === "downloaded") info(t("export_saved"));
+                          }).canvas,
                       });
                     }}
                   >
@@ -1057,6 +1057,13 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
           )}
         </div>
       </ModalSheet>
+      <ShareCardModal
+        open={shareCard !== null}
+        title={shareCard?.title ?? ""}
+        filenameBase={shareCard?.filenameBase ?? "Tempo"}
+        renderCanvas={shareCard?.renderCanvas ?? null}
+        onClose={() => setShareCard(null)}
+      />
 
       {/* New Group Bottom Drawer */}
       <ModalSheet

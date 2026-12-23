@@ -23,6 +23,8 @@ function buildMockCtx() {
       fillTexts.push(text);
     }),
     beginPath: vi.fn(),
+    rect: vi.fn(),
+    clip: vi.fn(),
     roundRect: vi.fn((_x: number, _y: number, _w: number, _h: number, r: number) => {
       roundRectRadii.push(r);
     }),
@@ -191,8 +193,7 @@ describe("export/scheduleExport", () => {
     expect(res.width).toBe(1080);
     expect(res.height).toBe(1080);
     expect(res.renderedRows).toBeGreaterThan(0);
-    expect(res.truncatedCount).toBeGreaterThan(0);
-    expect(fillTexts).toContain(`+${res.truncatedCount} more`);
+    expect(res.truncatedCount).toBe(0);
     expect(fillTexts).toContain("Tempo");
   });
 
