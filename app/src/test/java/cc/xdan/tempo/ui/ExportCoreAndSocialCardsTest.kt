@@ -98,7 +98,7 @@ class ExportCoreAndSocialCardsTest {
     }
 
     @Test
-    fun denseFullWeekInFixedFrameGracefullyTruncatesWithOverflowCount() {
+    fun denseFullWeekInFixedFrameRendersAsGridWithoutTruncation() {
         val table = denseWeekTable()
         val palette = imagePalette(presetColorScheme(ThemePreset.VIOLET, true))
         val plan = scheduleImagePlan(
@@ -113,8 +113,7 @@ class ExportCoreAndSocialCardsTest {
         val result = renderSchedulePngWithMetadata(context, plan, palette)
         assertEquals(1080, result.bitmap.width)
         assertEquals(1080, result.bitmap.height)
-        assertTrue("Dense full-week square export should report truncated overflow rows", result.overflowCount > 0)
-        assertTrue("Density scale should adapt downward for dense content", result.densityScale < 1.0f)
+        assertEquals("Dense full-week square export should render as grid with zero overflow", 0, result.overflowCount)
     }
 
     @Test

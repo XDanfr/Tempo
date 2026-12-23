@@ -1127,6 +1127,12 @@
     <string name="png_share">Share</string>
     <string name="png_share_chooser">Share image</string>
     <string name="png_more_items">+%1$d more</string>
+    <string name="png_layout">Layout</string>
+    <string name="png_layout_list">List</string>
+    <string name="png_layout_grid">Grid</string>
+    <string name="png_icons">Icons</string>
+    <string name="png_legend">Key / legend</string>
+    <string name="png_legend_title">Key</string>
     <string name="social_share_story_png">Share Story PNG</string>
     <string name="social_story_connect_pill">Add me on Tempo</string>
     <string name="social_story_scan_hint">Scan to connect on Tempo</string>

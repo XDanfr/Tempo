@@ -42,11 +42,16 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
     var dateText by rememberSaveable { mutableStateOf(TempoClock.localDate().toString()) }
     var week by rememberSaveable { mutableStateOf(false) }
     var aspectPreset by rememberSaveable { mutableStateOf(ExportAspectPreset.AUTO) }
+    var layoutStyle by rememberSaveable { mutableStateOf(ExportLayoutStyle.LIST) }
+    var layoutTouched by rememberSaveable { mutableStateOf(false) }
     var widthText by rememberSaveable { mutableStateOf("1080") }
     var title by rememberSaveable { mutableStateOf(true) }
     var subjects by rememberSaveable { mutableStateOf(true) }
     var locations by rememberSaveable { mutableStateOf(false) }
     var notes by rememberSaveable { mutableStateOf(false) }
+    var showIcons by rememberSaveable { mutableStateOf(true) }
+    var showLegend by rememberSaveable { mutableStateOf(false) }
+    var legendTouched by rememberSaveable { mutableStateOf(false) }
     var showFooter by rememberSaveable { mutableStateOf(false) }
     var footerTouched by rememberSaveable { mutableStateOf(false) }
     var preset by rememberSaveable { mutableStateOf(table.appearance.selectedPreset) }
@@ -67,7 +72,7 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
     val date = validDate(dateText)
     val parsedWidth = widthText.toIntOrNull()
     val effectiveWidth = aspectPreset.width ?: parsedWidth
-    val plan = remember(table, date, week, effectiveWidth, title, subjects, locations, notes, aspectPreset, showFooter) {
+    val plan = remember(table, date, week, effectiveWidth, title, subjects, locations, notes, aspectPreset, showFooter, layoutStyle, showIcons, showLegend) {
         if (date != null && effectiveWidth != null && effectiveWidth in 480..2048) {
             scheduleImagePlan(
                 table = table,
@@ -77,6 +82,9 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                 privacy = ImagePrivacy(title, subjects, locations, notes),
                 aspectPreset = aspectPreset,
                 showFooter = showFooter,
+                layoutStyle = layoutStyle,
+                showIcons = showIcons,
+                showLegend = showLegend,
             )
         } else null
     }
@@ -126,8 +134,37 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
 
         val dayLabel = stringResource(R.string.action_day)
         val weekLabel = stringResource(R.string.action_week)
-        ChoiceField("View", week, listOf(false, true), { if (it) weekLabel else dayLabel }, { week = it })
+        ChoiceField(
+            "View",
+            week,
+            listOf(false, true),
+            { if (it) weekLabel else dayLabel },
+            { nextWeek ->
+                week = nextWeek
+                if (!layoutTouched) {
+                    val nextLayout = if (nextWeek) ExportLayoutStyle.GRID else ExportLayoutStyle.LIST
+                    layoutStyle = nextLayout
+                    if (!legendTouched) showLegend = nextLayout == ExportLayoutStyle.GRID
+                }
+            },
+        )
         DateField("Date", dateText) { dateText = it }
+
+        if (week) {
+            val listLabel = stringResource(R.string.png_layout_list)
+            val gridLabel = stringResource(R.string.png_layout_grid)
+            ChoiceField(
+                stringResource(R.string.png_layout),
+                layoutStyle,
+                listOf(ExportLayoutStyle.GRID, ExportLayoutStyle.LIST),
+                { if (it == ExportLayoutStyle.GRID) gridLabel else listLabel },
+                { nextLayout ->
+                    layoutTouched = true
+                    layoutStyle = nextLayout
+                    if (!legendTouched) showLegend = nextLayout == ExportLayoutStyle.GRID
+                },
+            )
+        }
 
         Text(stringResource(R.string.png_format), style = MaterialTheme.typography.titleMedium)
         FlowRow(
@@ -172,6 +209,11 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
         Text(stringResource(R.string.png_include_in_image), style = MaterialTheme.typography.titleMedium)
         PrivacyToggle(stringResource(R.string.png_timetable_name), title) { title = it }
         PrivacyToggle(stringResource(R.string.export_subject_names), subjects) { subjects = it }
+        PrivacyToggle(stringResource(R.string.png_icons), showIcons) { showIcons = it }
+        PrivacyToggle(stringResource(R.string.png_legend), showLegend) {
+            legendTouched = true
+            showLegend = it
+        }
         PrivacyToggle(stringResource(R.string.export_locations), locations) { locations = it }
         PrivacyToggle(stringResource(R.string.png_notes), notes) { notes = it }
         PrivacyToggle(stringResource(R.string.png_tempo_footer), showFooter) {

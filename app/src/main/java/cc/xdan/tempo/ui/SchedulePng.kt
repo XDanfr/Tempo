@@ -16,6 +16,7 @@ import cc.xdan.tempo.model.ThemePreset
 import cc.xdan.tempo.model.displayDate
 import cc.xdan.tempo.model.minuteLabel
 import cc.xdan.tempo.schedule.ExportAspectPreset
+import cc.xdan.tempo.schedule.ExportLayoutStyle
 import cc.xdan.tempo.schedule.ImageRow
 import cc.xdan.tempo.schedule.ScheduleImagePlan
 
@@ -45,6 +46,11 @@ fun renderSchedulePngWithMetadata(
     plan: ScheduleImagePlan,
     palette: ImagePalette = imagePalette(presetColorScheme(ThemePreset.FOREST, false)),
 ): ScheduleRenderResult {
+    val useGrid = plan.days.size > 1 && (plan.layoutStyle == ExportLayoutStyle.GRID || plan.aspectPreset != ExportAspectPreset.AUTO)
+    if (useGrid) {
+        return renderScheduleGridPng(context, plan, palette)
+    }
+
     val width = plan.aspectPreset.width ?: plan.width
     val fixedHeight = plan.aspectPreset.height
     val scale = width / 1080f
@@ -399,7 +405,7 @@ private fun measureScheduleLayout(
                 textAlign = Paint.Align.RIGHT
             }
             val timeWidth = timePaint.measureText(timeText)
-            val hasIcon = row.icon.vector() != null
+            val hasIcon = plan.showIcons && row.icon.vector() != null
             val leftInset = cardPadH + if (hasIcon) iconSize + iconGap else 0f
             val rightInset = cardPadH + timeWidth + 16f * scale * density
             val textWidth = (contentWidth - leftInset - rightInset).toInt().coerceAtLeast((120f * scale).toInt())
@@ -481,5 +487,374 @@ private fun measureScheduleLayout(
         contentBottom = y,
         overflowCount = overflow,
         densityScale = density,
+    )
+}
+
+private data class LegendItem(
+    val title: String,
+    val colour: Long?,
+    val icon: cc.xdan.tempo.model.SubjectIcon,
+    val outlined: Boolean,
+)
+
+private fun collectLegendItems(plan: ScheduleImagePlan): List<LegendItem> {
+    val seen = LinkedHashMap<String, LegendItem>()
+    for (day in plan.days) {
+        for (row in day.rows) {
+            if (row.isFree || row.title == "Free") continue
+            val key = "${row.title}|${row.colour}|${row.icon}"
+            if (key !in seen) {
+                seen[key] = LegendItem(row.title, row.colour, row.icon, row.outlined)
+            }
+        }
+    }
+    return seen.values.toList()
+}
+
+private fun renderScheduleGridPng(
+    context: Context,
+    plan: ScheduleImagePlan,
+    palette: ImagePalette,
+): ScheduleRenderResult {
+    val width = plan.aspectPreset.width ?: plan.width
+    val fixedHeight = plan.aspectPreset.height
+    val scale = width / 1080f
+    val typography = loadExportTypography(context)
+    val locale = context.resources.configuration.locales[0]
+
+    val horizontalMargin = (if (plan.aspectPreset == ExportAspectPreset.AUTO) 40f else 52f) * scale
+    val topMargin = when (plan.aspectPreset) {
+        ExportAspectPreset.STORY_9_16 -> 200f * scale
+        ExportAspectPreset.POST_4_5, ExportAspectPreset.SQUARE_1_1 -> 56f * scale
+        ExportAspectPreset.AUTO -> 44f * scale
+    }
+    val bottomMargin = when (plan.aspectPreset) {
+        ExportAspectPreset.STORY_9_16 -> 220f * scale
+        ExportAspectPreset.POST_4_5, ExportAspectPreset.SQUARE_1_1 -> 48f * scale
+        ExportAspectPreset.AUTO -> 44f * scale
+    }
+    val footerHeight = if (plan.showFooter) 64f * scale else 0f
+    val footerGap = if (plan.showFooter) 18f * scale else 0f
+    val contentWidth = (width - horizontalMargin * 2f).coerceAtLeast(1f)
+    val surfaceBg = if (fixedHeight != null) palette.surfaceContainerLow else palette.background
+
+    // Keep Mon-Fri always; include Sat/Sun if they have any non-free events.
+    val visibleDays = plan.days.filterIndexed { index, day ->
+        index < 5 || day.rows.any { !it.isFree && it.title != "Free" }
+    }.ifEmpty { plan.days }
+
+    val activeRows = visibleDays.flatMap { day -> day.rows.filter { !it.isFree && it.title != "Free" } }
+    val rawMin = activeRows.minOfOrNull { it.time.start } ?: (8 * 60)
+    val rawMax = activeRows.maxOfOrNull { it.time.end } ?: (17 * 60)
+    val startMin = (rawMin / 60) * 60
+    val endMin = (((rawMax + 59) / 60) * 60).coerceAtLeast(startMin + 60)
+    val totalMinutes = (endMin - startMin).coerceAtLeast(60)
+
+    val headingColor = ensureReadableText(palette.ink, surfaceBg)
+    val accentHeadingColor = ensureReadableText(palette.accent, surfaceBg)
+    val subheadingColor = ensureReadableText(palette.secondaryInk, surfaceBg)
+
+    // Pre-measure header
+    val titleLayout = if (plan.showTimetableName) {
+        buildStaticLayout(
+            text = plan.title,
+            textSizePx = 42f * scale,
+            colorArgb = headingColor,
+            typeface = typography.forWeight(600),
+            widthPx = contentWidth.toInt(),
+            maxLines = 1,
+        )
+    } else null
+
+    val subtitleLayout = buildStaticLayout(
+        text = context.getString(R.string.png_week_timetable),
+        textSizePx = 22f * scale,
+        colorArgb = subheadingColor,
+        typeface = typography.forWeight(500),
+        widthPx = contentWidth.toInt(),
+        maxLines = 1,
+    )
+    val headerH = (titleLayout?.let { it.height + 4f * scale } ?: 0f) + subtitleLayout.height + 20f * scale
+
+    // Pre-measure optional legend
+    val legendItems = if (plan.showLegend) collectLegendItems(plan) else emptyList()
+    val legendPadH = 14f * scale
+    val legendGapX = 10f * scale
+    val legendGapY = 8f * scale
+    val legendChipH = 36f * scale
+    val legendTitleLayout = if (legendItems.isNotEmpty()) {
+        buildStaticLayout(
+            text = context.getString(R.string.png_legend_title),
+            textSizePx = 20f * scale,
+            colorArgb = subheadingColor,
+            typeface = typography.forWeight(600),
+            widthPx = contentWidth.toInt(),
+            maxLines = 1,
+        )
+    } else null
+    val legendTextPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 18f * scale
+        typeface = typography.forWeight(500)
+    }
+    data class PlacedLegendChip(val item: LegendItem, val rect: RectF)
+    val placedChips = mutableListOf<PlacedLegendChip>()
+    var legendContentH = 0f
+    if (legendItems.isNotEmpty() && legendTitleLayout != null) {
+        val chipTopStart = legendTitleLayout.height + 8f * scale
+        var cx = 0f
+        var cy = chipTopStart
+        for (item in legendItems) {
+            val iconW = if (plan.showIcons && item.icon.vector() != null) 20f * scale + 6f * scale else 0f
+            val dotW = 14f * scale + 8f * scale
+            val chipW = (legendPadH * 2f + dotW + iconW + legendTextPaint.measureText(item.title))
+                .coerceAtMost(contentWidth)
+            if (cx > 0f && cx + chipW > contentWidth) {
+                cx = 0f
+                cy += legendChipH + legendGapY
+            }
+            placedChips += PlacedLegendChip(item, RectF(cx, cy, cx + chipW, cy + legendChipH))
+            cx += chipW + legendGapX
+        }
+        legendContentH = cy + legendChipH + 16f * scale
+    }
+
+    val dayHeaderH = 48f * scale
+    val finalHeight = fixedHeight ?: run {
+        val hourH = 88f * scale
+        val gridH = (totalMinutes / 60f) * hourH
+        (topMargin + headerH + dayHeaderH + gridH + legendContentH + footerGap + footerHeight + bottomMargin).toInt()
+    }
+    val availableForGrid = (finalHeight - topMargin - bottomMargin - footerHeight - footerGap - headerH - legendContentH - dayHeaderH)
+        .coerceAtLeast(180f * scale)
+
+    val bitmap = Bitmap.createBitmap(width, finalHeight, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    canvas.drawColor(palette.background)
+
+    if (fixedHeight != null) {
+        val frameInset = 24f * scale
+        val frameTop = (topMargin - 30f * scale).coerceAtLeast(frameInset)
+        val frameBottom = (finalHeight - bottomMargin + 24f * scale).coerceAtMost(finalHeight - frameInset)
+        drawExpressiveCard(
+            canvas = canvas,
+            rect = RectF(frameInset, frameTop, width - frameInset, frameBottom),
+            cornerRadiusPx = 32f * scale,
+            fillArgb = palette.surfaceContainerLow,
+            strokeArgb = ColorUtils.setAlphaComponent(palette.outlineVariant, 90),
+            strokeWidthPx = 1.5f * scale,
+        )
+    }
+
+    var y = topMargin
+    titleLayout?.let {
+        canvas.save()
+        canvas.translate(horizontalMargin, y)
+        it.draw(canvas)
+        canvas.restore()
+        y += it.height + 4f * scale
+    }
+    canvas.save()
+    canvas.translate(horizontalMargin, y)
+    subtitleLayout.draw(canvas)
+    canvas.restore()
+    y += subtitleLayout.height + 20f * scale
+
+    // Grid geometry
+    val timeAxisW = 68f * scale
+    val colGap = 8f * scale
+    val colCount = visibleDays.size.coerceAtLeast(1)
+    val gridLeft = horizontalMargin + timeAxisW
+    val gridWidth = (contentWidth - timeAxisW).coerceAtLeast(1f)
+    val colW = (gridWidth - colGap * (colCount - 1)) / colCount
+    val gridTop = y + dayHeaderH
+    val gridBottom = gridTop + availableForGrid
+    val pxPerMin = availableForGrid / totalMinutes
+
+    // Day column headers
+    val dayNamePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 20f * scale
+        color = accentHeadingColor
+        typeface = typography.forWeight(600)
+        textAlign = Paint.Align.CENTER
+    }
+    val dayDatePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 15f * scale
+        color = subheadingColor
+        typeface = typography.forWeight(500)
+        textAlign = Paint.Align.CENTER
+    }
+    visibleDays.forEachIndexed { idx, day ->
+        val left = gridLeft + idx * (colW + colGap)
+        val cx = left + colW / 2f
+        val fullName = context.getString(weekdayNameRes(day.date.dayOfWeek.value))
+        val shortName = if (colCount >= 5 && fullName.length > 3 && locale.language == "en") {
+            fullName.take(3)
+        } else fullName
+        canvas.drawText(shortName, cx, y + 20f * scale, dayNamePaint)
+        canvas.drawText("${day.date.dayOfMonth}", cx, y + 40f * scale, dayDatePaint)
+    }
+
+    // Hour lines & time labels
+    val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ColorUtils.setAlphaComponent(palette.outlineVariant, 95)
+        strokeWidth = (1f * scale).coerceAtLeast(1f)
+    }
+    val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = 16f * scale
+        color = subheadingColor
+        typeface = typography.forWeight(500)
+        textAlign = Paint.Align.RIGHT
+    }
+    var m = startMin
+    while (m <= endMin) {
+        val ly = gridTop + (m - startMin) * pxPerMin
+        canvas.drawLine(gridLeft, ly, horizontalMargin + contentWidth, ly, linePaint)
+        val label = minuteLabel(m % (24 * 60))
+        val fm = timePaint.fontMetrics
+        val baseline = (ly - (fm.ascent + fm.descent) / 2f).coerceIn(gridTop + 10f * scale, gridBottom)
+        canvas.drawText(label, gridLeft - 10f * scale, baseline, timePaint)
+        m += 60
+    }
+
+    // Draw every non-free block in its day column (ZERO overflow truncation!)
+    val cellRadius = (14f * scale).coerceAtMost(colW * 0.14f)
+    val cellPadH = 8f * scale
+    val cellPadV = 6f * scale
+    visibleDays.forEachIndexed { idx, day ->
+        val colLeft = gridLeft + idx * (colW + colGap)
+        for (row in day.rows) {
+            if (row.isFree || row.title == "Free") continue
+            val top = gridTop + (row.time.start - startMin) * pxPerMin + 1.5f * scale
+            val bottom = (gridTop + (row.time.end - startMin) * pxPerMin - 1.5f * scale).coerceAtLeast(top + 22f * scale)
+            val rect = RectF(colLeft, top, colLeft + colW, bottom)
+            val fillArgb = if (row.outlined) {
+                ColorUtils.compositeColors(
+                    ColorUtils.setAlphaComponent(palette.surfaceContainerLowest, if (palette.dark) 120 else 200),
+                    surfaceBg,
+                )
+            } else {
+                cardFillArgb(row.colour?.toInt(), palette)
+            }
+            if (row.outlined) {
+                val rowColour = row.colour
+                val strokeColor = if (rowColour != null) {
+                    ColorUtils.blendARGB(palette.outline, rowColour.toInt() or (0xFF shl 24), 0.35f)
+                } else palette.outline
+                drawExpressiveCard(canvas, rect, cellRadius, fillArgb = fillArgb, strokeArgb = strokeColor, strokeWidthPx = 1.5f * scale)
+            } else {
+                drawExpressiveCard(canvas, rect, cellRadius, fillArgb = fillArgb)
+            }
+
+            val cellH = rect.height()
+            val innerW = (rect.width() - cellPadH * 2f).toInt().coerceAtLeast(1)
+            val titleColor = ensureReadableText(palette.ink, fillArgb)
+            val subColor = ensureReadableText(palette.secondaryInk, fillArgb)
+            var cy = rect.top + cellPadV
+
+            val showCellIcon = plan.showIcons && row.icon.vector() != null && cellH >= 48f * scale
+            if (showCellIcon) {
+                val iconVector = row.icon.vector()!!
+                val iconSize = (20f * scale).coerceAtMost(cellH * 0.34f)
+                val iconRect = RectF(rect.left + cellPadH, cy, rect.left + cellPadH + iconSize, cy + iconSize)
+                drawVectorIcon(canvas, iconVector, iconRect, ensureReadableText(palette.accent, fillArgb))
+                cy += iconSize + 4f * scale
+            }
+
+            val titleSize = when {
+                cellH < 40f * scale -> 13f * scale
+                cellH < 64f * scale -> 15f * scale
+                else -> 17f * scale
+            }
+            val availTextH = (rect.bottom - cellPadV - cy).coerceAtLeast(12f * scale)
+            val maxTitleLines = ((availTextH / (titleSize * 1.2f)).toInt()).coerceIn(1, 3)
+            val cellTitle = buildStaticLayout(
+                text = row.title,
+                textSizePx = titleSize,
+                colorArgb = titleColor,
+                typeface = typography.forWeight(600),
+                widthPx = innerW,
+                maxLines = maxTitleLines,
+            )
+            canvas.save()
+            canvas.clipRect(rect.left + 2f, rect.top + 2f, rect.right - 2f, rect.bottom - 2f)
+            canvas.translate(rect.left + cellPadH, cy)
+            cellTitle.draw(canvas)
+            canvas.restore()
+            cy += cellTitle.height + 2f * scale
+
+            if (row.location.isNotBlank() && cy + 16f * scale <= rect.bottom - cellPadV) {
+                val locLayout = buildStaticLayout(
+                    text = row.location,
+                    textSizePx = 13f * scale,
+                    colorArgb = subColor,
+                    typeface = typography.forWeight(500),
+                    widthPx = innerW,
+                    maxLines = 1,
+                )
+                canvas.save()
+                canvas.clipRect(rect.left + 2f, rect.top + 2f, rect.right - 2f, rect.bottom - 2f)
+                canvas.translate(rect.left + cellPadH, cy)
+                locLayout.draw(canvas)
+                canvas.restore()
+            }
+        }
+    }
+
+    // Optional Key / Legend
+    if (legendTitleLayout != null && placedChips.isNotEmpty()) {
+        val legendTop = gridBottom + 16f * scale
+        canvas.save()
+        canvas.translate(horizontalMargin, legendTop)
+        legendTitleLayout.draw(canvas)
+        canvas.restore()
+
+        for (chip in placedChips) {
+            val r = RectF(
+                horizontalMargin + chip.rect.left,
+                legendTop + chip.rect.top,
+                horizontalMargin + chip.rect.right,
+                legendTop + chip.rect.bottom,
+            )
+            val chipBg = if (chip.item.outlined) palette.surfaceContainerLowest else cardFillArgb(chip.item.colour?.toInt(), palette)
+            drawExpressiveCard(canvas, r, r.height() / 2f, fillArgb = chipBg)
+            var tx = r.left + legendPadH
+            val dotRadius = 7f * scale
+            val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = (chip.item.colour?.toInt() ?: palette.accent) or (0xFF shl 24)
+            }
+            canvas.drawCircle(tx + dotRadius, r.centerY(), dotRadius, dotPaint)
+            tx += dotRadius * 2f + 8f * scale
+
+            val iconVec = if (plan.showIcons) chip.item.icon.vector() else null
+            if (iconVec != null) {
+                val isize = 20f * scale
+                drawVectorIcon(canvas, iconVec, RectF(tx, r.centerY() - isize / 2f, tx + isize, r.centerY() + isize / 2f), ensureReadableText(palette.accent, chipBg))
+                tx += isize + 6f * scale
+            }
+            val safeFg = ensureReadableText(palette.ink, chipBg)
+            legendTextPaint.color = safeFg
+            val fm = legendTextPaint.fontMetrics
+            canvas.drawText(chip.item.title, tx, r.centerY() - (fm.ascent + fm.descent) / 2f, legendTextPaint)
+        }
+    }
+
+    if (plan.showFooter) {
+        val footerTop = finalHeight - bottomMargin - footerHeight
+        val footerRect = RectF(horizontalMargin, footerTop, width - horizontalMargin, footerTop + footerHeight)
+        drawTempoFooter(
+            canvas = canvas,
+            context = context,
+            rect = footerRect,
+            palette = palette,
+            typography = typography,
+            scale = scale,
+            surfaceBgArgb = surfaceBg,
+        )
+    }
+
+    return ScheduleRenderResult(
+        bitmap = bitmap,
+        overflowCount = 0,
+        densityScale = 1.0f,
     )
 }

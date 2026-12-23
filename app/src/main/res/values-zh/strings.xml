@@ -1122,6 +1122,12 @@
     <string name="png_share">分享</string>
     <string name="png_share_chooser">分享图片</string>
     <string name="png_more_items">还有 %1$d 项</string>
+    <string name="png_layout">布局</string>
+    <string name="png_layout_list">列表</string>
+    <string name="png_layout_grid">网格</string>
+    <string name="png_icons">图标</string>
+    <string name="png_legend">图例</string>
+    <string name="png_legend_title">图例</string>
     <string name="social_share_story_png">分享快拍 PNG</string>
     <string name="social_story_connect_pill">在 Tempo 上加我</string>
     <string name="social_story_scan_hint">扫码在 Tempo 上连接</string>

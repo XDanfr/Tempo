@@ -10,6 +10,11 @@ enum class ExportAspectPreset(val width: Int?, val height: Int?) {
     STORY_9_16(1080, 1920),
 }
 
+enum class ExportLayoutStyle {
+    LIST,
+    GRID,
+}
+
 fun breakAccentArgb(kind: BreakKind): Long = when (kind) {
     BreakKind.LUNCH -> 0xFFFFD59B
     BreakKind.CHANGEOVER -> 0xFFACE0D3
@@ -39,6 +44,7 @@ data class ImageRow(
     val colour: Long?,
     val outlined: Boolean,
     val icon: SubjectIcon = SubjectIcon.NONE,
+    val isFree: Boolean = false,
 )
 
 data class ImageDay(val date: LocalDate, val rows: List<ImageRow>)
@@ -50,6 +56,9 @@ data class ScheduleImagePlan(
     val aspectPreset: ExportAspectPreset = ExportAspectPreset.AUTO,
     val showFooter: Boolean = aspectPreset != ExportAspectPreset.AUTO,
     val showTimetableName: Boolean = true,
+    val layoutStyle: ExportLayoutStyle = ExportLayoutStyle.LIST,
+    val showIcons: Boolean = true,
+    val showLegend: Boolean = false,
 )
 
 fun scheduleImagePlan(
@@ -60,6 +69,9 @@ fun scheduleImagePlan(
     privacy: ImagePrivacy,
     aspectPreset: ExportAspectPreset = ExportAspectPreset.AUTO,
     showFooter: Boolean = aspectPreset != ExportAspectPreset.AUTO,
+    layoutStyle: ExportLayoutStyle = if (week) ExportLayoutStyle.GRID else ExportLayoutStyle.LIST,
+    showIcons: Boolean = true,
+    showLegend: Boolean = layoutStyle == ExportLayoutStyle.GRID,
 ): ScheduleImagePlan {
     val effectiveWidth = aspectPreset.width ?: width
     require(effectiveWidth in 480..2048) { "Choose a width between 480 and 2048 pixels" }
@@ -101,6 +113,7 @@ fun scheduleImagePlan(
                     colour = null,
                     outlined = true,
                     icon = SubjectIcon.NONE,
+                    isFree = true,
                 )
             }
         })
@@ -112,5 +125,8 @@ fun scheduleImagePlan(
         aspectPreset = aspectPreset,
         showFooter = showFooter,
         showTimetableName = privacy.timetableName,
+        layoutStyle = layoutStyle,
+        showIcons = showIcons,
+        showLegend = showLegend,
     )
 }
