@@ -599,3 +599,22 @@ export function NewReleasesIcon({ size = 18 }: IconProps) {
     </svg>
   );
 }
+
+export function ShareIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <circle cx="18" cy="5" r="2.6" />
+      <circle cx="6" cy="12" r="2.6" />
+      <circle cx="18" cy="19" r="2.6" />
+      <path d="m8.3 13.3 7.4 4.3M15.7 6.4 8.3 10.7" />
+    </svg>
+  );
+}
+
+export function DownloadIcon({ size = 18 }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 3.5v11.5M7.5 11.5 12 16l4.5-4.5M4.5 19.5h15" />
+    </svg>
+  );
+}

@@ -276,4 +276,57 @@ describe("PngExportModal", () => {
       }
     }
   });
+
+  it("switches aspect presets to exact social dimensions, hides custom width outside Auto, and preserves privacy defaults", () => {
+    const timetable = createTimetable({ name: "My Timetable" });
+
+    act(() => {
+      root.render(
+        <PngExportModal
+          open={true}
+          timetable={timetable}
+          dateIso="2026-05-04"
+          onClose={() => undefined}
+        />,
+      );
+    });
+
+    // Privacy defaults: Locations and Notes start disabled; custom width input is visible in Auto
+    const widthInput = () => document.querySelector('input[type="number"]') as HTMLInputElement | null;
+    expect(widthInput()).not.toBeNull();
+
+    const switches = Array.from(document.querySelectorAll('[role="switch"]'));
+    expect(switches.length).toBe(5);
+    // Order: Timetable name (on), Subject and break names (on), Locations (off), Notes (off), Tempo footer (off in Auto)
+    expect(switches[0].getAttribute("aria-checked")).toBe("true");
+    expect(switches[1].getAttribute("aria-checked")).toBe("true");
+    expect(switches[2].getAttribute("aria-checked")).toBe("false");
+    expect(switches[3].getAttribute("aria-checked")).toBe("false");
+    expect(switches[4].getAttribute("aria-checked")).toBe("false");
+
+    // Select Post 4:5 -> 1080 x 1350, custom width hidden, Tempo footer auto-enabled
+    const clickPreset = (label: string) => {
+      const btn = Array.from(document.querySelectorAll("button")).find(
+        (b) => b.textContent?.trim() === label,
+      );
+      expect(btn, `preset button ${label}`).toBeDefined();
+      act(() => {
+        btn!.click();
+      });
+    };
+
+    clickPreset("Post 4:5");
+    expect(widthInput()).toBeNull();
+    expect(document.body.textContent).toContain("1080 × 1350 px");
+    expect(Array.from(document.querySelectorAll('[role="switch"]'))[4].getAttribute("aria-checked")).toBe("true");
+
+    clickPreset("Square 1:1");
+    expect(document.body.textContent).toContain("1080 × 1080 px");
+
+    clickPreset("Story 9:16");
+    expect(document.body.textContent).toContain("1080 × 1920 px");
+
+    clickPreset("Auto");
+    expect(widthInput()).not.toBeNull();
+  });
 });

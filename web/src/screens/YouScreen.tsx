@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { AchievementDef, evaluateAchievements } from "../core/achievements";
-import { activeTimetable, collectionOwnAppearance, collectionProgressMode, displayDate, isReadOnlyTimetable, todayIsoLocal } from "../core/model";
+import { activeTimetable, collectionOwnAppearance, collectionProgressMode, displayDate, isReadOnlyTimetable, selectedPreset, todayIsoLocal } from "../core/model";
 import { Progress } from "../core/schedule";
-import { hexToArgb, subjectForeground } from "../design/theme";
+import { hexToArgb, resolveDarkMode, subjectForeground } from "../design/theme";
+import { exportAndShareStoryCanvas, renderAchievementStoryCard } from "../export/socialCards";
 import { AccountFlowModal } from "../components/AccountFlowModal";
 import {
   avatarPastelColour,
@@ -17,6 +18,7 @@ import {
   ScallopedBadge,
   SendNavIcon,
   SettingsIcon,
+  ShareIcon,
   SpinningShapeBadge,
   TrophyIcon,
 } from "../components/Icons";
@@ -560,6 +562,55 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
         onClose={() => setSelectedAch(null)}
         title={selectedAch ? localizedAchievementTitle(selectedAch.id) : ""}
         subtitle={selectedAch?.unlocked ? t("wy_you_ach_unlocked_xp") : t("wy_you_ach_locked_xp")}
+        footer={
+          selectedAch?.unlocked ? (
+            <>
+              <button type="button" className="tempo-pill-btn outlined" onClick={() => setSelectedAch(null)}>
+                {t("action_close")}
+              </button>
+              <button
+                type="button"
+                className="tempo-pill-btn"
+                onClick={() => {
+                  const title = localizedAchievementTitle(selectedAch.id);
+                  const detail = localizedAchievementDetail(selectedAch.id);
+                  const badgeColorHex = avatarPastelColour(selectedAch.title);
+                  const unlockedDateLabel = selectedAch.unlockedAt
+                    ? t("wy_you_unlocked_date", {
+                        date: displayDate(new Date(selectedAch.unlockedAt).toISOString().slice(0, 10)),
+                      })
+                    : undefined;
+                  const systemDark =
+                    typeof window !== "undefined" &&
+                    typeof window.matchMedia === "function" &&
+                    window.matchMedia("(prefers-color-scheme: dark)").matches;
+                  const dark = resolveDarkMode(appearance, systemDark);
+                  const preset = selectedPreset(appearance);
+                  void exportAndShareStoryCanvas(
+                    () =>
+                      renderAchievementStoryCard({
+                        title,
+                        detail,
+                        unlockedDateLabel,
+                        badgeColorHex,
+                        preset,
+                        dark,
+                        eyebrow: t("social_achievement_eyebrow"),
+                        xpBonusLabel: t("wy_you_ach_unlocked_xp"),
+                      }),
+                    `Tempo-${title}`,
+                    title,
+                  ).then((outcome) => {
+                    if (outcome === "downloaded") info(t("export_saved"));
+                  });
+                }}
+              >
+                <ShareIcon size={16} />
+                <span>{t("action_share")}</span>
+              </button>
+            </>
+          ) : undefined
+        }
       >
         {selectedAch && (
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 12 }}>
