@@ -322,8 +322,32 @@ export function applyTempoTheme(
   }
 
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
-  const metaTheme = document.querySelector('meta[name="theme-color"]');
-  if (metaTheme) metaTheme.setAttribute("content", scheme.background);
+  const preset = selectedPreset(appearance);
+  const metaThemes = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
+  if (metaThemes.length > 0) {
+    const lightBg = appearance.mode === "SYSTEM" ? presetColorScheme(preset, false).background : scheme.background;
+    const darkBg = appearance.mode === "SYSTEM" ? presetColorScheme(preset, true).background : scheme.background;
+
+    for (const meta of metaThemes) {
+      if (meta.dataset.tempoMedia === undefined && meta.hasAttribute("media")) {
+        meta.dataset.tempoMedia = meta.getAttribute("media") ?? "";
+      }
+      const originalMedia = meta.dataset.tempoMedia;
+      if (appearance.mode === "SYSTEM" && originalMedia) {
+        meta.setAttribute("media", originalMedia);
+        if (originalMedia.includes("light")) {
+          meta.setAttribute("content", lightBg);
+        } else if (originalMedia.includes("dark")) {
+          meta.setAttribute("content", darkBg);
+        } else {
+          meta.setAttribute("content", scheme.background);
+        }
+      } else {
+        meta.removeAttribute("media");
+        meta.setAttribute("content", scheme.background);
+      }
+    }
+  }
 
   return scheme;
 }

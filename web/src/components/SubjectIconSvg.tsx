@@ -6,7 +6,7 @@ interface Props {
   "aria-hidden"?: boolean;
 }
 
-const PATHS: Partial<Record<SubjectIcon, string>> = {
+export const SUBJECT_ICON_PATHS: Partial<Record<SubjectIcon, string>> = {
   CODE: "M8 17 3 12l5-5M16 7l5 5-5 5M14 4l-4 16",
   SCIENCE: "M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3",
   MUSIC: "M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm11-2a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
@@ -71,9 +71,14 @@ const PATHS: Partial<Record<SubjectIcon, string>> = {
   ACCESSIBILITY: "M12 4a2 2 0 1 0 0 4 2 2 0 0 0 0-4ZM5 9h14m-7 0v5l-3 6m3-6 3 6",
 };
 
-export function SubjectIconSvg({ icon, size = 18, "aria-hidden": ariaHidden = true }: Props) {
+export function getSubjectIconPath(icon: SubjectIcon): string | null {
   if (icon === "NONE") return null;
-  const d = PATHS[icon] ?? PATHS.BOOK!;
+  return SUBJECT_ICON_PATHS[icon] ?? SUBJECT_ICON_PATHS.BOOK ?? null;
+}
+
+export function SubjectIconSvg({ icon, size = 18, "aria-hidden": ariaHidden = true }: Props) {
+  const d = getSubjectIconPath(icon);
+  if (!d) return null;
   return (
     <svg
       width={size}

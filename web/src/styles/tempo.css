@@ -2024,3 +2024,81 @@ button.tempo-now-card {
   color: var(--md-sys-color-on-surface-variant);
 }
 
+/* PNG Export Modal two-column layout */
+.tempo-export-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (min-width: 760px) {
+  .tempo-export-layout {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    gap: 24px;
+  }
+}
+
+.tempo-export-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.tempo-export-section-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--md-sys-color-on-surface-variant);
+  letter-spacing: 0.02em;
+}
+
+.tempo-export-preview-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  border-radius: var(--tempo-shape-lg);
+  background: var(--md-sys-color-surface-container-low);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
+}
+
+.tempo-export-preview-frame {
+  width: 100%;
+  max-width: 340px;
+  max-height: 440px;
+  overflow-y: auto;
+  border-radius: var(--tempo-shape-md);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent);
+  box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.14);
+}
+
+/* Inline @handle QR card in FriendsScreen */
+.tempo-handle-qr-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  border-radius: var(--tempo-shape-md);
+  background: var(--md-sys-color-surface-container-low);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
+}
+
+.tempo-handle-qr-frame {
+  padding: 8px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent);
+  flex-shrink: 0;
+}
+
+.tempo-handle-qr-meta {
+  flex: 1;
+  min-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+

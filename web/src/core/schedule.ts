@@ -9,9 +9,11 @@ import {
   ScheduledBreak,
   Session,
   Subject,
+  SubjectIcon,
   TimeSpan,
   Timetable,
 } from "./model";
+import { breakAccentArgb } from "../design/theme";
 
 export type ScheduleBlock =
   | { kind: "lesson"; time: TimeSpan; session: Session; subject: Subject; location: string }
@@ -859,6 +861,7 @@ export interface ImageRow {
   notes: string;
   colour: number | null;
   outlined: boolean;
+  icon: SubjectIcon;
 }
 
 export interface ImageDay {
@@ -870,6 +873,19 @@ export interface ScheduleImagePlan {
   title: string;
   days: ImageDay[];
   width: number;
+}
+
+function breakKindIcon(kind: BreakKind): SubjectIcon {
+  switch (kind) {
+    case "LUNCH":
+      return "LUNCH";
+    case "CHANGEOVER":
+      return "CHANGEOVER";
+    case "BREAK":
+      return "BREAK";
+    case "CUSTOM":
+      return "REST";
+  }
 }
 
 export function scheduleImagePlan(
@@ -906,6 +922,7 @@ export function scheduleImagePlan(
               notes: privacy.notes ? block.session.notes : "",
               colour: block.subject.colour,
               outlined: table.appearance.blockStyle === "OUTLINED",
+              icon: block.subject.icon,
             };
           case "break":
             return {
@@ -913,8 +930,9 @@ export function scheduleImagePlan(
               title: privacy.subjectNames ? block.scheduled.name : "Break",
               location: "",
               notes: "",
-              colour: 0xffe6e6e6,
+              colour: breakAccentArgb(block.scheduled.kind),
               outlined: (table.appearance.breakStyle ?? table.appearance.blockStyle) === "OUTLINED",
+              icon: breakKindIcon(block.scheduled.kind),
             };
           case "free":
             return {
@@ -924,6 +942,7 @@ export function scheduleImagePlan(
               notes: "",
               colour: null,
               outlined: true,
+              icon: "NONE",
             };
         }
       }),

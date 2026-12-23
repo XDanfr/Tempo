@@ -1,6 +1,9 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { currentMinuteLocal, minuteLabel, ownTimetable, todayIsoLocal } from "../core/model";
+import { collectionOwnAppearance, currentMinuteLocal, minuteLabel, ownTimetable, selectedPreset, todayIsoLocal } from "../core/model";
 import { groupFrees, isGroupEveryoneFree, overview, Progress, sharedFrees } from "../core/schedule";
+import { resolveDarkMode } from "../design/theme";
+import { renderHandleStoryCard } from "../export/socialCards";
+import { ShareCardModal } from "../components/ShareCardModal";
 import { AccountFlowModal } from "../components/AccountFlowModal";
 import { TempoSwitch, TempoSwitchRow, ToggleChip, ToggleChipGroup } from "../components/AccessibleControls";
 import {
@@ -15,11 +18,13 @@ import {
   PersonIcon,
   ScallopedBadge,
   SendNavIcon,
+  ShareIcon,
   SpinningShapeBadge,
   StarIcon,
   TrashIcon,
 } from "../components/Icons";
 import { ModalSheet } from "../components/ModalSheet";
+import { QrCodeSvg } from "../components/QrCodeSvg";
 import { useI18n } from "../i18n";
 import { saveEncryptedProfile } from "../services/accounts";
 import { dmThreadId } from "../services/chat";
@@ -108,6 +113,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
 
   const [addFriendOpen, setAddFriendOpen] = useState(false);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [shareCard, setShareCard] = useState<{ title: string; filenameBase: string; renderCanvas: () => HTMLCanvasElement } | null>(null);
   const [shareWithNewGroup, setShareWithNewGroup] = useState(true);
   const [infoSheet, setInfoSheet] = useState<"friends" | "groups" | null>(null);
   const [newGroupName, setNewGroupName] = useState("");
@@ -993,17 +999,71 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
             </button>
           </div>
           {myHandle && (
-            <button
-              type="button"
-              className="tempo-choice-chip"
-              style={{ alignSelf: "flex-start" }}
-              onClick={() => void copyText(`https://tempo.xdan.cc/@${myHandle}`, t("ws_profile_link"))}
-            >
-              {t("ws_friends_copy_profile_url", { handle: myHandle })}
-            </button>
+            <div className="tempo-handle-qr-card">
+              <div className="tempo-handle-qr-frame">
+                <QrCodeSvg
+                  value={`https://tempo.xdan.cc/@${myHandle}`}
+                  size={112}
+                  label={t("social_qr_card_label", { handle: myHandle })}
+                />
+              </div>
+              <div className="tempo-handle-qr-meta">
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 16 }}>@{myHandle}</div>
+                  <div className="tempo-muted" style={{ fontSize: 12 }}>
+                    {t("social_qr_scan_hint")}
+                  </div>
+                </div>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="tempo-choice-chip"
+                    onClick={() => void copyText(`https://tempo.xdan.cc/@${myHandle}`, t("ws_profile_link"))}
+                  >
+                    {t("ws_friends_copy_profile_url", { handle: myHandle })}
+                  </button>
+                  <button
+                    type="button"
+                    className="tempo-pill-btn tonal"
+                    style={{ height: 34, padding: "0 14px", fontSize: 13 }}
+                    onClick={() => {
+                      const ownAppearance = collection ? collectionOwnAppearance(collection) : null;
+                      const systemDark =
+                        typeof window !== "undefined" &&
+                        typeof window.matchMedia === "function" &&
+                        window.matchMedia("(prefers-color-scheme: dark)").matches;
+                      const preset = ownAppearance ? selectedPreset(ownAppearance) : "FOREST";
+                      const dark = ownAppearance ? resolveDarkMode(ownAppearance, systemDark) : systemDark;
+                      setShareCard({
+                        title: `@${myHandle}`,
+                        filenameBase: `Tempo-@${myHandle}`,
+                        renderCanvas: () =>
+                          renderHandleStoryCard({
+                            handle: myHandle,
+                            preset,
+                            dark,
+                            eyebrow: t("social_handle_eyebrow"),
+                            ctaLabel: t("social_qr_scan_hint"),
+                          }).canvas,
+                      });
+                    }}
+                  >
+                    <ShareIcon size={15} />
+                    <span>{t("social_share_story_png")}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
           )}
         </div>
       </ModalSheet>
+      <ShareCardModal
+        open={shareCard !== null}
+        title={shareCard?.title ?? ""}
+        filenameBase={shareCard?.filenameBase ?? "Tempo"}
+        renderCanvas={shareCard?.renderCanvas ?? null}
+        onClose={() => setShareCard(null)}
+      />
 
       {/* New Group Bottom Drawer */}
       <ModalSheet

@@ -10,6 +10,7 @@ import {
   isReadOnlyTimetable,
   isoDayOfWeek,
   minuteLabel,
+  selectedPreset,
   sessionWord,
   Timetable,
   TimeSpan,
@@ -17,6 +18,8 @@ import {
 } from "../core/model";
 import { overview, Progress, ScheduleBlock, ScheduleResolver, sharedFrees, weekOverview } from "../core/schedule";
 import { argbToHex, breakAccentArgb, hexToArgb, subjectForeground } from "../design/theme";
+import { renderWeeklyRecapStoryCard } from "../export/socialCards";
+import { ShareCardModal } from "../components/ShareCardModal";
 import { localizedAchievementDetail, localizedAchievementTitle, localizedSessionWord, t as translate, useI18n } from "../i18n";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
@@ -34,6 +37,7 @@ import {
   LockIcon,
   ScallopedBadge,
   SendNavIcon,
+  ShareIcon,
   SpinningShapeBadge,
   StarIcon,
   TrophyIcon,
@@ -156,6 +160,7 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
 
   const [favourites] = useState<string[]>(readStoredFavourites);
   const [mapPickerOpen, setMapPickerOpen] = useState(false);
+  const [shareCard, setShareCard] = useState<{ title: string; filenameBase: string; renderCanvas: () => HTMLCanvasElement } | null>(null);
   const [defaultThreadId, setDefaultThreadId] = useState<string | null>(null);
   const [groupsSummary, setGroupsSummary] = useState<Array<{ id: string; name: string }>>([]);
   const [livePins, setLivePins] = useState<Array<{ threadTitle: string; place: string; goingCount: number; creator: string; note?: string; expiresAt: number }>>([]);
@@ -930,9 +935,45 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
                 })}
               </div>
             </div>
-            <button type="button" className="tempo-pill-btn tonal" onClick={() => navigate("/you")}>
-              {t("wh_profile")}
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+              <button
+                type="button"
+                className="tempo-pill-btn tonal"
+                onClick={() => {
+                  const preset = selectedPreset(ownAppearance);
+                  setShareCard({
+                    title: t("social_recap_eyebrow"),
+                    filenameBase: "Tempo-Weekly-Recap",
+                    renderCanvas: () =>
+                      renderWeeklyRecapStoryCard({
+                        recap,
+                        level: summary.level,
+                        totalXp: summary.xp,
+                        streak: summary.streak,
+                        bestDayLabel: recap.bestDay ? formatShortHomeDate(recap.bestDay) : null,
+                        preset,
+                        dark: isDark,
+                        eyebrow: t("social_recap_eyebrow"),
+                        title: t("wh_your_progress"),
+                        attendanceLabel: t("social_recap_attendance"),
+                        xpLabel: t("social_recap_weekly_xp"),
+                        streakLabel: t("wy_you_current_streak"),
+                        levelLabel: t("social_recap_level"),
+                        bestDayTitle: t("social_recap_best_day"),
+                        streakValue: t("wy_you_days_value", { count: summary.streak }),
+                        levelValue: t("profile_level", { level: summary.level }),
+                        totalXpLabel: t("social_recap_total_xp", { xp: summary.xp }),
+                      }).canvas,
+                  });
+                }}
+              >
+                <ShareIcon size={16} />
+                <span>{t("action_share")}</span>
+              </button>
+              <button type="button" className="tempo-pill-btn tonal" onClick={() => navigate("/you")}>
+                {t("wh_profile")}
+              </button>
+            </div>
           </div>
           <div className="tempo-progress-track">
             <div className="tempo-progress-fill" style={{ width: `${Math.min(100, (summary.levelXp / summary.levelGoal) * 100)}%`, background: "currentColor" }} />
@@ -1062,6 +1103,13 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
           </Suspense>
         </ErrorBoundary>
       )}
+      <ShareCardModal
+        open={shareCard !== null}
+        title={shareCard?.title ?? ""}
+        filenameBase={shareCard?.filenameBase ?? "Tempo"}
+        renderCanvas={shareCard?.renderCanvas ?? null}
+        onClose={() => setShareCard(null)}
+      />
     </div>
   );
 }
