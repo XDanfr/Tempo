@@ -184,7 +184,7 @@ class GlanceWidgetRendererTest {
                 assertTrue("${snapshot.phase} $w×$h missing title ${snapshot.title}: $texts", texts.contains(snapshot.title))
                 textViews.forEach { tv -> assertOutfitTypeface(tv, "${snapshot.phase} $w×$h '${tv.text}'") }
                 val timers = textViews.filter {
-                    val t = it.text.toString()
+                    val t = it.text.toString().replace('\u00A0', ' ')
                     t == snapshot.countdown?.formatted || t == snapshot.countdown?.inlineText
                 }
                 if (snapshot.countdown != null) {
@@ -241,7 +241,7 @@ class GlanceWidgetRendererTest {
             val textViews = views.filterIsInstance<TextView>()
             val texts = textViews.map { it.text.toString() }
             assertTrue("$w×$h missing title: $texts", texts.contains("Advanced Quantum Mechanics"))
-            assertTrue("$w×$h missing streak badge: $texts", texts.contains("1"))
+            assertTrue("$w×$h should hide streak badge to preserve cookie size: $texts", !texts.contains("1"))
             if (h == 232) {
                 assertTrue("$w×$h missing footer: $texts", texts.any { it.contains("Room 301") })
             }
