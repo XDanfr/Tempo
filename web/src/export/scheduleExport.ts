@@ -667,10 +667,14 @@ function renderScheduleGridCanvas(
 
   days.forEach((day, idx) => {
     const colLeft = gridLeft + idx * (colW + colGap);
-    for (const row of day.rows) {
-      if (isFreeRow(row)) continue;
+    const dayRows = day.rows.filter((r) => !isFreeRow(r)).sort((a, b) => a.time.start - b.time.start);
+    dayRows.forEach((row, rowIdx) => {
       const top = gridTop + (row.time.start - startMin) * pxPerMin + Math.round(1.5 * wScale);
-      const bottom = Math.max(top + Math.round(24 * wScale), gridTop + (row.time.end - startMin) * pxPerMin - Math.round(1.5 * wScale));
+      const rawBottom = gridTop + (row.time.end - startMin) * pxPerMin - Math.round(1.5 * wScale);
+      const nextRow = dayRows[rowIdx + 1];
+      const nextStartTop = nextRow ? gridTop + (nextRow.time.start - startMin) * pxPerMin - Math.round(2 * wScale) : null;
+      const minBottom = nextStartTop !== null ? Math.min(top + Math.round(24 * wScale), nextStartTop) : top + Math.round(24 * wScale);
+      const bottom = Math.max(top + Math.round(8 * wScale), Math.max(rawBottom, minBottom));
       const cellH = bottom - top;
 
       drawRoundedRect(ctx, colLeft, top, colW, cellH, cellRadius);
@@ -699,27 +703,36 @@ function renderScheduleGridCanvas(
       ctx.rect(colLeft + 2, top + 2, Math.max(0, colW - 4), Math.max(0, cellH - 4));
       ctx.clip();
 
-      let cy = top + cellPadY;
+      const isTiny = cellH < Math.round(28 * wScale);
+      const effPadY = isTiny ? Math.round(2 * wScale) : cellPadY;
+      let cy = top + effPadY;
       if (showIcons && row.icon !== "NONE" && cellH >= Math.round(46 * wScale)) {
         const iconSize = Math.min(Math.round(18 * wScale), Math.round(cellH * 0.3));
         drawSubjectIcon(ctx, row.icon, colLeft + cellPadX, cy, iconSize, cellFgHex);
         cy += iconSize + Math.round(4 * wScale);
       }
 
-      const titlePx = cellH < Math.round(40 * wScale) ? 13 * wScale : cellH < Math.round(62 * wScale) ? 15 * wScale : 16 * wScale;
+      const titlePx = isTiny
+        ? Math.max(10 * wScale, Math.min(12.5 * wScale, cellH - 5 * wScale))
+        : cellH < Math.round(40 * wScale)
+          ? 13 * wScale
+          : cellH < Math.round(62 * wScale)
+            ? 15 * wScale
+            : 16 * wScale;
       ctx.fillStyle = cellFgHex;
       ctx.font = fontSpec(700, titlePx);
-      drawTruncatedText(ctx, row.title, colLeft + cellPadX, cy + Math.round(titlePx), colW - cellPadX * 2);
-      cy += Math.round(titlePx * 1.25);
+      const titleBaseline = isTiny ? top + Math.round((cellH + titlePx * 0.72) / 2) : cy + Math.round(titlePx);
+      drawTruncatedText(ctx, row.title, colLeft + cellPadX, titleBaseline, colW - cellPadX * 2);
+      cy = titleBaseline + Math.round(titlePx * 0.35);
 
-      if (row.location && cy + Math.round(14 * wScale) <= bottom - cellPadY) {
+      if (!isTiny && row.location && cy + Math.round(14 * wScale) <= bottom - cellPadY) {
         ctx.fillStyle = cellSubHex;
         ctx.font = fontSpec(500, 12 * wScale);
         drawTruncatedText(ctx, row.location, colLeft + cellPadX, cy + Math.round(11 * wScale), colW - cellPadX * 2);
       }
 
       ctx.restore();
-    }
+    });
   });
 
   // Optional Key / Legend
