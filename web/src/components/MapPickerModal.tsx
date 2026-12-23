@@ -70,7 +70,10 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
           center: [coords.lon, coords.lat],
           zoom: 13,
         });
-        const marker = new maplibregl.Marker({ color: "#b7f397" })
+        const markerColor =
+          getComputedStyle(document.documentElement).getPropertyValue("--md-sys-color-primary").trim() ||
+          "#6750a4";
+        const marker = new maplibregl.Marker({ color: markerColor })
           .setLngLat([coords.lon, coords.lat])
           .addTo(map);
 

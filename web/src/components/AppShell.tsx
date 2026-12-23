@@ -10,6 +10,7 @@ import {
   collectionOwnAppearance,
   collectionProgressMode,
   defaultAppearance,
+  getNow,
   isReadOnlyTimetable,
   sessionWord,
   todayIsoLocal,
@@ -94,7 +95,7 @@ function shouldShowIosInstallHint(): boolean {
 }
 
 function greetingWord(): string {
-  const hour = new Date().getHours();
+  const hour = getNow().getHours();
   if (hour >= 5 && hour <= 11) return t("greeting_morning");
   if (hour >= 12 && hour <= 17) return t("greeting_afternoon");
   return t("greeting_evening");
@@ -112,6 +113,7 @@ export function AppShell({
 }: AppShellProps) {
   const { t: tr } = useI18n();
   const {
+    demoMode,
     collection,
     feedback,
     canUndo,
@@ -167,13 +169,13 @@ export function AppShell({
   const collectionRef = useRef(collection);
   collectionRef.current = collection;
   useEffect(() => {
-    if (!accountId || !vaultKey || !profileName.trim()) return;
+    if (demoMode || !accountId || !vaultKey || !profileName.trim()) return;
     const timer = window.setTimeout(() => {
       const latest = collectionRef.current;
       if (latest) void publishDisplayName(vaultKey, latest).catch(() => {});
     }, 1000);
     return () => window.clearTimeout(timer);
-  }, [accountId, vaultKey, profileName]);
+  }, [demoMode, accountId, vaultKey, profileName]);
 
   // Global keyboard shortcuts for desktop (Cmd/Ctrl+Z, Shift+Cmd/Ctrl+Z)
   useEffect(() => {
@@ -366,7 +368,9 @@ export function AppShell({
                   onClick={() => navigate("/you")}
                   aria-label="Open profile and settings"
                 >
-                  <ScallopedBadge size={38} fill={avatarPastelColour(trimmedName || "T")} color="#10140e">{profileInitial}</ScallopedBadge>
+                  <ScallopedBadge size={38} fill={avatarPastelColour(trimmedName || "T")} color="var(--md-sys-color-on-primary-fixed)">
+                    {profileInitial}
+                  </ScallopedBadge>
                 </button>
               )}
             </div>

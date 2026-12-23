@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import {
   collectionOwnAppearance,
+  selectedPreset,
   Subject,
   SUBJECT_ICONS,
   SubjectIcon,
@@ -9,7 +10,7 @@ import {
   Timetable,
 } from "../core/model";
 import { removeSubject } from "../core/schedule";
-import { argbToHex, SUBJECT_COLOURS, subjectForeground, subjectOutline } from "../design/theme";
+import { argbToHex, SUBJECT_COLOURS, subjectForeground, subjectOutline, themeSurfaceArgb } from "../design/theme";
 import { localizedSubjectWord, useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
 import { SegmentedChoiceGroup } from "../components/AccessibleControls";
@@ -39,7 +40,7 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
     (appearance.mode === "SYSTEM" &&
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-color-scheme: dark)").matches);
-  const surfaceArgb = isDark ? 0xff11160f : 0xfff8faf6;
+  const surfaceArgb = themeSurfaceArgb(selectedPreset(appearance), isDark);
 
   const sessionCounts = useMemo(() => {
     const map = new Map<string, number>();

@@ -1,6 +1,7 @@
 import { DBSchema, deleteDB, IDBPDatabase, openDB } from "idb";
 import { createCollection, TimetableCollection, validateCollection } from "../core/model";
 import { decodeCollection } from "../core/codec";
+import { isDemoModeActive } from "../demo/demoMode";
 import { broadcastCrossTabEvent } from "./crossTab";
 
 export interface TempoDbSchema extends DBSchema {
@@ -152,6 +153,9 @@ export async function readCollection(): Promise<TimetableCollection> {
 export function updateCollectionAtomic(
   transform: (current: TimetableCollection) => TimetableCollection,
 ): Promise<TimetableCollection> {
+  if (isDemoModeActive()) {
+    return Promise.reject(new Error("IndexedDB writes are disabled in demo mode"));
+  }
   const task = collectionMutex.then(async () => {
     const db = await getTempoDb();
     const tx = db.transaction("collection", "readwrite");
@@ -181,16 +185,19 @@ export function updateCollectionAtomic(
 }
 
 export async function getMeta<T>(key: string): Promise<T | undefined> {
+  if (isDemoModeActive()) return undefined;
   const db = await getTempoDb();
   return (await db.get("meta", key)) as T | undefined;
 }
 
 export async function setMeta(key: string, value: unknown): Promise<void> {
+  if (isDemoModeActive()) return;
   const db = await getTempoDb();
   await db.put("meta", value, key);
 }
 
 export async function deleteMeta(key: string): Promise<void> {
+  if (isDemoModeActive()) return;
   const db = await getTempoDb();
   await db.delete("meta", key);
 }

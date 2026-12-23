@@ -12,6 +12,7 @@ import {
   minuteLabel,
   parseIsoDateUtcMs,
   ScheduledBreak,
+  selectedPreset,
   Session,
   sessionWord,
   Subject,
@@ -28,7 +29,7 @@ import {
   sharedFrees,
 } from "../core/schedule";
 import { computeWeekSummary } from "../core/weekSummary";
-import { argbToHex, breakAccentArgb, subjectForeground, subjectOutline } from "../design/theme";
+import { argbToHex, breakAccentArgb, subjectForeground, subjectOutline, themeSurfaceArgb } from "../design/theme";
 import { getActiveLocale, localizedSessionWord, t as translate, useI18n } from "../i18n";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
@@ -187,7 +188,7 @@ export function TimetableScreen({
     (ownAppearance.mode === "SYSTEM" &&
       typeof window !== "undefined" &&
       window.matchMedia("(prefers-color-scheme: dark)").matches);
-  const surfaceArgb = isDark ? 0xff11160f : 0xfff8faf6;
+  const surfaceArgb = themeSurfaceArgb(selectedPreset(ownAppearance), isDark);
 
   const people = useMemo(
     () =>

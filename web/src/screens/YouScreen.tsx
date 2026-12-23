@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AchievementDef, evaluateAchievements } from "../core/achievements";
 import { activeTimetable, collectionOwnAppearance, collectionProgressMode, displayDate, isReadOnlyTimetable, todayIsoLocal } from "../core/model";
 import { Progress } from "../core/schedule";
+import { hexToArgb, subjectForeground } from "../design/theme";
 import { AccountFlowModal } from "../components/AccountFlowModal";
 import {
   avatarPastelColour,
@@ -143,9 +144,14 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
     <div className="tempo-page-stack">
       {/* Frameless Profile Header matching ProfileScreen.kt */}
       <div className="tempo-stagger" style={{ ["--i" as string]: 0, display: "flex", alignItems: "center", gap: 14, padding: "4px 0" }}>
-        <SpinningShapeBadge size={60} fill={avatarPastelColour(trimmedName || "T")} color="#10140e">
-          <strong style={{ fontSize: 22 }}>{initial}</strong>
-        </SpinningShapeBadge>
+        {(() => {
+          const fill = avatarPastelColour(trimmedName || "T");
+          return (
+            <SpinningShapeBadge size={60} fill={fill} color={subjectForeground(hexToArgb(fill))}>
+              <strong style={{ fontSize: 22 }}>{initial}</strong>
+            </SpinningShapeBadge>
+          );
+        })()}
 
         <div style={{ minWidth: 0, flex: 1 }}>
           <button
@@ -274,9 +280,14 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
                 gap: 8,
               }}
             >
-              <ScallopedBadge size={44} fill={avatarPastelColour(latestUnlocked?.title ?? "Tempo")} color="#10140e">
-                <TrophyIcon size={20} />
-              </ScallopedBadge>
+              {(() => {
+                const fill = avatarPastelColour(latestUnlocked?.title ?? "Tempo");
+                return (
+                  <ScallopedBadge size={44} fill={fill} color={subjectForeground(hexToArgb(fill))}>
+                    <TrophyIcon size={20} />
+                  </ScallopedBadge>
+                );
+              })()}
               <div>
                 <div className="tempo-muted" style={{ fontSize: 12, fontWeight: 600 }}>{t("wy_you_latest")}</div>
                 <div style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>
@@ -515,14 +526,20 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
               style={{ flexDirection: "column", alignItems: "flex-start", gap: 8, padding: 14, opacity: item.unlocked ? 1 : 0.65 }}
               onClick={() => setSelectedAch(item)}
             >
-              <ScallopedBadge
-                size={42}
-                lobes={item.unlocked ? 9 : 6}
-                fill={item.unlocked ? avatarPastelColour(item.title) : "var(--md-sys-color-surface-container-highest)"}
-                color={item.unlocked ? "#10140e" : "var(--md-sys-color-on-surface-variant)"}
-              >
-                {item.unlocked ? <TrophyIcon size={18} /> : <LockIcon size={16} />}
-              </ScallopedBadge>
+              {(() => {
+                const fill = item.unlocked ? avatarPastelColour(item.title) : "var(--md-sys-color-surface-container-highest)";
+                const ink = item.unlocked ? subjectForeground(hexToArgb(fill)) : "var(--md-sys-color-on-surface-variant)";
+                return (
+                  <ScallopedBadge
+                    size={42}
+                    lobes={item.unlocked ? 9 : 6}
+                    fill={fill}
+                    color={ink}
+                  >
+                    {item.unlocked ? <TrophyIcon size={18} /> : <LockIcon size={16} />}
+                  </ScallopedBadge>
+                );
+              })()}
               <div>
                 <div style={{ fontWeight: 700, fontSize: 14 }}>{localizedAchievementTitle(item.id)}</div>
                 <div className="tempo-muted" style={{ fontSize: 12 }}>{localizedAchievementDetail(item.id)}</div>
@@ -546,14 +563,20 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
       >
         {selectedAch && (
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center", gap: 12 }}>
-            <ScallopedBadge
-              size={68}
-              lobes={selectedAch.unlocked ? 9 : 6}
-              fill={selectedAch.unlocked ? avatarPastelColour(selectedAch.title) : "var(--md-sys-color-surface-container-highest)"}
-              color={selectedAch.unlocked ? "#10140e" : "var(--md-sys-color-on-surface-variant)"}
-            >
-              {selectedAch.unlocked ? <TrophyIcon size={28} /> : <LockIcon size={24} />}
-            </ScallopedBadge>
+            {(() => {
+              const fill = selectedAch.unlocked ? avatarPastelColour(selectedAch.title) : "var(--md-sys-color-surface-container-highest)";
+              const ink = selectedAch.unlocked ? subjectForeground(hexToArgb(fill)) : "var(--md-sys-color-on-surface-variant)";
+              return (
+                <ScallopedBadge
+                  size={68}
+                  lobes={selectedAch.unlocked ? 9 : 6}
+                  fill={fill}
+                  color={ink}
+                >
+                  {selectedAch.unlocked ? <TrophyIcon size={28} /> : <LockIcon size={24} />}
+                </ScallopedBadge>
+              );
+            })()}
             <p style={{ margin: 0, fontSize: 15 }}>{localizedAchievementDetail(selectedAch.id)}</p>
             {selectedAch.target && selectedAch.currentProgress !== undefined && (
               <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: 6 }}>

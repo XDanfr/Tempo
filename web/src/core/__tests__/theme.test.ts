@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { colourContrast, luminanceArgb, presetColorScheme, SUBJECT_COLOURS, subjectForeground, subjectOutline } from "../../design/theme";
-
-function hexToArgb(hex: string): number {
-  return Number.parseInt("ff" + hex.slice(1), 16) >>> 0;
-}
+import { defaultAppearance } from "../model";
+import {
+  applyTempoTheme,
+  colourContrast,
+  hexToArgb,
+  luminanceArgb,
+  presetColorScheme,
+  SUBJECT_COLOURS,
+  subjectForeground,
+  subjectOutline,
+  themeSurfaceArgb,
+} from "../../design/theme";
 
 function compositeOver(fgArgb: number, alpha: number, bgArgb: number): number {
   const fr = (fgArgb >>> 16) & 0xff;
@@ -42,24 +49,29 @@ describe("TempoTheme & SubjectColours", () => {
     }
 
     const forestDark = presetColorScheme("FOREST", true);
-    const bgArgb = Number.parseInt("ff" + forestDark.background.slice(1), 16);
+    const bgArgb = hexToArgb(forestDark.background);
     expect(luminanceArgb(bgArgb)).toBeLessThan(0.015);
-    const pcArgb = Number.parseInt("ff" + forestDark.primaryContainer.slice(1), 16);
+    const pcArgb = hexToArgb(forestDark.primaryContainer);
     expect(luminanceArgb(pcArgb)).toBeLessThan(0.04);
   });
 
-  it("ensures 4.5:1 foreground contrast and 3:1 outline contrast across all 12 subject swatches", () => {
-    const darkSurface = 0xff11160f;
-    const lightSurface = 0xfff8faf6;
+  it("ensures 4.5:1 foreground contrast and 3:1 outline contrast across all 12 subject swatches and all 6 presets in light and dark modes", () => {
+    const presets = ["FOREST", "OCEAN", "AMBER", "RED", "VIOLET", "ROSE"] as const;
     for (const swatch of SUBJECT_COLOURS) {
       const fg = subjectForeground(swatch.argb);
-      const fgArgb = Number.parseInt("ff" + fg.slice(1), 16);
+      const fgArgb = hexToArgb(fg);
       expect(colourContrast(fgArgb, swatch.argb)).toBeGreaterThanOrEqual(4.5);
 
-      for (const surface of [darkSurface, lightSurface]) {
-        const outline = subjectOutline(swatch.argb, surface);
-        const outArgb = Number.parseInt("ff" + outline.slice(1), 16);
-        expect(colourContrast(outArgb, surface)).toBeGreaterThanOrEqual(3.0);
+      for (const preset of presets) {
+        for (const dark of [false, true]) {
+          const surfaceArgb = themeSurfaceArgb(preset, dark);
+          const outline = subjectOutline(swatch.argb, surfaceArgb);
+          const outArgb = hexToArgb(outline);
+          expect(
+            colourContrast(outArgb, surfaceArgb),
+            `${swatch.name} on ${preset} (${dark ? "dark" : "light"})`,
+          ).toBeGreaterThanOrEqual(3.0);
+        }
       }
     }
   });
@@ -69,13 +81,22 @@ describe("TempoTheme & SubjectColours", () => {
     for (const preset of presets) {
       for (const dark of [false, true]) {
         const scheme = presetColorScheme(preset, dark);
-        const fgArgb = Number.parseInt("ff" + scheme.onPrimaryContainer.slice(1), 16);
-        const bgArgb = Number.parseInt("ff" + scheme.primaryContainer.slice(1), 16);
+        const fgArgb = hexToArgb(scheme.onPrimaryContainer);
+        const bgArgb = hexToArgb(scheme.primaryContainer);
         expect(
           colourContrast(fgArgb, bgArgb),
           `${preset} (${dark ? "dark" : "light"}) onPrimaryContainer on primaryContainer`,
         ).toBeGreaterThanOrEqual(4.5);
       }
     }
+  });
+
+  it("binds Material 3 brand and plain typeface tokens to --tempo-font on root and M3eTheme host", () => {
+    const host = document.createElement("div");
+    applyTempoTheme({ ...defaultAppearance(), preset: "VIOLET", mode: "DARK" }, true, host);
+    expect(document.documentElement.style.getPropertyValue("--md-ref-typeface-brand")).toBe("var(--tempo-font)");
+    expect(document.documentElement.style.getPropertyValue("--md-ref-typeface-plain")).toBe("var(--tempo-font)");
+    expect(host.style.getPropertyValue("--md-ref-typeface-brand")).toBe("var(--tempo-font)");
+    expect(host.style.getPropertyValue("--md-ref-typeface-plain")).toBe("var(--tempo-font)");
   });
 });

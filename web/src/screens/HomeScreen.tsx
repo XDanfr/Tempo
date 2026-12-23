@@ -6,6 +6,7 @@ import {
   collectionProgressMode,
   currentMinuteLocal,
   displayDate,
+  getNow,
   isReadOnlyTimetable,
   isoDayOfWeek,
   minuteLabel,
@@ -15,7 +16,7 @@ import {
   todayIsoLocal,
 } from "../core/model";
 import { overview, Progress, ScheduleBlock, ScheduleResolver, sharedFrees, weekOverview } from "../core/schedule";
-import { argbToHex, breakAccentArgb, subjectForeground } from "../design/theme";
+import { argbToHex, breakAccentArgb, hexToArgb, subjectForeground } from "../design/theme";
 import { localizedAchievementDetail, localizedAchievementTitle, localizedSessionWord, t as translate, useI18n } from "../i18n";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
@@ -70,13 +71,13 @@ function readStoredFavourites(): string[] {
 }
 
 function useMinuteNow(): Date {
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState(() => getNow());
   useEffect(() => {
     let timer = 0;
     const scheduleNext = () => {
       const msToNextMin = 60_000 - (Date.now() % 60_000) + 50;
       timer = window.setTimeout(() => {
-        setNow(new Date());
+        setNow(getNow());
         scheduleNext();
       }, msToNextMin);
     };
@@ -967,13 +968,18 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
                 gap: 8,
               }}
             >
-              <ScallopedBadge
-                size={44}
-                fill={avatarPastelColour(latestUnlocked?.title ?? "Tempo")}
-                color="#10140e"
-              >
-                <TrophyIcon size={20} />
-              </ScallopedBadge>
+              {(() => {
+                const fill = avatarPastelColour(latestUnlocked?.title ?? "Tempo");
+                return (
+                  <ScallopedBadge
+                    size={44}
+                    fill={fill}
+                    color={subjectForeground(hexToArgb(fill))}
+                  >
+                    <TrophyIcon size={20} />
+                  </ScallopedBadge>
+                );
+              })()}
               <div>
                 <div className="tempo-muted" style={{ fontSize: 12, fontWeight: 600 }}>{t("wh_latest")}</div>
                 <div style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>

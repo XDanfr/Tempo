@@ -1,5 +1,6 @@
 import { addDaysIso, isoDayOfWeek, Timetable, TimetableCollection } from "./model";
 import { Progress, sharedFrees } from "./schedule";
+import { isDemoModeActive } from "../demo/demoMode";
 
 export type AchievementId =
   | "FIRST_TIMETABLE"
@@ -52,9 +53,17 @@ const EVENTS_KEY = "tempo-achievement-events-v1";
 const SEEDED_KEY = "tempo-achievements-seeded-v1";
 export const ACHIEVEMENT_UNLOCKED_EVENT = "tempo-achievement-unlocked";
 
+let demoUnlockedMap: Record<string, number> = {};
+let demoEventsMap: Record<string, number> = {};
+
+export function resetDemoAchievements(): void {
+  demoUnlockedMap = {};
+  demoEventsMap = {};
+}
+
 /** Announces freshly unlocked achievements (oldest definition first), unless this is the first quiet seed. */
 function announce(fresh: AchievementId[]): void {
-  if (typeof window === "undefined" || fresh.length === 0) return;
+  if (typeof window === "undefined" || fresh.length === 0 || isDemoModeActive()) return;
   let seeded = false;
   try {
     seeded = localStorage.getItem(SEEDED_KEY) === "1";
@@ -70,6 +79,10 @@ function announce(fresh: AchievementId[]): void {
 
 
 function readMap(key: string): Record<string, number> {
+  if (isDemoModeActive()) {
+    const source = key === EVENTS_KEY ? demoEventsMap : demoUnlockedMap;
+    return { ...source };
+  }
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return {};
@@ -81,6 +94,11 @@ function readMap(key: string): Record<string, number> {
 }
 
 function writeMap(key: string, data: Record<string, number>): void {
+  if (isDemoModeActive()) {
+    if (key === EVENTS_KEY) demoEventsMap = { ...data };
+    else demoUnlockedMap = { ...data };
+    return;
+  }
   try {
     localStorage.setItem(key, JSON.stringify(data));
   } catch {
@@ -163,7 +181,7 @@ export function evaluateAchievements(
   if (fresh.length) {
     writeMap(UNLOCKED_KEY, stored);
     announce(fresh);
-  } else {
+  } else if (!isDemoModeActive()) {
     try {
       localStorage.setItem(SEEDED_KEY, "1");
     } catch {

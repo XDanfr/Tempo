@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   addDaysIso,
   Appearance,
+  getNow,
   isoDayOfWeek,
   minuteLabel,
   ProgressMode,
@@ -34,7 +35,7 @@ const WEEKDAY_KEYS = [
  * `document.visibilityState` is hidden, matching Android's visible-only NowCard ticker.
  */
 export function useLiveSecondClock(enabled: boolean): Date {
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState(() => getNow());
 
   useEffect(() => {
     if (!enabled) return;
@@ -55,7 +56,7 @@ export function useLiveSecondClock(enabled: boolean): Date {
       }
       const delay = 1000 - (Date.now() % 1000);
       timer = window.setTimeout(() => {
-        setNow(new Date());
+        setNow(getNow());
         schedule();
       }, delay);
     };
@@ -64,12 +65,12 @@ export function useLiveSecondClock(enabled: boolean): Date {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") {
         clear();
       } else {
-        setNow(new Date());
+        setNow(getNow());
         schedule();
       }
     };
 
-    setNow(new Date());
+    setNow(getNow());
     schedule();
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", handleVisibility);
