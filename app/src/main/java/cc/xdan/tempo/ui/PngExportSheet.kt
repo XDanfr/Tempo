@@ -50,10 +50,6 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
     var locations by rememberSaveable { mutableStateOf(false) }
     var notes by rememberSaveable { mutableStateOf(false) }
     var showIcons by rememberSaveable { mutableStateOf(true) }
-    var showLegend by rememberSaveable { mutableStateOf(false) }
-    var legendTouched by rememberSaveable { mutableStateOf(false) }
-    var showFooter by rememberSaveable { mutableStateOf(false) }
-    var footerTouched by rememberSaveable { mutableStateOf(false) }
     var preset by rememberSaveable { mutableStateOf(table.appearance.selectedPreset) }
     var mode by rememberSaveable { mutableStateOf(ThemeMode.SYSTEM) }
     val appearance = table.appearance.copy(preset = preset, mode = mode, dynamicColour = false)
@@ -72,7 +68,7 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
     val date = validDate(dateText)
     val parsedWidth = widthText.toIntOrNull()
     val effectiveWidth = aspectPreset.width ?: parsedWidth
-    val plan = remember(table, date, week, effectiveWidth, title, subjects, locations, notes, aspectPreset, showFooter, layoutStyle, showIcons, showLegend) {
+    val plan = remember(table, date, week, effectiveWidth, title, subjects, locations, notes, aspectPreset, layoutStyle, showIcons) {
         if (date != null && effectiveWidth != null && effectiveWidth in 480..2048) {
             scheduleImagePlan(
                 table = table,
@@ -81,10 +77,10 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                 width = effectiveWidth,
                 privacy = ImagePrivacy(title, subjects, locations, notes),
                 aspectPreset = aspectPreset,
-                showFooter = showFooter,
+                showFooter = true,
                 layoutStyle = layoutStyle,
                 showIcons = showIcons,
-                showLegend = showLegend,
+                showLegend = false,
             )
         } else null
     }
@@ -144,7 +140,6 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                 if (!layoutTouched) {
                     val nextLayout = if (nextWeek) ExportLayoutStyle.GRID else ExportLayoutStyle.LIST
                     layoutStyle = nextLayout
-                    if (!legendTouched) showLegend = nextLayout == ExportLayoutStyle.GRID
                 }
             },
         )
@@ -161,7 +156,6 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                 { nextLayout ->
                     layoutTouched = true
                     layoutStyle = nextLayout
-                    if (!legendTouched) showLegend = nextLayout == ExportLayoutStyle.GRID
                 },
             )
         }
@@ -182,9 +176,6 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                     selected = aspectPreset == option,
                     onClick = {
                         aspectPreset = option
-                        if (!footerTouched) {
-                            showFooter = option != ExportAspectPreset.AUTO
-                        }
                     },
                     label = { Text(label) },
                 )
@@ -210,16 +201,8 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
         PrivacyToggle(stringResource(R.string.png_timetable_name), title) { title = it }
         PrivacyToggle(stringResource(R.string.export_subject_names), subjects) { subjects = it }
         PrivacyToggle(stringResource(R.string.png_icons), showIcons) { showIcons = it }
-        PrivacyToggle(stringResource(R.string.png_legend), showLegend) {
-            legendTouched = true
-            showLegend = it
-        }
         PrivacyToggle(stringResource(R.string.export_locations), locations) { locations = it }
         PrivacyToggle(stringResource(R.string.png_notes), notes) { notes = it }
-        PrivacyToggle(stringResource(R.string.png_tempo_footer), showFooter) {
-            footerTouched = true
-            showFooter = it
-        }
         Text(stringResource(R.string.export_privacy_note), style = MaterialTheme.typography.bodySmall)
 
         if (plan != null) {

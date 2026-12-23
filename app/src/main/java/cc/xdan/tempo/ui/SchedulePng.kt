@@ -395,7 +395,19 @@ private fun measureScheduleLayout(
             }
             val titleColor = ensureReadableText(palette.ink, fillArgb)
             val secondaryColor = ensureReadableText(palette.secondaryInk, fillArgb)
-            val iconTint = ensureReadableText(palette.accent, palette.surfaceContainerLowest)
+            val badgeBg = if (palette.dark) {
+                ColorUtils.compositeColors(
+                    ColorUtils.setAlphaComponent(palette.surfaceContainerLowest, 160),
+                    fillArgb,
+                )
+            } else {
+                ColorUtils.compositeColors(
+                    ColorUtils.setAlphaComponent(palette.surfaceContainerLowest, 210),
+                    fillArgb,
+                )
+            }
+            val preferredIconTint = row.colour?.toInt() ?: palette.accent
+            val iconTint = ensureReadableText(preferredIconTint, badgeBg, 3.0)
 
             val timeText = "${minuteLabel(row.time.start)}–${minuteLabel(row.time.end)}"
             val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -576,8 +588,8 @@ private fun renderScheduleGridPng(
     )
     val headerH = (titleLayout?.let { it.height + 4f * scale } ?: 0f) + subtitleLayout.height + 20f * scale
 
-    // Pre-measure optional legend
-    val legendItems = if (plan.showLegend) collectLegendItems(plan) else emptyList()
+    // Key / legend scrapped — subject names are shown directly in blocks.
+    val legendItems = emptyList<LegendItem>()
     val legendPadH = 14f * scale
     val legendGapX = 10f * scale
     val legendGapY = 8f * scale
