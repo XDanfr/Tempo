@@ -668,7 +668,7 @@ internal fun mapToRenderModel(snapshot: WidgetSnapshot, sizeSpec: WidgetSizeSpec
             showStatus = sizeSpec.effectiveHeight >= 60,
             showLocation = sizeSpec.effectiveHeight >= 96 && snapshot.location != null,
             showProgress = countdown?.progress != null && sizeSpec.effectiveHeight >= 76,
-            showStreak = snapshot.streak != null && sizeSpec.effectiveWidth >= 170,
+            showStreak = false,
             maxTitleLines = if (sizeSpec.effectiveHeight >= 76) 2 else 1,
             fallbackDetail = if (countdown == null && sizeSpec.effectiveHeight >= 76) snapshot.subtitle else null,
         )
@@ -676,7 +676,7 @@ internal fun mapToRenderModel(snapshot: WidgetSnapshot, sizeSpec: WidgetSizeSpec
         WidgetSizeClass.SQUARE -> {
             val footerText = snapshot.subtitle.takeIf { it.isNotBlank() }
             val showFooter = sizeSpec.showSquareFooter && countdown != null
-            val showStreak = snapshot.streak != null && sizeSpec.effectiveHeight >= 190
+            val showStreak = false
             val maxTitleLines = if (sizeSpec.effectiveHeight >= 185) 2 else 1
             val budget = sizeSpec.squareCookieBudget(
                 maxTitleLines = maxTitleLines,
@@ -720,7 +720,7 @@ internal fun mapToRenderModel(snapshot: WidgetSnapshot, sizeSpec: WidgetSizeSpec
                 showHeroProgress = countdown?.progress != null && sizeSpec.showHeroMetadata,
                 showCheckIn = sizeSpec.showCheckInAction && snapshot.checkIn != null,
                 footer = footer,
-                showStreakInHero = snapshot.streak != null && footer == null,
+                showStreakInHero = false,
                 showStreakInFooter = snapshot.streak != null && footer != null,
             )
         }
@@ -750,7 +750,7 @@ internal fun mapToRenderModel(snapshot: WidgetSnapshot, sizeSpec: WidgetSizeSpec
                 visibleAgenda = visibleAgenda,
                 overflowCount = overflowCount,
                 emptyAgendaMessage = if (visibleAgenda.isEmpty()) snapshot.emptyAgendaHint else null,
-                showStreak = snapshot.streak != null,
+                showStreak = snapshot.streak != null && !sizeSpec.stackedHero,
             )
         }
     }

@@ -384,17 +384,20 @@ internal object WidgetGraphics {
         maxSp: Float,
     ): Float {
         val view = LayoutInflater.from(context).inflate(R.layout.widget_duration, null) as TextView
-        val paint = Paint(view.paint)
+        val paint = Paint(view.paint).apply {
+            fontFeatureSettings = view.fontFeatureSettings
+        }
         val metrics = context.resources.displayMetrics
-        val availableWidth = ((widthDp - 4f).coerceAtLeast(1f) * metrics.density)
+        val availableWidth = ((widthDp - 8f).coerceAtLeast(1f) * 0.86f * metrics.density)
         val availableHeight = ((heightDp - 2f).coerceAtLeast(1f) * metrics.density)
+        val measureText = text.replace(' ', '\u00A0')
         var low = 0f
         var high = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, maxSp, metrics)
         repeat(14) {
             val mid = (low + high) / 2f
             paint.textSize = mid
             val fontHeight = paint.fontMetrics.run { descent - ascent }
-            if (paint.measureText(text) <= availableWidth && fontHeight <= availableHeight) {
+            if (paint.measureText(measureText) <= availableWidth && fontHeight <= availableHeight) {
                 low = mid
             } else {
                 high = mid
