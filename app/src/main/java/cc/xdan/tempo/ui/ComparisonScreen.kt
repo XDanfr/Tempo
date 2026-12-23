@@ -37,8 +37,8 @@ import java.time.LocalDate
 fun ComparisonScreen(collection: TimetableCollection, asDialog: Boolean = true, dismiss: () -> Unit) {
     val segmentHaptics = cc.xdan.tempo.design.rememberTempoHaptics()
     var selected by rememberSaveable { mutableStateOf(collection.timetables.take(2).map { it.id }) }
-    var day by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfWeek.value) }
-    var dateText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var day by rememberSaveable { mutableIntStateOf(cc.xdan.tempo.model.TempoClock.localDate().dayOfWeek.value) }
+    var dateText by rememberSaveable { mutableStateOf(cc.xdan.tempo.model.TempoClock.localDate().toString()) }
     val date = LocalDate.parse(dateText)
     var combined by rememberSaveable { mutableStateOf(false) }
     var choosing by rememberSaveable { mutableStateOf(false) }

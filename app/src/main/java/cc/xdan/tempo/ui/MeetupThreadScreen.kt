@@ -114,6 +114,7 @@ import cc.xdan.tempo.account.MeetupPin
 import cc.xdan.tempo.account.SignedIn
 import cc.xdan.tempo.account.SocialSnapshot
 import cc.xdan.tempo.account.ThreadNotifications
+import cc.xdan.tempo.model.TempoClock
 import cc.xdan.tempo.model.TimeSpan
 import cc.xdan.tempo.model.Timetable
 import cc.xdan.tempo.model.TimetableCollection
@@ -158,7 +159,7 @@ private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 internal fun formatEpochTime(epochMs: Long): String =
     Instant.ofEpochMilli(epochMs).atZone(ZoneId.systemDefault()).toLocalTime().format(timeFormatter)
 
-internal fun remainingLabel(untilEpochMs: Long, nowMs: Long = System.currentTimeMillis()): String {
+internal fun remainingLabel(untilEpochMs: Long, nowMs: Long = cc.xdan.tempo.model.TempoClock.millis()): String {
     if (untilEpochMs <= 0L) return "No expiry"
     val mins = ((untilEpochMs - nowMs) / 60_000L).toInt().coerceAtLeast(0)
     return if (mins == 0) "Ending" else "${durationLabel(mins)} left"
@@ -182,15 +183,18 @@ fun GroupDetailDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val showcaseSession = cc.xdan.tempo.showcase.ShowcaseHooks.session
     var showGroupInfo by remember { mutableStateOf(false) }
-    val now = remember { LocalDateTime.now() }
+    val now = remember(TempoClock.revision) { TempoClock.localDateTime() }
     val today = now.toLocalDate()
     val minuteNow = now.hour * 60 + now.minute
     val deviceLocation = remember { readLastCoarseLocation(context) }
 
     val byId = remember(collection) { collection?.timetables.orEmpty().associateBy { it.id } }
-    val memberTimetables = remember(group, collection) {
-        GroupStore.syncedMembers(context, group.id).mapNotNull { (_, ttId) ->
+    val memberTimetables = remember(group, collection, showcaseSession) {
+        val synced = showcaseSession?.groupMemberTimetableIds?.get(group.id)?.toList()
+            ?: GroupStore.syncedMembers(context, group.id)
+        synced.mapNotNull { (_, ttId) ->
             val saved = byId[ttId] ?: return@mapNotNull null
             if (!saved.timetable.onboarded || saved.id == collection?.activeId) return@mapNotNull null
             (saved.timetable.person ?: saved.timetable.name) to saved.timetable
@@ -201,8 +205,10 @@ fun GroupDetailDialog(
         else groupFrees(timetable, memberTimetables, today).filter { it.time.end > minuteNow }
     }
 
-    LaunchedEffect(group.id) {
-        runCatching { ChatClient.fetch(context, account, group.id) }
+    LaunchedEffect(group.id, showcaseSession) {
+        if (showcaseSession == null) {
+            runCatching { ChatClient.fetch(context, account, group.id) }
+        }
     }
     val messages = ChatClient.threads[group.id].orEmpty()
     val activePins = remember(messages) { ChatClient.activePins(messages) }
@@ -210,14 +216,15 @@ fun GroupDetailDialog(
     // repair this automatically once a member with the key has opened the
     // latest Tempo; until then say so and disable pinning instead of
     // failing at send time.
-    val keyMissing = GroupStore.keyFor(context, group.id) == null
+    val keyMissing = if (showcaseSession != null) false else GroupStore.keyFor(context, group.id) == null
     val latestPin = activePins.firstOrNull()
 
-    val freeNowCount = remember(group, collection, minuteNow) {
+    val freeNowCount = remember(group, collection, minuteNow, showcaseSession) {
         val meFree = overview(timetable, now).current is ScheduleBlock.Free || overview(timetable, now).current == null
         var count = if (meFree) 1 else 0
         group.members.filter { it.accountId != account.accountId }.forEach { m ->
-            val ttId = GroupStore.timetableFor(context, group.id, m.accountId)
+            val ttId = showcaseSession?.groupMemberTimetableIds?.get(group.id)?.get(m.accountId)
+                ?: GroupStore.timetableFor(context, group.id, m.accountId)
             val tt = ttId?.let { byId[it]?.timetable }
             if (tt != null) {
                 val cur = overview(tt, now).current
@@ -782,10 +789,12 @@ fun MeetupThreadDialog(
     // explicit notice instead of a greyed button + send-time error. Key
     // wraps repair this automatically; the reconciler runs on open and the
     // poll below re-checks, so the thread lights up without remounting.
-    var keyMissing by remember(threadId) {
-        mutableStateOf(ChatClient.threadKey(context, account, threadId) == null)
+    val showcaseActive = cc.xdan.tempo.showcase.ShowcaseHooks.isActive
+    var keyMissing by remember(threadId, showcaseActive) {
+        mutableStateOf(if (showcaseActive) false else ChatClient.threadKey(context, account, threadId) == null)
     }
-    LaunchedEffect(threadId) {
+    LaunchedEffect(threadId, showcaseActive) {
+        if (showcaseActive) return@LaunchedEffect
         if (keyMissing && snapshot != null) {
             KeyExchange.run(context, account, snapshot.friends.friends, snapshot.groups)
             keyMissing = ChatClient.threadKey(context, account, threadId) == null
@@ -793,7 +802,8 @@ fun MeetupThreadDialog(
     }
 
     // Poll every 6s while open using cursor + ETag (safe for Cloudflare Free Tier).
-    LaunchedEffect(threadId) {
+    LaunchedEffect(threadId, showcaseActive) {
+        if (showcaseActive) return@LaunchedEffect
         while (true) {
             keyMissing = ChatClient.threadKey(context, account, threadId) == null
             runCatching { ChatClient.fetch(context, account, threadId) }
@@ -831,7 +841,7 @@ fun MeetupThreadDialog(
         }
     }
 
-    val now = remember { LocalDateTime.now() }
+    val now = remember(TempoClock.revision) { TempoClock.localDateTime() }
     val minuteNow = now.hour * 60 + now.minute
     val finishingSoonNotice = remember(memberTimetables, minuteNow) {
         memberTimetables.firstNotNullOfOrNull { (name, tt) ->
@@ -1357,7 +1367,7 @@ private fun StickyPinStack(
                                 }
                                 val remText = if (ap.pin.untilEpochMs <= 0L) stringResource(R.string.as_no_expiry)
                                 else {
-                                    val mins = ((ap.pin.untilEpochMs - System.currentTimeMillis()) / 60_000L).toInt().coerceAtLeast(0)
+                                    val mins = ((ap.pin.untilEpochMs - cc.xdan.tempo.model.TempoClock.millis()) / 60_000L).toInt().coerceAtLeast(0)
                                     if (mins == 0) stringResource(R.string.as_ending) else stringResource(R.string.as_duration_left, durationLabel(mins))
                                 }
                                 Text(

@@ -38,7 +38,7 @@ private data class RenderedImage(val request: ImageRequest, val result: Result<B
 fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var dateText by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+    var dateText by rememberSaveable { mutableStateOf(cc.xdan.tempo.model.TempoClock.localDate().toString()) }
     var week by rememberSaveable { mutableStateOf(false) }
     var widthText by rememberSaveable { mutableStateOf("1080") }
     var title by rememberSaveable { mutableStateOf(true) }

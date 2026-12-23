@@ -44,17 +44,36 @@ data class TempoState(val collection: TimetableCollection? = null, val error: St
     val timetable: Timetable? get() = collection?.active
 }
 
-class TempoViewModel(private val repository: TimetableRepository) : ViewModel() {
+class TempoViewModel(
+    private val repository: TimetableRepository,
+    initialShowcaseCollection: TimetableCollection? = null,
+) : ViewModel() {
     private val editLock = Mutex()
     private val history = ChangeHistory<TimetableCollection>()
     private var feedbackId = 0L
-    private val mutable = MutableStateFlow(TempoState())
+    @Volatile
+    private var showcaseCollection: TimetableCollection? = initialShowcaseCollection
+    private val mutable = MutableStateFlow(TempoState(collection = initialShowcaseCollection))
     val state = mutable.asStateFlow()
     init {
         viewModelScope.launch {
-            try { repository.collection.collect { mutable.value = mutable.value.copy(collection = it) } }
+            try {
+                repository.collection.collect { persisted ->
+                    if (showcaseCollection == null) {
+                        mutable.value = mutable.value.copy(collection = persisted)
+                    }
+                }
+            }
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { showError("Could not read your timetables. Your saved data has been kept. " + (e.message ?: "Please restart Tempo.")) }
+        }
+    }
+
+    /** Switches between an in-memory showcase collection and the persisted DataStore repository. */
+    fun setShowcaseCollection(collection: TimetableCollection?) {
+        showcaseCollection = collection
+        if (collection != null) {
+            mutable.value = mutable.value.copy(collection = collection)
         }
     }
     /**
@@ -158,7 +177,15 @@ class TempoViewModel(private val repository: TimetableRepository) : ViewModel() 
     private suspend fun changeCollection(label: String?, transform: (TimetableCollection) -> TimetableCollection) {
         var before: TimetableCollection? = null
         var after: TimetableCollection? = null
-        repository.updateCollection { old -> transform(old).also { before = old; after = it } }
+        val showcase = showcaseCollection
+        if (showcase != null) {
+            before = showcase
+            after = transform(showcase)
+            showcaseCollection = after
+            mutable.value = mutable.value.copy(collection = after)
+        } else {
+            repository.updateCollection { old -> transform(old).also { before = old; after = it } }
+        }
         // Feedback is emitted only after storage succeeded, and never for unchanged values.
         val changed = history.record(before!!, after!!, label)
         publishHistory(if (changed && label != null) Feedback.Changed(++feedbackId, label, history.revision) else null)
@@ -176,7 +203,14 @@ class TempoViewModel(private val repository: TimetableRepository) : ViewModel() 
         if (expectedRevision != null && expectedRevision != history.revision) return@save
         val target = history.undoTarget() ?: return@save
         var current: TimetableCollection? = null
-        repository.updateCollection { current = it; target }
+        val showcase = showcaseCollection
+        if (showcase != null) {
+            current = showcase
+            showcaseCollection = target
+            mutable.value = mutable.value.copy(collection = target)
+        } else {
+            repository.updateCollection { current = it; target }
+        }
         val label = history.didUndo(current!!)
         publishHistory(Feedback.Undone(++feedbackId, label ?: "last change", history.revision))
     }
@@ -186,7 +220,14 @@ class TempoViewModel(private val repository: TimetableRepository) : ViewModel() 
         if (expectedRevision != null && expectedRevision != history.revision) return@save
         val target = history.redoTarget() ?: return@save
         var current: TimetableCollection? = null
-        repository.updateCollection { current = it; target }
+        val showcase = showcaseCollection
+        if (showcase != null) {
+            current = showcase
+            showcaseCollection = target
+            mutable.value = mutable.value.copy(collection = target)
+        } else {
+            repository.updateCollection { current = it; target }
+        }
         val label = history.didRedo(current!!)
         publishHistory(Feedback.Changed(++feedbackId, label ?: "Redid last change", history.revision))
     }

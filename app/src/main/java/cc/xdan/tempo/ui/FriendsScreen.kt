@@ -118,6 +118,7 @@ import cc.xdan.tempo.design.TempoTheme
 import cc.xdan.tempo.model.Appearance
 import cc.xdan.tempo.model.ProgressMode
 import cc.xdan.tempo.model.SavedTimetable
+import cc.xdan.tempo.model.TempoClock
 import cc.xdan.tempo.model.ThemeMode
 import cc.xdan.tempo.model.ThemePreset
 import cc.xdan.tempo.model.TimeSpan
@@ -229,9 +230,12 @@ fun FriendsScreen(
         }
     }
 
-    val unlockedCount = remember(timetable) { Achievements.unlocked(context).size }
-    val level = remember(timetable) {
-        if (timetable.progress == ProgressMode.STREAKS) Progress.summary(timetable, LocalDate.now()).level else 1
+    val showcaseSession = cc.xdan.tempo.showcase.ShowcaseHooks.session
+    val unlockedCount = remember(timetable, showcaseSession) {
+        showcaseSession?.unlockedAchievements?.size ?: Achievements.unlocked(context).size
+    }
+    val level = remember(timetable, TempoClock.revision) {
+        if (timetable.progress == ProgressMode.STREAKS) Progress.summary(timetable, TempoClock.localDate()).level else 1
     }
 
     suspend fun loadSocial(signedIn: SignedIn) {
@@ -304,9 +308,11 @@ fun FriendsScreen(
         }
     }
 
-    val legacyPeople = remember(collection, friends, groups) { FriendStore.legacyPeople(context, collection) }
+    val legacyPeople = remember(collection, friends, groups, showcaseSession) {
+        if (showcaseSession != null) emptyList() else FriendStore.legacyPeople(context, collection)
+    }
     val followedIds = remember(collection, friends, groups) { ShareStore.followed(context).keys }
-    val now = remember { LocalDateTime.now() }
+    val now = remember(TempoClock.revision) { TempoClock.localDateTime() }
     val today = now.toLocalDate()
     val minuteNow = now.hour * 60 + now.minute
     val byId = remember(collection) { collection?.timetables.orEmpty().associateBy { it.id } }
@@ -745,7 +751,8 @@ fun FriendsScreen(
                                     var freeMembers = 0
                                     group.members.forEach { m ->
                                         val tt = if (m.accountId == account.accountId) timetable
-                                        else GroupStore.timetableFor(context, group.id, m.accountId)?.let { byId[it]?.timetable }
+                                        else (showcaseSession?.groupMemberTimetableIds?.get(group.id)?.get(m.accountId)
+                                            ?: GroupStore.timetableFor(context, group.id, m.accountId))?.let { byId[it]?.timetable }
                                         if (tt != null) {
                                             val cur = overview(tt, now).current
                                             if (cur is ScheduleBlock.Free) freeMembers++
@@ -1000,7 +1007,8 @@ fun FriendsScreen(
                                 val isFav = favKey in favouriteIds
                                 val dmId = ChatClient.dmThreadId(account.accountId, friend.accountId)
                                 val dmPin = ChatClient.activePins(ChatClient.threads[dmId].orEmpty()).firstOrNull()
-                                val syncedTt = FriendStore.timetableFor(context, friend.accountId)?.let { byId[it]?.timetable }
+                                val syncedTt = (showcaseSession?.friendTimetableIds?.get(friend.accountId)
+                                    ?: FriendStore.timetableFor(context, friend.accountId))?.let { byId[it]?.timetable }
                                 val curBlock = syncedTt?.let { overview(it, now).current }
                                 val isFreeStatus = dmPin != null || (syncedTt != null && curBlock is ScheduleBlock.Free)
                                 val statusLine = when {
@@ -1199,7 +1207,8 @@ fun FriendsScreen(
         onDismiss = { viewingFriend = null },
     ) { friend ->
         val name = friend.profile?.name?.ifBlank { null } ?: stringResource(R.string.as_friend)
-        val syncedTtId = FriendStore.timetableFor(context, friend.accountId)
+        val syncedTtId = (showcaseSession?.friendTimetableIds?.get(friend.accountId)
+            ?: FriendStore.timetableFor(context, friend.accountId))
             ?.takeIf { id -> collection?.timetables?.any { it.id == id } == true }
         val friendTt = syncedTtId?.let { byId[it]?.timetable }
         val dmThreadId = account?.let { ChatClient.dmThreadId(it.accountId, friend.accountId) }
@@ -1300,14 +1309,19 @@ fun FriendsScreen(
             ?: friendForThread?.profile?.name?.ifBlank { null }
             ?: stringResource(R.string.as_thread)
         val threadSubtitle = if (groupForThread != null) stringResource(R.string.as_group_thread_subtitle, groupForThread.members.size) else stringResource(R.string.as_dm_thread_subtitle)
-        val threadMemberTts = remember(groupForThread, friendForThread, collection) {
+        val threadMemberTts = remember(groupForThread, friendForThread, collection, showcaseSession) {
             when {
-                groupForThread != null -> GroupStore.syncedMembers(context, groupForThread.id).mapNotNull { (_, ttId) ->
-                    val saved = byId[ttId] ?: return@mapNotNull null
-                    (saved.timetable.person ?: saved.timetable.name) to saved.timetable
+                groupForThread != null -> {
+                    val synced = showcaseSession?.groupMemberTimetableIds?.get(groupForThread.id)?.toList()
+                        ?: GroupStore.syncedMembers(context, groupForThread.id)
+                    synced.mapNotNull { (_, ttId) ->
+                        val saved = byId[ttId] ?: return@mapNotNull null
+                        (saved.timetable.person ?: saved.timetable.name) to saved.timetable
+                    }
                 }
                 friendForThread != null -> listOfNotNull(
-                    FriendStore.timetableFor(context, friendForThread.accountId)?.let { byId[it] }?.let {
+                    (showcaseSession?.friendTimetableIds?.get(friendForThread.accountId)
+                        ?: FriendStore.timetableFor(context, friendForThread.accountId))?.let { byId[it] }?.let {
                         (it.timetable.person ?: it.timetable.name) to it.timetable
                     },
                 )
@@ -1392,7 +1406,7 @@ internal fun FriendProfileScreen(
     onRemove: () -> Unit,
 ) {
     val context = LocalContext.current
-    val now = remember { LocalDateTime.now() }
+    val now = remember(TempoClock.revision) { TempoClock.localDateTime() }
     val currentBlock = remember(friendTimetable, now) {
         friendTimetable?.let { overview(it, now).current }
     }

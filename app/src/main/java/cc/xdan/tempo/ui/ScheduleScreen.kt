@@ -561,8 +561,11 @@ private fun firstLessonAfter(timetable: Timetable, date: LocalDate): Pair<LocalD
 internal fun NowCard(timetable: Timetable, blocks: List<ScheduleBlock>, date: LocalDate,
     edit: (Session) -> Unit, editFree: (TimeSpan) -> Unit, editBreak: (ScheduledBreak) -> Unit, selectDate: (LocalDate) -> Unit,
     shared: List<SharedFree> = emptyList()) {
-    val clock by produceState(LocalDateTime.now()) {
-        while (true) { value = LocalDateTime.now(); delay(1_000L - System.currentTimeMillis() % 1_000L) }
+    val clockRevision = TempoClock.revision
+    val clock by produceState(TempoClock.localDateTime(), TempoClock.isFrozen, clockRevision) {
+        value = TempoClock.localDateTime()
+        if (TempoClock.isFrozen) return@produceState
+        while (true) { value = TempoClock.localDateTime(); delay(1_000L - System.currentTimeMillis() % 1_000L) }
     }
     if (clock.toLocalDate() != date) return
     val seconds = clock.toLocalTime().toSecondOfDay()

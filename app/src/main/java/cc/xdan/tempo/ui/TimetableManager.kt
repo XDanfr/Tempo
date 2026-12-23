@@ -44,7 +44,7 @@ fun TimetableManager(
     val own = remember(collection) { collection.timetables.filter { it.timetable.person == null } }
     val others = remember(collection) { collection.timetables.filter { it.timetable.person != null } }
     val context = androidx.compose.ui.platform.LocalContext.current
-    val now = remember { LocalDateTime.now() }
+    val now = remember(cc.xdan.tempo.model.TempoClock.revision) { cc.xdan.tempo.model.TempoClock.localDateTime() }
     EditorSheet(stringResource(R.string.ap_mgr_title), dismiss) {
         own.forEach { saved ->
             val active = saved.id == collection.activeId

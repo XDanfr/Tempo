@@ -131,7 +131,7 @@ fun DropPinDialog(
     var error by remember { mutableStateOf<String?>(null) }
     val deviceLocation = remember { readLastCoarseLocation(context) }
 
-    val now = remember { LocalDateTime.now() }
+    val now = remember(cc.xdan.tempo.model.TempoClock.revision) { cc.xdan.tempo.model.TempoClock.localDateTime() }
     val today = now.toLocalDate()
     val minuteNow = now.hour * 60 + now.minute
     val todayBlocks = remember(timetable, today) { ScheduleResolver.resolve(timetable, today) }
@@ -245,9 +245,9 @@ fun DropPinDialog(
                                                 today.atTime(activeOrNextFree.end / 60, activeOrNextFree.end % 60)
                                                     .atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                                             } else {
-                                                System.currentTimeMillis() + 60 * 60_000L
+                                                cc.xdan.tempo.model.TempoClock.millis() + 60 * 60_000L
                                             }
-                                            else -> System.currentTimeMillis() + choice * 60_000L
+                                            else -> cc.xdan.tempo.model.TempoClock.millis() + choice * 60_000L
                                         }
                                         val spanStart = if (pinKind == "meetup") activeOrNextFree?.start ?: minuteNow else null
                                         val spanEnd = when {

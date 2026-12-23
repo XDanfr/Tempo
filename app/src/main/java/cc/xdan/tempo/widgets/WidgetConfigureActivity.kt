@@ -121,7 +121,8 @@ class WidgetConfigureActivity : ComponentActivity() {
         setContent {
             val context = LocalContext.current
             val repository = remember { TimetableRepository(applicationContext) }
-            val collection by repository.collection.collectAsState(initial = null)
+            val persistedCollection by repository.collection.collectAsState(initial = null)
+            val collection = cc.xdan.tempo.showcase.ShowcaseHooks.session?.collection ?: persistedCollection
             var config by remember { mutableStateOf(WidgetConfigStore.read(applicationContext, appWidgetId)) }
             var choosingCustomTheme by rememberSaveable { mutableStateOf(false) }
 
@@ -422,13 +423,18 @@ private fun WidgetLivePreviewCard(
     val fontScale = LocalConfiguration.current.fontScale
     val (scheme, dark) = resolveColorScheme(context, config, appearance)
 
-    var now by remember(timetable, config) { mutableStateOf(ZonedDateTime.now()) }
+    val clockRevision = cc.xdan.tempo.model.TempoClock.revision
+    var now by remember(timetable, config, clockRevision) { mutableStateOf(cc.xdan.tempo.model.TempoClock.zonedDateTime()) }
     LifecycleResumeEffect(timetable, config) {
         onPauseOrDispose { }
     }
-    LaunchedEffect(timetable, config) {
+    LaunchedEffect(timetable, config, cc.xdan.tempo.model.TempoClock.isFrozen, clockRevision) {
+        if (cc.xdan.tempo.model.TempoClock.isFrozen) {
+            now = cc.xdan.tempo.model.TempoClock.zonedDateTime()
+            return@LaunchedEffect
+        }
         while (isActive) {
-            val current = ZonedDateTime.now()
+            val current = cc.xdan.tempo.model.TempoClock.zonedDateTime()
             now = current
             val snap = buildWidgetSnapshot(
                 timetable = timetable,

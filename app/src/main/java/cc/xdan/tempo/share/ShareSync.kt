@@ -24,6 +24,7 @@ object ShareSync {
 
     /** Runs a sync shortly, replacing any pending one so rapid edits upload once. */
     fun soon(context: Context, delaySeconds: Long = 30) {
+        if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return
         WorkManager.getInstance(context).enqueueUniqueWork(SOON, ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<ShareSyncWorker>().setInitialDelay(delaySeconds, TimeUnit.SECONDS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
@@ -31,6 +32,7 @@ object ShareSync {
 
     /** Background checks for followed timetables, only while there is something to sync. */
     fun ensureScheduled(context: Context) {
+        if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return
         val work = WorkManager.getInstance(context)
         if (ShareStore.followed(context).isEmpty() && ShareStore.allOwned(context).isEmpty()) { work.cancelUniqueWork(PERIODIC); return }
         work.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP,
@@ -45,6 +47,7 @@ object ShareSync {
         sha256(sharer + "\n" + TimetableTransfer.encode(ShareCrypto.redact(timetable, ShareOptions(share.rooms, share.notes))))
 
     suspend fun pushOwned(context: Context, repository: TimetableRepository) {
+        if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return
         val collection = repository.collection.first()
         ShareStore.allOwned(context).forEach { (timetableId, share) ->
             val saved = collection.timetables.firstOrNull { it.id == timetableId }
@@ -66,6 +69,7 @@ object ShareSync {
 
     /** Returns the names of people whose timetables were removed because they stopped sharing. */
     suspend fun pullFollowed(context: Context, repository: TimetableRepository): List<String> {
+        if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return emptyList()
         val removed = mutableListOf<String>()
         ShareStore.followed(context).forEach { (timetableId, followed) ->
             val local = repository.collection.first().timetables.firstOrNull { it.id == timetableId }

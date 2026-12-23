@@ -100,12 +100,16 @@ fun TempoApp(
     onOpenedDestination: () -> Unit = {},
     openScheduleDate: String? = null,
     onOpenedScheduleDate: () -> Unit = {},
+    openWeekView: Boolean? = null,
+    onOpenedWeekView: () -> Unit = {},
     pendingTimetableId: String? = null,
 ) {
     val state by model.state.collectAsStateWithLifecycle()
+    val showcaseSession = cc.xdan.tempo.showcase.ShowcaseHooks.session
+    val showcaseActive = showcaseSession != null
     // Celebrations and streaks are app-wide, and never apply to someone else's timetable.
     // Achievements add XP app-wide on top of check-ins.
-    val achievementXp = rememberAchievementXp()
+    val achievementXp = showcaseSession?.let { it.unlockedAchievements.size * Achievements.XP } ?: rememberAchievementXp()
     val timetable = state.timetable?.let { t ->
         // Someone else's timetable keeps their content but shows with your own appearance (theme, block style, icons).
         t.copy(progress = if (t.person != null) ProgressMode.OFF else state.collection?.progressMode ?: t.progress, bonusXp = achievementXp,
@@ -164,14 +168,36 @@ fun TempoApp(
                 }
                 "TIMETABLE" -> {
                     destination = Destination.TIMETABLE
-                    timetableIsWeek = false
+                    if (openWeekView == null) timetableIsWeek = false
+                    onOpenedDestination()
+                }
+                "MEETUPS" -> {
+                    destination = Destination.MEETUPS
                     onOpenedDestination()
                 }
                 "FRIENDS" -> {
                     destination = Destination.FRIENDS
                     onOpenedDestination()
                 }
+                "YOU" -> {
+                    destination = Destination.YOU
+                    onOpenedDestination()
+                }
+                "LIBRARY" -> {
+                    destination = Destination.LIBRARY
+                    onOpenedDestination()
+                }
+                "SETTINGS" -> {
+                    destination = Destination.SETTINGS
+                    onOpenedDestination()
+                }
             }
+        }
+        LaunchedEffect(openWeekView) {
+            val requestedWeek = openWeekView ?: return@LaunchedEffect
+            timetableIsWeek = requestedWeek
+            if (requestedWeek) destination = Destination.TIMETABLE
+            onOpenedWeekView()
         }
         val feedbackHost: @Composable (Modifier) -> Unit = { modifier ->
             FeedbackHost(state.feedback, { model.undo(it) }, { model.redo(it) }, model::dismissFeedback, modifier)
@@ -194,7 +220,7 @@ fun TempoApp(
                     state.collection?.timetables.orEmpty().filter { it.id != state.collection?.activeId && it.timetable.onboarded }
                         .mapNotNull { saved -> saved.timetable.person?.let { it to saved.timetable } }
                 }
-                var selectedDate by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+                var selectedDate by rememberSaveable { mutableStateOf(TempoClock.localDate().toString()) }
                 LaunchedEffect(openScheduleDate, pendingTimetableId, state.collection?.activeId) {
                     val requested = openScheduleDate ?: return@LaunchedEffect
                     val pendingId = pendingTimetableId
@@ -204,7 +230,7 @@ fun TempoApp(
                     }
                     onOpenedScheduleDate()
                 }
-                var editingBaseDate by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
+                var editingBaseDate by rememberSaveable { mutableStateOf(TempoClock.localDate().toString()) }
                 var editorDate by rememberSaveable { mutableStateOf<String?>(null) }
                 val datedTarget = (editorDate ?: editingBaseDate.takeIf { date -> timetable.exceptions.any { it.date == date } })?.let(LocalDate::parse)
                 val editorTable = datedTarget?.let { date ->
@@ -215,11 +241,11 @@ fun TempoApp(
                 var showEditor by rememberSaveable { mutableStateOf(false) }
                 var initialStart by rememberSaveable { mutableStateOf<Int?>(null) }
                 var initialEnd by rememberSaveable { mutableStateOf<Int?>(null) }
-                var slotDay by rememberSaveable { mutableIntStateOf(LocalDate.now().dayOfWeek.value) }
+                var slotDay by rememberSaveable { mutableIntStateOf(TempoClock.localDate().dayOfWeek.value) }
                 var showFree by rememberSaveable { mutableStateOf(false) }
                 var showBreak by rememberSaveable { mutableStateOf(false) }
                 var breakId by rememberSaveable { mutableStateOf<String?>(null) }
-                var now by remember { mutableStateOf(LocalDateTime.now()) }
+                var now by remember { mutableStateOf(TempoClock.localDateTime()) }
                 val visibleDate = LocalDate.parse(selectedDate)
                 val scopeDate = LocalDate.parse(editingBaseDate)
                 val scopeLocked = timetable.exceptions.any { it.date == editingBaseDate }
@@ -227,14 +253,16 @@ fun TempoApp(
                     EditScopeControl(scopeDate, datedTarget != null, scopeLocked) { editorDate = if (it) editingBaseDate else null }
                 }
                 val achievementContext = androidx.compose.ui.platform.LocalContext.current
-                val groups = remember(state.collection) { localGroupSnapshots(achievementContext, state.collection) }
-                val signedInAccount = remember(state.collection, destination) {
-                    cc.xdan.tempo.account.AccountStore.current(achievementContext)?.takeIf { it.vaultKey != null }
+                val groups = remember(state.collection, showcaseSession) {
+                    showcaseSession?.groupSnapshots ?: localGroupSnapshots(achievementContext, state.collection)
                 }
-                val hasFollowed = remember(state.collection, destination) {
-                    cc.xdan.tempo.share.ShareStore.followed(achievementContext).isNotEmpty()
+                val signedInAccount = remember(state.collection, destination, showcaseSession) {
+                    showcaseSession?.account ?: cc.xdan.tempo.account.AccountStore.current(achievementContext)?.takeIf { it.vaultKey != null }
                 }
-                val canRefresh = when (destination) {
+                val hasFollowed = remember(state.collection, destination, showcaseActive) {
+                    if (showcaseActive) false else cc.xdan.tempo.share.ShareStore.followed(achievementContext).isNotEmpty()
+                }
+                val canRefresh = if (showcaseActive) false else when (destination) {
                     Destination.NOW, Destination.TIMETABLE, Destination.MEETUPS, Destination.FRIENDS -> signedInAccount != null || hasFollowed
                     Destination.YOU -> signedInAccount != null
                     Destination.LIBRARY, Destination.SETTINGS -> false
@@ -274,14 +302,15 @@ fun TempoApp(
                     editingBaseDate = visibleDate.toString()
                     editorDate = if (timetable.exceptions.any { it.date == editingBaseDate }) editingBaseDate else null
                 }
-                var freeDate by remember { mutableStateOf(LocalDate.now()) }
+                var freeDate by remember { mutableStateOf(TempoClock.localDate()) }
                 val editFree: (LocalDate, TimeSpan) -> Unit = { d, time -> beginEdit(); freeDate = d; slotDay = d.dayOfWeek.value; initialStart = time.start; initialEnd = time.end; showFree = true }
                 val editPause: (ScheduledBreak) -> Unit = { pause -> if (!readOnly) { beginEdit(); breakId = pause.id; initialStart = null; initialEnd = null; showBreak = true } }
                 val editSession: (Session) -> Unit = { session -> if (!readOnly) { beginEdit(); editingSessionId = session.id; initialStart = null; initialEnd = null; showEditor = true } }
-                LaunchedEffect(destination, timetableIsWeek) {
-                    if (destination == Destination.TIMETABLE && timetableIsWeek) Achievements.mark(achievementContext, Achievement.WEEK_AT_A_GLANCE)
+                LaunchedEffect(destination, timetableIsWeek, showcaseActive) {
+                    if (!showcaseActive && destination == Destination.TIMETABLE && timetableIsWeek) Achievements.mark(achievementContext, Achievement.WEEK_AT_A_GLANCE)
                 }
-                LaunchedEffect(state.feedback) {
+                LaunchedEffect(state.feedback, showcaseActive) {
+                    if (showcaseActive) return@LaunchedEffect
                     when (val f = state.feedback) {
                         is cc.xdan.tempo.Feedback.Undone -> Achievements.mark(achievementContext, Achievement.SECOND_THOUGHTS)
                         is cc.xdan.tempo.Feedback.Info -> if (f.text.startsWith("Exported")) Achievements.mark(achievementContext, Achievement.SAFE_KEEPING)
@@ -289,7 +318,12 @@ fun TempoApp(
                     }
                 }
                 // Minute-aligned clock: past blocks dim and the now-line moves exactly on the minute.
-                LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay(60_000L - System.currentTimeMillis() % 60_000L) } }
+                val clockRevision = TempoClock.revision
+                LaunchedEffect(TempoClock.isFrozen, clockRevision) {
+                    now = TempoClock.localDateTime()
+                    if (TempoClock.isFrozen) return@LaunchedEffect
+                    while (true) { now = TempoClock.localDateTime(); delay(60_000L - System.currentTimeMillis() % 60_000L) }
+                }
                 Scaffold(
                     contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top),
                     topBar = {
@@ -400,6 +434,9 @@ fun TempoApp(
                                         onOpenedThreadRequest = { pendingThreadId = null },
                                         openDropPinRequest = pendingDropPin,
                                         onOpenedDropPinRequest = { pendingDropPin = false },
+                                        previewAccount = showcaseSession?.account,
+                                        previewSnapshot = showcaseSession?.socialSnapshot,
+                                        previewShared = showcaseActive,
                                     )
                                 }
                                 Destination.FRIENDS -> {
@@ -418,6 +455,9 @@ fun TempoApp(
                                         onOpenedThreadRequest = { pendingThreadId = null },
                                         openDropPinRequest = pendingDropPin,
                                         onOpenedDropPinRequest = { pendingDropPin = false },
+                                        previewAccount = showcaseSession?.account,
+                                        previewSnapshot = showcaseSession?.socialSnapshot,
+                                        previewShared = showcaseActive,
                                     )
                                 }
                                 Destination.LIBRARY -> LibraryScreen(timetable, readOnly) { label, change -> if (!readOnly) model.update(label, change) }
@@ -505,24 +545,27 @@ fun TempoApp(
             ) { col ->
                 ComparisonScreen(col, asDialog = false) { showComparison = false }
             }
-            WhatsNewOnUpdate(
-                collection = state.collection,
-                forceOpen = forceWhatsNew,
-                onDismiss = { forceWhatsNew = false },
-                onOpenAccount = { destination = Destination.YOU },
-            )
+            if (!showcaseActive || forceWhatsNew) {
+                WhatsNewOnUpdate(
+                    collection = state.collection,
+                    forceOpen = forceWhatsNew,
+                    onDismiss = { forceWhatsNew = false },
+                    onOpenAccount = { destination = Destination.YOU },
+                )
+            }
             val progressSummary = timetable?.takeIf { it.onboarded && it.progress == ProgressMode.STREAKS }?.let { t ->
-                remember(t) { cc.xdan.tempo.schedule.Progress.summary(t, java.time.LocalDate.now()) } }
-            val (achievementQueue, consumeAchievement) = rememberAchievementQueue(state.collection.takeIf { timetable?.onboarded == true },
-                celebrate = state.collection?.achievements != false && state.collection?.progressMode != ProgressMode.OFF,
+                remember(t, TempoClock.revision) { cc.xdan.tempo.schedule.Progress.summary(t, TempoClock.localDate()) } }
+            val (achievementQueue, consumeAchievement) = rememberAchievementQueue(state.collection.takeIf { !showcaseActive && timetable?.onboarded == true },
+                celebrate = !showcaseActive && state.collection?.achievements != false && state.collection?.progressMode != ProgressMode.OFF,
                 level = progressSummary?.level, checkInXp = progressSummary?.let { it.xp - achievementXp }, scope = state.collection?.activeId)
             AchievementNotices(achievementQueue, consumeAchievement, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp))
             val shareContext = androidx.compose.ui.platform.LocalContext.current
             state.sharePreview?.let { SharePreviewDialog(it, {
                 model.acceptShare(true) { id, link -> cc.xdan.tempo.share.ShareStore.follow(shareContext, id, link); cc.xdan.tempo.share.ShareSync.ensureScheduled(shareContext) }
             }, { model.acceptShare(false) }, model::dismissSharePreview) }
-            // Cloud saving: on open, and shortly after edits settle. Quiet when signed out.
-            LaunchedEffect(Unit) {
+            // Cloud saving: on open, and shortly after edits settle. Quiet when signed out or in showcase mode.
+            LaunchedEffect(showcaseActive) {
+                if (showcaseActive) return@LaunchedEffect
                 // Start with an unlocked account: publish the identity key
                 // (fire-and-forget, never when the vault is locked) alongside
                 // the first cloud sync.
@@ -531,17 +574,21 @@ fun TempoApp(
                     ?.let { cc.xdan.tempo.account.Accounts.publishIdentity(it) }
                 runCatching { cc.xdan.tempo.account.CloudSync.sync(shareContext) }
             }
-            LaunchedEffect(state.collection) {
-                if (state.collection == null) return@LaunchedEffect
+            LaunchedEffect(state.collection, showcaseActive) {
+                if (showcaseActive || state.collection == null) return@LaunchedEffect
                 delay(15_000); runCatching { cc.xdan.tempo.account.CloudSync.sync(shareContext) }
             }
             // Sync shared timetables: on open, and shortly after your edits settle.
-            LaunchedEffect(Unit) { cc.xdan.tempo.share.ShareSync.ensureScheduled(shareContext); cc.xdan.tempo.share.ShareSync.soon(shareContext, 0) }
-            LaunchedEffect(state.collection) {
-                if (state.collection != null && cc.xdan.tempo.share.ShareStore.allOwned(shareContext).isNotEmpty()) cc.xdan.tempo.share.ShareSync.soon(shareContext)
+            LaunchedEffect(showcaseActive) {
+                if (showcaseActive) return@LaunchedEffect
+                cc.xdan.tempo.share.ShareSync.ensureScheduled(shareContext); cc.xdan.tempo.share.ShareSync.soon(shareContext, 0)
+            }
+            LaunchedEffect(state.collection, showcaseActive) {
+                if (!showcaseActive && state.collection != null && cc.xdan.tempo.share.ShareStore.allOwned(shareContext).isNotEmpty()) cc.xdan.tempo.share.ShareSync.soon(shareContext)
             }
             // Tell people once when someone stopped sharing and their copy was removed.
-            LaunchedEffect(state.collection) {
+            LaunchedEffect(state.collection, showcaseActive) {
+                if (showcaseActive) return@LaunchedEffect
                 val prefs = shareContext.getSharedPreferences("shares", android.content.Context.MODE_PRIVATE)
                 prefs.getString("removedNotice", null)?.let { names -> model.info("$names stopped sharing, so their timetable was removed"); prefs.edit().remove("removedNotice").apply() }
             }
@@ -551,9 +598,9 @@ fun TempoApp(
                 }
             }
             // The updater waits until setup is finished, and never shows over the What's new sheet's first launch.
-            if (timetable?.onboarded == true) UpdatePrompt(forceUpdatePrompt) { forceUpdatePrompt = false }
-            if (showProgress && timetable != null) ProgressSheet(timetable, LocalDate.now(), { showProgress = false }) { freeze ->
-                val today = LocalDate.now().toString()
+            if ((!showcaseActive || forceUpdatePrompt) && timetable?.onboarded == true) UpdatePrompt(forceUpdatePrompt) { forceUpdatePrompt = false }
+            if (showProgress && timetable != null) ProgressSheet(timetable, TempoClock.localDate(), { showProgress = false }) { freeze ->
+                val today = TempoClock.localDate().toString()
                 model.update(if (freeze) "Froze today's streak" else "Unfroze today") { t ->
                     t.copy(frozenDays = if (freeze) (t.frozenDays + today).distinct() else t.frozenDays - today)
                 }
@@ -575,7 +622,7 @@ fun TempoApp(
                 },
                 onDismiss = { viewingFriendTimetableId = null },
             ) { friendSaved ->
-                var friendDate by rememberSaveable(friendSaved.id) { mutableStateOf(LocalDate.now().toString()) }
+                var friendDate by rememberSaveable(friendSaved.id) { mutableStateOf(TempoClock.localDate().toString()) }
                 val friendTimetable = remember(friendSaved, state.collection?.ownAppearance) {
                     friendSaved.timetable.copy(
                         progress = ProgressMode.OFF,
@@ -599,7 +646,7 @@ fun TempoApp(
                     Box(Modifier.padding(innerPadding).fillMaxSize()) {
                         ScheduleScreen(
                             timetable = friendTimetable,
-                            now = LocalDateTime.now(),
+                            now = TempoClock.localDateTime(),
                             date = LocalDate.parse(friendDate),
                             selectDate = { friendDate = it.toString() },
                             edit = {},
