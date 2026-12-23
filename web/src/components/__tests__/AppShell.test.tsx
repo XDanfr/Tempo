@@ -4,6 +4,7 @@ import { createRoot, Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createCollection } from "../../core/model";
 import { useAccountStore } from "../../state/accountStore";
+import { BeforeInstallPromptEvent, INSTALL_BANNER_DISMISSED_KEY, resetInstallPromptForTests } from "../../state/installPrompt";
 import { useTempoStore } from "../../state/store";
 import { AppShell } from "../AppShell";
 
@@ -282,5 +283,106 @@ describe("AppShell desktop viewport gating", () => {
       });
     });
     expect(container.querySelector(".tempo-streak-chip")).toBeNull();
+  });
+
+  it("shows a dismissible PWA install banner when beforeinstallprompt fires and persists dismissal", async () => {
+    installViewportMatchMedia({ width: 1280, height: 800 });
+    resetInstallPromptForTests();
+
+    useTempoStore.setState({
+      collection: createCollection({ profileName: "Alex" }),
+      immersiveThread: false,
+      feedback: null,
+    });
+
+    act(() => {
+      root.render(
+        <AppShell
+          routeKind="now"
+          navigate={() => undefined}
+          updateAvailable={false}
+          onApplyUpdate={() => undefined}
+        >
+          <div>Now</div>
+        </AppShell>,
+      );
+    });
+
+    expect(container.querySelector(".tempo-install-banner")).toBeNull();
+
+    const promptMock = vi.fn().mockResolvedValue(undefined);
+    const installEvent = new Event("beforeinstallprompt", { cancelable: true }) as BeforeInstallPromptEvent;
+    installEvent.prompt = promptMock;
+    Object.defineProperty(installEvent, "userChoice", {
+      value: Promise.resolve({ outcome: "dismissed", platform: "web" }),
+      configurable: true,
+    });
+
+    act(() => {
+      window.dispatchEvent(installEvent);
+    });
+
+    const banner = container.querySelector(".tempo-install-banner");
+    expect(banner).not.toBeNull();
+
+    const buttons = Array.from(banner!.querySelectorAll("button"));
+    const dismissBtn = buttons.find((b) => b.textContent === "Not now");
+    expect(dismissBtn).toBeDefined();
+
+    act(() => {
+      dismissBtn!.click();
+    });
+
+    expect(container.querySelector(".tempo-install-banner")).toBeNull();
+    expect(localStorage.getItem(INSTALL_BANNER_DISMISSED_KEY)).toBe("1");
+  });
+
+  it("triggers promptInstall when clicking Install on the PWA install banner", async () => {
+    installViewportMatchMedia({ width: 1280, height: 800 });
+    resetInstallPromptForTests();
+
+    useTempoStore.setState({
+      collection: createCollection({ profileName: "Alex" }),
+      immersiveThread: false,
+      feedback: null,
+    });
+
+    act(() => {
+      root.render(
+        <AppShell
+          routeKind="now"
+          navigate={() => undefined}
+          updateAvailable={false}
+          onApplyUpdate={() => undefined}
+        >
+          <div>Now</div>
+        </AppShell>,
+      );
+    });
+
+    const promptMock = vi.fn().mockResolvedValue(undefined);
+    const installEvent = new Event("beforeinstallprompt", { cancelable: true }) as BeforeInstallPromptEvent;
+    installEvent.prompt = promptMock;
+    Object.defineProperty(installEvent, "userChoice", {
+      value: Promise.resolve({ outcome: "accepted", platform: "web" }),
+      configurable: true,
+    });
+
+    act(() => {
+      window.dispatchEvent(installEvent);
+    });
+
+    const banner = container.querySelector(".tempo-install-banner");
+    expect(banner).not.toBeNull();
+    const installBtn = Array.from(banner!.querySelectorAll("button")).find((b) => b.textContent === "Install");
+    expect(installBtn).toBeDefined();
+
+    await act(async () => {
+      installBtn!.click();
+      await Promise.resolve();
+    });
+
+    expect(promptMock).toHaveBeenCalledTimes(1);
+    expect(container.querySelector(".tempo-install-banner")).toBeNull();
   });
 });

@@ -22,9 +22,10 @@ import { PeriodPlanner } from "../core/schedule";
 import { LATEST_VERSION } from "../core/releases";
 import { presetColorScheme } from "../design/theme";
 import { LOCALE_OPTIONS, LocalePreference, TranslationKey, useI18n } from "../i18n";
+import { useInstallPrompt } from "../state/installPrompt";
 import { useTempoStore } from "../state/store";
 import { SegmentedChoiceGroup, TempoSwitch, TempoSwitchRow, ToggleChip } from "../components/AccessibleControls";
-import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, EyeIcon, FlameIcon, NewReleasesIcon, PaletteIcon } from "../components/Icons";
+import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, EyeIcon, FlameIcon, InstallAppIcon, NewReleasesIcon, PaletteIcon } from "../components/Icons";
 import { registerEscapeHandler, unregisterEscapeHandler } from "../components/modalStack";
 
 type SubPage = "root" | "appearance" | "progress" | "language" | "dates" | "hours" | "periods";
@@ -114,6 +115,7 @@ export function SettingsScreen({
     setProgress,
     setAchievements,
   } = useTempoStore();
+  const { canInstall, isInstalled, promptInstall } = useInstallPrompt();
 
   const [page, setPage] = useState<SubPage>(() => {
     try {
@@ -831,6 +833,24 @@ export function SettingsScreen({
             </div>
             <span>→</span>
           </button>
+          {canInstall && !isInstalled && (
+            <button
+              type="button"
+              className="tempo-settings-row"
+              onClick={() => void promptInstall()}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <InstallAppIcon size={19} />
+                <div>
+                  <div style={{ fontWeight: 700 }}>{t("settings_install_app")}</div>
+                  <div className="tempo-muted" style={{ fontSize: 13 }}>
+                    {t("settings_install_app_desc")}
+                  </div>
+                </div>
+              </div>
+              <span>→</span>
+            </button>
+          )}
         </div>
 
         {readOnly ? (

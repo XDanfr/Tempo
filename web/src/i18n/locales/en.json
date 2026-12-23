@@ -984,5 +984,11 @@
   "wh_viewing_timetable": "Viewing {name}",
   "wh_view_only_edits_disabled": "View-only · Edits are disabled",
   "wh_switch_to_mine": "Switch to mine",
-  "settings_view_only_notice": "Schedule settings are disabled while viewing a friend's timetable."
+  "settings_view_only_notice": "Schedule settings are disabled while viewing a friend's timetable.",
+  "settings_install_app": "Install Tempo",
+  "settings_install_app_desc": "Add Tempo to your home screen or desktop for offline access",
+  "install_banner_title": "Install Tempo",
+  "install_banner_body": "Add Tempo to your device for quick access and offline support.",
+  "install_banner_action": "Install",
+  "install_banner_dismiss": "Not now"
 }
