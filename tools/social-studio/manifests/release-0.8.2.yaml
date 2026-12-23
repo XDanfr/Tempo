@@ -1,0 +1,185 @@
+id: release-0-8-2
+title: Tempo 0.8.2 — Encrypted Chat, Meet-up Pins & Tempo Web
+version: "0.8.2"
+brandHandle: "@axis.eco"
+theme: FOREST
+mode: DARK
+feel: EXPRESSIVE
+blockStyle: FILLED
+demoVariant: university
+fixedTime: "2026-10-14T10:25:00"
+
+captures:
+  - id: now-mobile
+    source: web
+    view: now
+    viewport: mobile
+    theme: FOREST
+    mode: DARK
+  - id: timetable-week-desktop
+    source: web
+    view: timetable-week
+    viewport: desktop
+    theme: OCEAN
+    mode: DARK
+  - id: timetable-day-mobile
+    source: web
+    view: timetable-day
+    viewport: mobile
+    theme: OCEAN
+    mode: DARK
+  - id: chat-pins-mobile
+    source: web
+    view: chat
+    viewport: mobile
+    theme: VIOLET
+    mode: DARK
+  - id: groups-mobile
+    source: web
+    view: groups
+    viewport: mobile
+    theme: FOREST
+    mode: LIGHT
+
+carousel:
+  enabled: true
+  safeMargins:
+    horizontal: 84
+    vertical: 108
+  slides:
+    - id: cover
+      template: hero
+      eyebrow: Release 0.8.2
+      headline: Your week, in rhythm.
+      body: Self-healing encrypted chats, meet-up pins, and Tempo Web across Android, iOS & PC.
+      badge: Forest · Dark
+      captureId: now-mobile
+      deviceFrame: phone
+      theme: FOREST
+      mode: DARK
+      accentSubjectIndex: 0
+
+    - id: cross-platform
+      template: split
+      eyebrow: Tempo Web
+      headline: Phone & desktop, always in sync.
+      body: Responsive week view on PC paired with your live daily timetable on mobile.
+      badge: Ocean · Dark
+      captureId: timetable-week-desktop
+      secondaryCaptureId: timetable-day-mobile
+      deviceFrame: desktop
+      theme: OCEAN
+      mode: DARK
+      accentSubjectIndex: 2
+
+    - id: encrypted-chat
+      template: feature
+      eyebrow: End-to-End Encrypted
+      headline: Drop a meet-up pin in one tap.
+      body: X25519 identity keys repair DM and group threads automatically while keeping pins private.
+      badge: Violet · Dark
+      captureId: chat-pins-mobile
+      deviceFrame: phone
+      theme: VIOLET
+      mode: DARK
+      accentSubjectIndex: 1
+
+    - id: groups-light
+      template: feature
+      eyebrow: Friends & Groups
+      headline: Find shared frees effortlessly.
+      body: Clearer group member names and instant shared-free overlap across your circle.
+      badge: Forest · Light
+      captureId: groups-mobile
+      deviceFrame: phone
+      theme: FOREST
+      mode: LIGHT
+      accentSubjectIndex: 5
+
+    - id: highlights
+      template: release-notes
+      eyebrow: What's New
+      headline: Built for calm focus.
+      bullets:
+        - Self-healing X25519 encrypted chats for DMs and groups
+        - Tempo Web for iOS & PC with responsive week views
+        - Clearer group member names & @handle friend links
+        - Six Material 3 Expressive themes in dark and light mode
+      badge: Out Now
+      theme: FOREST
+      mode: DARK
+
+reel:
+  enabled: true
+  bpm: 112
+  fps: 30
+  beatsPerScene: 4
+  safeMargins:
+    horizontal: 84
+    vertical: 120
+  scenes:
+    - id: hook
+      kind: intro
+      eyebrow: Tempo 0.8.2
+      headline: Your week, in rhythm.
+      subtitle: Material 3 Expressive timetable across Android, iOS & PC.
+      badge: Forest · Dark
+      captureId: now-mobile
+      deviceFrame: phone
+      beats: 4
+      theme: FOREST
+      mode: DARK
+
+    - id: web-split
+      kind: split
+      eyebrow: Tempo Web
+      headline: Built for desktop & phone.
+      subtitle: Two-pane week views on PC, live countdowns in your pocket.
+      badge: Ocean · Dark
+      captureId: timetable-week-desktop
+      secondaryCaptureId: timetable-day-mobile
+      deviceFrame: desktop
+      beats: 4
+      theme: OCEAN
+      mode: DARK
+
+    - id: chat-pins
+      kind: showcase
+      eyebrow: Encrypted Chat & Pins
+      headline: Meet up when everyone's free.
+      subtitle: Drop live pins and RSVP privately inside Studio Squad.
+      badge: Violet · Dark
+      captureId: chat-pins-mobile
+      deviceFrame: phone
+      beats: 4
+      theme: VIOLET
+      mode: DARK
+
+    - id: groups-outro
+      kind: outro
+      eyebrow: Out Now
+      headline: Try Tempo 0.8.2 today.
+      subtitle: Free, offline-first, and privacy-respecting on Android & Web.
+      badge: "@axis.eco"
+      captureId: groups-mobile
+      deviceFrame: phone
+      beats: 4
+      theme: FOREST
+      mode: LIGHT
+
+caption:
+  headline: Tempo 0.8.2 is here — encrypted chat, meet-up pins & Tempo Web.
+  summary: Plan your classes, spot shared frees with friends, and drop a meet-up pin without leaving your timetable.
+  highlights:
+    - Self-healing X25519 encrypted chats for DMs and groups
+    - Tempo Web for iOS & PC with responsive week views
+    - Clearer group member names and @handle friend links
+    - Six Material 3 Expressive color themes in dark and light mode
+  cta: Grab the latest Android release on GitHub or open Tempo Web in any browser.
+  hashtags:
+    - "#TempoApp"
+    - "#MaterialYou"
+    - "#Material3Expressive"
+    - "#StudySetup"
+    - "#TimetableApp"
+    - "#OpenSource"

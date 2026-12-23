@@ -1,0 +1,137 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { bundle } from "@remotion/bundler";
+import { renderMedia, selectComposition } from "@remotion/renderer";
+import { computeBeatGrid } from "./beatGrid";
+import { resolveChromiumExecutablePath } from "./browser";
+import { type CapturedAsset, startStaticServer } from "./capture";
+import type { CampaignManifest } from "./manifest";
+import { OUTFIT_FONT_PATH, STUDIO_ROOT } from "./paths";
+import type { ResolvedReelScene, TempoReelProps } from "./remotion/types";
+import { resolveStudioTheme } from "./theme";
+
+export interface RenderReelOptions {
+  audioPath?: string;
+  concurrency?: number;
+  onProgress?: (progress: number) => void;
+}
+
+export async function renderReelVideo(
+  manifest: CampaignManifest,
+  captures: Map<string, CapturedAsset>,
+  outputDir: string,
+  options: RenderReelOptions = {},
+): Promise<string | null> {
+  if (!manifest.reel || !manifest.reel.enabled) {
+    return null;
+  }
+
+  const reel = manifest.reel;
+  fs.mkdirSync(outputDir, { recursive: true });
+
+  // Stage font, capture PNGs, and optional audio in a temp dir served over localhost HTTP
+  const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "tempo-social-reel-"));
+  const server = await startStaticServer(stageDir, { spaFallback: false });
+
+  try {
+    const stagedFont = path.join(stageDir, "outfit-variable.woff2");
+    fs.copyFileSync(OUTFIT_FONT_PATH, stagedFont);
+    const fontUrl = `${server.url}/outfit-variable.woff2`;
+
+    const captureUrlMap = new Map<string, string>();
+    for (const [id, asset] of captures.entries()) {
+      const ext = path.extname(asset.filePath) || ".png";
+      const fileName = `cap-${id}${ext}`;
+      fs.copyFileSync(asset.filePath, path.join(stageDir, fileName));
+      captureUrlMap.set(id, `${server.url}/${fileName}`);
+    }
+
+    let audioUrl: string | undefined;
+    const effectiveAudio = options.audioPath ?? reel.audio;
+    if (effectiveAudio) {
+      const resolvedAudio = path.resolve(effectiveAudio);
+      if (!fs.existsSync(resolvedAudio)) {
+        throw new Error(`Audio file not found: ${resolvedAudio}`);
+      }
+      const audioExt = path.extname(resolvedAudio) || ".mp3";
+      const audioName = `track${audioExt}`;
+      fs.copyFileSync(resolvedAudio, path.join(stageDir, audioName));
+      audioUrl = `${server.url}/${audioName}`;
+    }
+
+    const beatGrid = computeBeatGrid(reel.scenes, reel.bpm, reel.fps, reel.beatsPerScene);
+    const resolvedScenes: ResolvedReelScene[] = reel.scenes.map((scene, idx) => {
+      const timing = beatGrid.scenes[idx];
+      return {
+        id: scene.id,
+        kind: scene.kind,
+        eyebrow: scene.eyebrow,
+        headline: scene.headline,
+        subtitle: scene.subtitle,
+        badge: scene.badge,
+        deviceFrame: scene.deviceFrame,
+        primaryImageUrl: scene.captureId ? captureUrlMap.get(scene.captureId) : undefined,
+        secondaryImageUrl: scene.secondaryCaptureId ? captureUrlMap.get(scene.secondaryCaptureId) : undefined,
+        theme: resolveStudioTheme(scene.theme ?? manifest.theme, scene.mode ?? manifest.mode, manifest.feel),
+        startFrame: timing.startFrame,
+        durationInFrames: timing.durationInFrames,
+      };
+    });
+
+    const inputProps: TempoReelProps = {
+      title: manifest.title,
+      version: manifest.version,
+      brandHandle: manifest.brandHandle,
+      fontUrl,
+      audioUrl,
+      safeMargins: reel.safeMargins,
+      beatGrid,
+      scenes: resolvedScenes,
+    };
+
+    const entryPoint = path.join(STUDIO_ROOT, "src", "remotion", "index.ts");
+    const browserExecutable = resolveChromiumExecutablePath() ?? null;
+
+    const serveUrl = await bundle({
+      entryPoint,
+      webpackOverride: (config) => config,
+    });
+
+    const composition = await selectComposition({
+      serveUrl,
+      id: "TempoReel",
+      inputProps,
+      browserExecutable,
+      chromiumOptions: {
+        disableWebSecurity: true,
+        gl: "angle",
+      },
+    });
+
+    const outputPath = path.join(outputDir, `${manifest.id}-reel.mp4`);
+    await renderMedia({
+      composition,
+      serveUrl,
+      codec: "h264",
+      pixelFormat: "yuv420p",
+      outputLocation: outputPath,
+      inputProps,
+      muted: !audioUrl,
+      browserExecutable,
+      concurrency: options.concurrency ?? 2,
+      chromiumOptions: {
+        disableWebSecurity: true,
+        gl: "angle",
+      },
+      onProgress: options.onProgress
+        ? ({ progress }) => options.onProgress?.(progress)
+        : undefined,
+    });
+
+    return outputPath;
+  } finally {
+    await server.close();
+    fs.rmSync(stageDir, { recursive: true, force: true });
+  }
+}

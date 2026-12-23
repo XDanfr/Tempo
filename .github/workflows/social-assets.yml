@@ -1,0 +1,117 @@
+name: Social Assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest:
+        description: "Path to JSON/YAML campaign manifest relative to tools/social-studio"
+        type: string
+        default: "manifests/release-0.8.2.yaml"
+      theme:
+        description: "Optional theme preset override (leave empty to use manifest default)"
+        type: choice
+        default: ""
+        options:
+          - ""
+          - FOREST
+          - OCEAN
+          - AMBER
+          - RED
+          - VIOLET
+          - ROSE
+      mode:
+        description: "Optional color mode override (leave empty to use manifest default)"
+        type: choice
+        default: ""
+        options:
+          - ""
+          - DARK
+          - LIGHT
+      skip_reel:
+        description: "Skip 9:16 Remotion MP4 Reel rendering (render 4:5 PNGs + caption only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-social-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: "web/.nvmrc"
+
+      - name: Build Tempo Web bundle
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Social Studio dependencies
+        working-directory: tools/social-studio
+        run: |
+          npm ci || npm install
+          npx playwright install --with-deps chromium
+
+      - name: Typecheck and run Social Studio unit tests
+        working-directory: tools/social-studio
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Render Instagram media pack (non-interactive, silent beat-paced Reel)
+        working-directory: tools/social-studio
+        env:
+          CI: "true"
+          MANIFEST: ${{ inputs.manifest }}
+          THEME_OVERRIDE: ${{ inputs.theme }}
+          MODE_OVERRIDE: ${{ inputs.mode }}
+          SKIP_REEL: ${{ inputs.skip_reel }}
+        run: |
+          ARGS=("render" "$MANIFEST" "--out" "out/ci-pack" "--non-interactive")
+          if [[ -n "$THEME_OVERRIDE" ]]; then
+            ARGS+=("--theme" "$THEME_OVERRIDE")
+          fi
+          if [[ -n "$MODE_OVERRIDE" ]]; then
+            ARGS+=("--mode" "$MODE_OVERRIDE")
+          fi
+          if [[ "$SKIP_REEL" == "true" ]]; then
+            ARGS+=("--skip-reel")
+          fi
+          npm run cli -- "${ARGS[@]}"
+
+      - name: Verify Instagram output dimensions
+        working-directory: tools/social-studio
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const dir = path.resolve("out/ci-pack/carousel");
+            if (fs.existsSync(dir)) {
+              for (const f of fs.readdirSync(dir).filter(x => x.endsWith(".png"))) {
+                const buf = fs.readFileSync(path.join(dir, f));
+                const w = buf.readUInt32BE(16);
+                const h = buf.readUInt32BE(20);
+                console.log(f, `${w}x${h}`);
+                if (w !== 1080 || h !== 1350) {
+                  throw new Error(`Invalid 4:5 PNG dimensions for ${f}: ${w}x${h}`);
+                }
+              }
+            }
+            const caption = path.resolve("out/ci-pack/caption.md");
+            if (!fs.existsSync(caption)) throw new Error("Missing caption.md");
+          '
+
+      - name: Upload social media pack artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tempo-social-assets-${{ github.run_number }}
+          if-no-files-found: error
+          path: |
+            tools/social-studio/out/ci-pack/carousel/*.png
+            tools/social-studio/out/ci-pack/reel/*.mp4
+            tools/social-studio/out/ci-pack/caption.md
