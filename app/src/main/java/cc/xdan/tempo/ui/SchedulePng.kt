@@ -722,10 +722,16 @@ private fun renderScheduleGridPng(
     val cellPadV = 6f * scale
     visibleDays.forEachIndexed { idx, day ->
         val colLeft = gridLeft + idx * (colW + colGap)
-        for (row in day.rows) {
-            if (row.isFree || row.title == "Free") continue
+        val dayRows = day.rows.filter { !it.isFree && it.title != "Free" }.sortedBy { it.time.start }
+        dayRows.forEachIndexed { rowIdx, row ->
             val top = gridTop + (row.time.start - startMin) * pxPerMin + 1.5f * scale
-            val bottom = (gridTop + (row.time.end - startMin) * pxPerMin - 1.5f * scale).coerceAtLeast(top + 22f * scale)
+            val rawBottom = gridTop + (row.time.end - startMin) * pxPerMin - 1.5f * scale
+            val nextStartTop = dayRows.getOrNull(rowIdx + 1)?.let { next ->
+                gridTop + (next.time.start - startMin) * pxPerMin - 2f * scale
+            }
+            val bottom = rawBottom.coerceAtLeast(
+                if (nextStartTop != null) minOf(top + 22f * scale, nextStartTop) else top + 22f * scale,
+            ).coerceAtLeast(top + 8f * scale)
             val rect = RectF(colLeft, top, colLeft + colW, bottom)
             val fillArgb = if (row.outlined) {
                 ColorUtils.compositeColors(
@@ -746,27 +752,30 @@ private fun renderScheduleGridPng(
             }
 
             val cellH = rect.height()
+            val isTiny = cellH < 28f * scale
+            val effPadV = if (isTiny) 2f * scale else cellPadV
             val innerW = (rect.width() - cellPadH * 2f).toInt().coerceAtLeast(1)
             val titleColor = ensureReadableText(palette.ink, fillArgb)
             val subColor = ensureReadableText(palette.secondaryInk, fillArgb)
-            var cy = rect.top + cellPadV
+            var cy = rect.top + effPadV
 
             val showCellIcon = plan.showIcons && row.icon.vector() != null && cellH >= 48f * scale
             if (showCellIcon) {
                 val iconVector = row.icon.vector()!!
                 val iconSize = (20f * scale).coerceAtMost(cellH * 0.34f)
                 val iconRect = RectF(rect.left + cellPadH, cy, rect.left + cellPadH + iconSize, cy + iconSize)
-                drawVectorIcon(canvas, iconVector, iconRect, ensureReadableText(palette.accent, fillArgb))
+                drawVectorIcon(canvas, iconVector, iconRect, titleColor)
                 cy += iconSize + 4f * scale
             }
 
             val titleSize = when {
+                isTiny -> (cellH - 6f * scale).coerceIn(10f * scale, 12.5f * scale)
                 cellH < 40f * scale -> 13f * scale
                 cellH < 64f * scale -> 15f * scale
                 else -> 17f * scale
             }
-            val availTextH = (rect.bottom - cellPadV - cy).coerceAtLeast(12f * scale)
-            val maxTitleLines = ((availTextH / (titleSize * 1.2f)).toInt()).coerceIn(1, 3)
+            val availTextH = (rect.bottom - effPadV - cy).coerceAtLeast(10f * scale)
+            val maxTitleLines = if (isTiny) 1 else ((availTextH / (titleSize * 1.2f)).toInt()).coerceIn(1, 3)
             val cellTitle = buildStaticLayout(
                 text = row.title,
                 textSizePx = titleSize,
@@ -775,12 +784,13 @@ private fun renderScheduleGridPng(
                 widthPx = innerW,
                 maxLines = maxTitleLines,
             )
+            val drawTitleY = if (isTiny) (rect.centerY() - cellTitle.height / 2f) else cy
             canvas.save()
-            canvas.clipRect(rect.left + 2f, rect.top + 2f, rect.right - 2f, rect.bottom - 2f)
-            canvas.translate(rect.left + cellPadH, cy)
+            canvas.clipRect(rect.left + 2f, rect.top + 1f, rect.right - 2f, rect.bottom - 1f)
+            canvas.translate(rect.left + cellPadH, drawTitleY)
             cellTitle.draw(canvas)
             canvas.restore()
-            cy += cellTitle.height + 2f * scale
+            cy = drawTitleY + cellTitle.height + 2f * scale
 
             if (row.location.isNotBlank() && cy + 16f * scale <= rect.bottom - cellPadV) {
                 val locLayout = buildStaticLayout(
@@ -816,6 +826,7 @@ private fun renderScheduleGridPng(
                 legendTop + chip.rect.bottom,
             )
             val chipBg = if (chip.item.outlined) palette.surfaceContainerLowest else cardFillArgb(chip.item.colour?.toInt(), palette)
+            val safeFg = ensureReadableText(palette.ink, chipBg)
             drawExpressiveCard(canvas, r, r.height() / 2f, fillArgb = chipBg)
             var tx = r.left + legendPadH
             val dotRadius = 7f * scale
@@ -823,15 +834,22 @@ private fun renderScheduleGridPng(
                 color = (chip.item.colour?.toInt() ?: palette.accent) or (0xFF shl 24)
             }
             canvas.drawCircle(tx + dotRadius, r.centerY(), dotRadius, dotPaint)
+            if (!chip.item.outlined && chip.item.colour != null) {
+                val dotStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = safeFg
+                    style = Paint.Style.STROKE
+                    strokeWidth = (1.2f * scale).coerceAtLeast(1f)
+                }
+                canvas.drawCircle(tx + dotRadius, r.centerY(), dotRadius, dotStroke)
+            }
             tx += dotRadius * 2f + 8f * scale
 
             val iconVec = if (plan.showIcons) chip.item.icon.vector() else null
             if (iconVec != null) {
                 val isize = 20f * scale
-                drawVectorIcon(canvas, iconVec, RectF(tx, r.centerY() - isize / 2f, tx + isize, r.centerY() + isize / 2f), ensureReadableText(palette.accent, chipBg))
+                drawVectorIcon(canvas, iconVec, RectF(tx, r.centerY() - isize / 2f, tx + isize, r.centerY() + isize / 2f), safeFg)
                 tx += isize + 6f * scale
             }
-            val safeFg = ensureReadableText(palette.ink, chipBg)
             legendTextPaint.color = safeFg
             val fm = legendTextPaint.fontMetrics
             canvas.drawText(chip.item.title, tx, r.centerY() - (fm.ascent + fm.descent) / 2f, legendTextPaint)

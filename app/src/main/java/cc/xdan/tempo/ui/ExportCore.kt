@@ -129,16 +129,13 @@ fun ensureReadableText(
 }
 
 /**
- * Computes an expressive pastel card surface for a subject or break accent color
- * that matches Material 3 Expressive tonal warmth in both light and dark modes.
+ * Returns the vibrant card surface for a subject or break accent color.
+ * Keeps Tempo's pastel colours crisp and saturated in both light and dark modes
+ * (matching Tempo Web exports) while callers pair them with [ensureReadableText].
  */
 fun cardFillArgb(accentArgb: Int?, palette: ImagePalette): Int {
-    val opaqueAccent = (accentArgb ?: palette.surfaceContainerHigh) or (0xFF shl 24)
-    return if (palette.dark) {
-        ColorUtils.blendARGB(palette.surfaceContainerLow, opaqueAccent, 0.24f)
-    } else {
-        ColorUtils.blendARGB(palette.surfaceContainerLowest, opaqueAccent, 0.42f)
-    }
+    if (accentArgb == null) return palette.surfaceContainerHigh
+    return accentArgb or (0xFF shl 24)
 }
 
 fun buildStaticLayout(
