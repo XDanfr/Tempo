@@ -149,6 +149,8 @@ export const CarouselSpecSchema = z.object({
   slides: z.array(SlideSchema).min(1).max(10),
 });
 
+export const ReelMorphSchema = z.enum(["none", "now-checkin", "meetup-rsvp"]);
+
 export const ReelSceneSchema = z.object({
   id: z.string().min(1),
   kind: z.enum(["intro", "showcase", "split", "outro"]).default("showcase"),
@@ -159,6 +161,8 @@ export const ReelSceneSchema = z.object({
   captureId: z.string().optional(),
   secondaryCaptureId: z.string().optional(),
   layers: z.array(FloatingLayerSchema).max(4).optional(),
+  /** Optional live Tempo UI component state morph rendered directly in Remotion */
+  morph: ReelMorphSchema.default("none"),
   deviceFrame: z.enum(["phone", "desktop", "android", "none"]).default("phone"),
   beats: z.number().int().min(1).max(16).optional(),
   theme: ThemePresetSchema.optional(),

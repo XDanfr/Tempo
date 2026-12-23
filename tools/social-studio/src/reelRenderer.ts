@@ -92,6 +92,7 @@ export async function renderReelVideo(
         primaryImageUrl: scene.captureId ? captureUrlMap.get(scene.captureId) : undefined,
         secondaryImageUrl: scene.secondaryCaptureId ? captureUrlMap.get(scene.secondaryCaptureId) : undefined,
         layers,
+        morph: scene.morph ?? "none",
         theme: resolveStudioTheme(scene.theme ?? manifest.theme, scene.mode ?? manifest.mode, manifest.feel),
         startFrame: timing.startFrame,
         durationInFrames: timing.durationInFrames,

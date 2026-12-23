@@ -4,23 +4,132 @@ import {
   Audio,
   Img,
   interpolate,
-  Sequence,
   spring,
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import { DevicesIcon } from "../../../../web/src/components/Icons";
 import { beatPulseAtFrame } from "../beatGrid";
 import {
   buildExpressiveBackgroundShapes,
-  getExpressiveShapePath,
+  type ExpressiveBgShape,
+  interpolateExpressiveShapePath,
 } from "../expressiveShapes";
+import {
+  colorRolesToCssVars,
+  computeContinuousStageState,
+  lerpColorRoles,
+  lerpHexColor,
+  resolveMotionTokens,
+} from "../motionTokens";
 import { formatPresetLabel } from "../themeTokens";
+import { MorphingMeetupCard } from "./MorphingMeetupCard";
+import { MorphingNowCard } from "./MorphingNowCard";
 import type { ResolvedFloatingLayer, ResolvedReelScene, TempoReelProps } from "./types";
 
-const EXPRESSIVE_SPRING = {
-  damping: 14,
-  stiffness: 145,
-  mass: 0.9,
+const TRANSITION_OVERLAP_FRAMES = 14;
+
+/**
+ * Normalizes any scene's background shape list to 4 persistent slots so each
+ * shape smoothly morphs position, scale, rotation, tonal fill, and SVG contour
+ * across every scene transition without popping.
+ */
+function getNormalizedBgSlots(
+  sceneIndex: number,
+  theme: ResolvedReelScene["theme"],
+): ExpressiveBgShape[] {
+  const base = buildExpressiveBackgroundShapes(sceneIndex, "9:16", theme);
+  if (base.length >= 4) return base.slice(0, 4);
+  const filler: ExpressiveBgShape = {
+    id: `bg-slot-3-${sceneIndex}`,
+    kind: "soft-pill",
+    xPct: sceneIndex % 2 === 0 ? 16 : 84,
+    yPct: sceneIndex % 2 === 0 ? 18 : 22,
+    size: 230,
+    rotation: sceneIndex % 2 === 0 ? -24 : 24,
+    fill: theme.roles.surfaceContainerHigh,
+    opacity: theme.dark ? 0.45 : 0.58,
+    stroke: theme.roles.outlineVariant,
+    strokeOpacity: 0.35,
+    pulseWeight: 0.022,
+    driftDeg: sceneIndex % 2 === 0 ? 8 : -8,
+  };
+  return [...base, filler];
+}
+
+const PersistentMorphingBgShapes: React.FC<{
+  fromIndex: number;
+  toIndex: number;
+  fromTheme: ResolvedReelScene["theme"];
+  toTheme: ResolvedReelScene["theme"];
+  blend: number;
+  frame: number;
+  totalDuration: number;
+  pulse: number;
+}> = ({ fromIndex, toIndex, fromTheme, toTheme, blend, frame, totalDuration, pulse }) => {
+  const fromSlots = getNormalizedBgSlots(fromIndex, fromTheme);
+  const toSlots = getNormalizedBgSlots(toIndex, toTheme);
+  const timelineProgress = frame / Math.max(1, totalDuration);
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        inset: 0,
+        zIndex: 0,
+        pointerEvents: "none",
+        overflow: "hidden",
+      }}
+    >
+      {fromSlots.map((a, slotIdx) => {
+        const b = toSlots[slotIdx];
+        const xPct = a.xPct + (b.xPct - a.xPct) * blend;
+        const yPct = a.yPct + (b.yPct - a.yPct) * blend;
+        const size = a.size + (b.size - a.size) * blend;
+        const baseRot = a.rotation + (b.rotation - a.rotation) * blend;
+        const continuousDrift = timelineProgress * (slotIdx % 2 === 0 ? 34 : -28);
+        const fill = lerpHexColor(a.fill, b.fill, blend);
+        const opacity = a.opacity + (b.opacity - a.opacity) * blend;
+        const pulseWeight = a.pulseWeight + (b.pulseWeight - a.pulseWeight) * blend;
+        const scale = 1 + pulse * pulseWeight + Math.sin(blend * Math.PI) * 0.05;
+        const d = interpolateExpressiveShapePath(a.kind, b.kind, blend);
+
+        const strokeColor =
+          a.stroke && b.stroke
+            ? lerpHexColor(a.stroke, b.stroke, blend)
+            : (b.stroke ?? a.stroke);
+        const strokeOpacity =
+          a.stroke || b.stroke
+            ? ((a.stroke ? (a.strokeOpacity ?? 0.25) : 0) * (1 - blend) +
+                (b.stroke ? (b.strokeOpacity ?? 0.25) : 0) * blend)
+            : undefined;
+
+        return (
+          <svg
+            key={`bg-morph-slot-${slotIdx}`}
+            viewBox="0 0 100 100"
+            style={{
+              position: "absolute",
+              left: `${xPct}%`,
+              top: `${yPct}%`,
+              width: size,
+              height: size,
+              transform: `translate(-50%, -50%) rotate(${baseRot + continuousDrift}deg) scale(${scale})`,
+            }}
+          >
+            <path
+              d={d}
+              fill={fill}
+              fillOpacity={opacity}
+              stroke={strokeColor}
+              strokeOpacity={strokeOpacity}
+              strokeWidth={strokeColor ? 1.2 : undefined}
+            />
+          </svg>
+        );
+      })}
+    </div>
+  );
 };
 
 const SceneDeviceFrame: React.FC<{
@@ -155,9 +264,9 @@ function resolveFloatingLayerBoxStyle(
   const oy = layer.offsetY ?? 0;
   const rot = layer.rotation ?? 0;
   const width = layer.width ?? 360;
-  const enterY = interpolate(enterProgress, [0, 1], [48, 0]);
+  const enterY = interpolate(enterProgress, [0, 1], [52, 0]);
   const beatLift = pulse * -5;
-  const scale = interpolate(enterProgress, [0, 1], [0.88, 1]) + pulse * 0.014;
+  const scale = interpolate(enterProgress, [0, 1], [0.86, 1]) + pulse * 0.014;
 
   const shadow =
     layer.elevation === "low"
@@ -233,339 +342,375 @@ function resolveFloatingLayerBoxStyle(
   }
 }
 
-const ReelSceneView: React.FC<{
+const ReelSceneLayer: React.FC<{
   scene: ResolvedReelScene;
   sceneIndex: number;
   totalScenes: number;
-  bpm: number;
-  brandHandle: string;
-  version?: string;
-  safeMargins: { horizontal: number; vertical: number };
-}> = ({ scene, sceneIndex, totalScenes, bpm, brandHandle, version, safeMargins }) => {
-  const localFrame = useCurrentFrame();
-  const { fps } = useVideoConfig();
-  const { roles, shapes, subjectPalette, dark } = scene.theme;
+  globalFrame: number;
+  fps: number;
+  pulse: number;
+}> = ({ scene, sceneIndex, totalScenes, globalFrame, fps, pulse }) => {
+  const halfOverlap = TRANSITION_OVERLAP_FRAMES / 2;
+  const localFrame = globalFrame - scene.startFrame;
+  const isFirst = sceneIndex === 0;
+  const isLast = sceneIndex === totalScenes - 1;
 
-  const enterProgress = spring({
-    frame: localFrame,
+  // Mount only while visible (including overlap handoff windows)
+  const visibleStart = isFirst ? 0 : scene.startFrame - halfOverlap - 2;
+  const visibleEnd = isLast
+    ? scene.startFrame + scene.durationInFrames + 2
+    : scene.startFrame + scene.durationInFrames + halfOverlap + 2;
+
+  if (globalFrame < visibleStart || globalFrame > visibleEnd) {
+    return null;
+  }
+
+  const { roles, shapes, subjectPalette, dark, feel } = scene.theme;
+  const motion = resolveMotionTokens(feel);
+
+  // Overlapping spring entrance (starts halfOverlap frames before scene.startFrame for seamless handoff)
+  const enterOffset = isFirst ? 0 : halfOverlap;
+  const enterCopy = spring({
+    frame: Math.max(0, localFrame + enterOffset),
     fps,
-    config: EXPRESSIVE_SPRING,
+    config: motion.fastSpatial,
+  });
+  const enterStage = spring({
+    frame: Math.max(0, localFrame + enterOffset - 3),
+    fps,
+    config: motion.slowSpatial,
   });
 
-  const deviceProgress = spring({
-    frame: Math.max(0, localFrame - 4),
-    fps,
-    config: EXPRESSIVE_SPRING,
-  });
+  // Overlapping spring exit handoff (glides & scales out smoothly as next scene springs in)
+  const exitTrigger = scene.durationInFrames - halfOverlap;
+  const exitProgress = isLast
+    ? 0
+    : spring({
+        frame: Math.max(0, localFrame - exitTrigger),
+        fps,
+        config: motion.slowSpatial,
+      });
+  const exitClamped = Math.max(0, Math.min(1, exitProgress));
 
-  const exitOpacity = interpolate(
-    localFrame,
-    [Math.max(0, scene.durationInFrames - 6), scene.durationInFrames],
-    [1, 0.88],
-    { extrapolateLeft: "clamp", extrapolateRight: "clamp" },
-  );
+  const dir = sceneIndex % 2 === 0 ? 1 : -1;
+  // Visual stage keeps full overlapping spatial handoff across the beat boundary
+  const stageEnterOpacity = isFirst
+    ? Math.min(1, enterCopy)
+    : interpolate(localFrame, [-halfOverlap, 3], [0, 1], {
+        extrapolateLeft: "clamp",
+        extrapolateRight: "clamp",
+      });
+  const stageExitOpacity = isLast
+    ? 1
+    : interpolate(localFrame, [exitTrigger, scene.durationInFrames + halfOverlap], [1, 0], {
+        extrapolateLeft: "clamp",
+        extrapolateRight: "clamp",
+      });
+  const stageOpacity = Math.max(0, Math.min(1, stageEnterOpacity * stageExitOpacity));
 
-  const pulse = beatPulseAtFrame(localFrame, bpm, fps);
-  const copyTranslateY = interpolate(enterProgress, [0, 1], [40, 0]);
-  const deviceTranslateY = interpolate(deviceProgress, [0, 1], [64, 0]);
-  const deviceScale = interpolate(deviceProgress, [0, 1], [0.93, 1]) + pulse * 0.01;
+  // Copy hands off cleanly right across the beat boundary so headlines never double-expose
+  const copyEnterOpacity = isFirst
+    ? Math.min(1, enterCopy)
+    : interpolate(localFrame, [0, halfOverlap], [0, 1], {
+        extrapolateLeft: "clamp",
+        extrapolateRight: "clamp",
+      });
+  const copyExitOpacity = isLast
+    ? 1
+    : interpolate(localFrame, [exitTrigger, scene.durationInFrames - 1], [1, 0], {
+        extrapolateLeft: "clamp",
+        extrapolateRight: "clamp",
+      });
+  const copyOpacity = Math.max(0, Math.min(1, copyEnterOpacity * copyExitOpacity));
 
-  const bottomPadding = Math.max(safeMargins.vertical, 136);
-  const topPadding = Math.max(safeMargins.vertical, 112);
+  // Spatial handoff choreography for copy
+  const copyTranslateY =
+    interpolate(enterCopy, [0, 1], [44, 0]) + interpolate(exitClamped, [0, 1], [0, -36]);
+  const copyTranslateX =
+    (isFirst ? 0 : interpolate(enterCopy, [0, 1], [dir * 48, 0])) +
+    interpolate(exitClamped, [0, 1], [0, -dir * 54]);
+  const copyScale =
+    interpolate(enterCopy, [0, 1], [0.96, 1]) * interpolate(exitClamped, [0, 1], [1, 0.95]);
 
-  const bgShapes = buildExpressiveBackgroundShapes(sceneIndex, "9:16", scene.theme);
+  // Spatial handoff choreography for visual stage (clean scaling, arc translation & gentle tilt)
+  const stageTranslateX =
+    (isFirst ? 0 : interpolate(enterStage, [0, 1], [dir * 185, 0])) +
+    interpolate(exitClamped, [0, 1], [0, -dir * 195]);
+  const stageTranslateY =
+    interpolate(enterStage, [0, 1], [86, 0]) + interpolate(exitClamped, [0, 1], [0, -56]);
+  const stageScale =
+    interpolate(enterStage, [0, 1], [0.84, 1]) *
+    interpolate(exitClamped, [0, 1], [1, 0.84]) *
+    (1 + pulse * 0.01);
+  const stageRotate =
+    (isFirst ? 0 : interpolate(enterStage, [0, 1], [dir * 2.8, 0])) +
+    interpolate(exitClamped, [0, 1], [0, -dir * 3]);
+
+  const hasMorphCard = scene.morph === "now-checkin" || scene.morph === "meetup-rsvp";
   const hasLeftLayer = scene.layers.some(
     (l) => l.position === "top-left" || l.position === "bottom-left" || l.position === "center-left",
   );
-  const hasRightLayer = scene.layers.some(
-    (l) => l.position === "top-right" || l.position === "bottom-right" || l.position === "center-right",
-  );
-  const phoneOffsetX = hasRightLayer && !hasLeftLayer ? -100 : hasLeftLayer && !hasRightLayer ? 100 : 0;
+  const hasRightLayer =
+    hasMorphCard ||
+    scene.layers.some(
+      (l) =>
+        l.position === "top-right" ||
+        l.position === "bottom-right" ||
+        l.position === "center-right",
+    );
+  const phoneOffsetX = hasMorphCard
+    ? -145
+    : hasRightLayer && !hasLeftLayer
+      ? -100
+      : hasLeftLayer && !hasRightLayer
+        ? 100
+        : 0;
+  const phoneTilt = hasMorphCard ? -2.2 : 0;
+
+  // Split scene independent parallax for desktop & phone
+  const splitDesktopProgress = spring({
+    frame: Math.max(0, localFrame + enterOffset - 2),
+    fps,
+    config: motion.spatial,
+  });
+  const splitPhoneProgress = spring({
+    frame: Math.max(0, localFrame + enterOffset - 6),
+    fps,
+    config: motion.spatial,
+  });
 
   return (
-    <AbsoluteFill
+    <div
       style={{
-        fontFamily: '"Outfit", -apple-system, BlinkMacSystemFont, sans-serif',
-        backgroundColor: roles.surface,
-        color: roles.onSurface,
-        padding: `${topPadding}px ${safeMargins.horizontal}px ${bottomPadding}px`,
-        opacity: exitOpacity,
-        overflow: "hidden",
+        position: "absolute",
+        inset: 0,
+        display: "flex",
+        flexDirection: "column",
+        justifyContent: "space-between",
+        gap: 28,
+        pointerEvents: "none",
       }}
     >
-      {/* Material 3 Expressive animated SVG background shapes */}
+      {/* Headline & copy (sentence case, crisp non-overlapping handoff) */}
       <div
         style={{
-          position: "absolute",
-          inset: 0,
-          zIndex: 0,
-          pointerEvents: "none",
-          overflow: "hidden",
-        }}
-      >
-        {bgShapes.map((shape) => {
-          const drift = interpolate(
-            localFrame,
-            [0, Math.max(1, scene.durationInFrames)],
-            [0, shape.driftDeg],
-            { extrapolateLeft: "clamp", extrapolateRight: "clamp" },
-          );
-          const shapeScale = 0.94 + enterProgress * 0.06 + pulse * shape.pulseWeight;
-          return (
-            <svg
-              key={shape.id}
-              viewBox="0 0 100 100"
-              style={{
-                position: "absolute",
-                left: `${shape.xPct}%`,
-                top: `${shape.yPct}%`,
-                width: shape.size,
-                height: shape.size,
-                transform: `translate(-50%, -50%) rotate(${shape.rotation + drift}deg) scale(${shapeScale})`,
-              }}
-            >
-              <path
-                d={getExpressiveShapePath(shape.kind)}
-                fill={shape.fill}
-                fillOpacity={shape.opacity}
-                stroke={shape.stroke}
-                strokeOpacity={shape.stroke ? (shape.strokeOpacity ?? 0.25) : undefined}
-                strokeWidth={shape.stroke ? 1.2 : undefined}
-              />
-            </svg>
-          );
-        })}
-      </div>
-
-      {/* Foreground content shell */}
-      <div
-        style={{
-          position: "relative",
-          zIndex: 1,
-          width: "100%",
-          height: "100%",
+          flex: "none",
           display: "flex",
           flexDirection: "column",
-          justifyContent: "space-between",
-          gap: 30,
+          gap: 15,
+          opacity: copyOpacity,
+          transform: `translate(${copyTranslateX}px, ${copyTranslateY}px) scale(${copyScale})`,
+          transformOrigin: "left top",
         }}
       >
-        {/* Top progress bar + brand pill */}
-        <div style={{ flex: "none", display: "flex", flexDirection: "column", gap: 18 }}>
-          <div style={{ display: "flex", gap: 8 }}>
-            {Array.from({ length: totalScenes }).map((_, idx) => {
-              const fillRatio =
-                idx < sceneIndex
-                  ? 1
-                  : idx === sceneIndex
-                    ? Math.min(1, localFrame / Math.max(1, scene.durationInFrames))
-                    : 0;
-              return (
-                <div
-                  key={idx}
-                  style={{
-                    flex: 1,
-                    height: 6,
-                    borderRadius: 999,
-                    background: roles.surfaceContainerHighest,
-                    overflow: "hidden",
-                  }}
-                >
-                  <div
-                    style={{
-                      width: `${fillRatio * 100}%`,
-                      height: "100%",
-                      borderRadius: 999,
-                      background: roles.primary,
-                    }}
-                  />
-                </div>
-              );
-            })}
-          </div>
-
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 10,
-                padding: "10px 22px",
-                borderRadius: shapes.pill,
-                background: roles.surfaceContainerHigh,
-                border: `1px solid ${roles.outlineVariant}`,
-                fontSize: 22,
-                fontWeight: 600,
-                color: roles.onSurface,
-              }}
-            >
-              <span
-                style={{
-                  width: 12,
-                  height: 12,
-                  borderRadius: 999,
-                  background: roles.primary,
-                  transform: `scale(${1 + pulse * 0.28})`,
-                }}
-              />
-              <span>Tempo{version ? ` ${version}` : ""}</span>
-            </div>
-
-            <div
-              style={{
-                padding: "9px 20px",
-                borderRadius: shapes.pill,
-                background: roles.secondaryContainer,
-                color: roles.onSecondaryContainer,
-                fontSize: 19,
-                fontWeight: 600,
-              }}
-            >
-              {brandHandle}
-            </div>
-          </div>
-        </div>
-
-        {/* Headline & copy (sentence case, no uppercase transform) */}
-        <div
-          style={{
-            flex: "none",
-            display: "flex",
-            flexDirection: "column",
-            gap: 16,
-            transform: `translateY(${copyTranslateY}px)`,
-            opacity: enterProgress,
-          }}
-        >
-          {scene.eyebrow && (
-            <div
-              style={{
-                alignSelf: "flex-start",
-                padding: "9px 22px",
-                borderRadius: shapes.pill,
-                background: roles.primaryContainer,
-                color: roles.onPrimaryContainer,
-                fontSize: 20,
-                fontWeight: 600,
-                letterSpacing: "-0.01em",
-              }}
-            >
-              {scene.eyebrow}
-            </div>
-          )}
+        {scene.eyebrow && (
           <div
             style={{
-              fontSize: scene.kind === "intro" || scene.kind === "outro" ? 74 : 62,
-              lineHeight: 1.03,
-              fontWeight: 800,
-              letterSpacing: "-0.035em",
-              color: roles.onSurface,
+              alignSelf: "flex-start",
+              padding: "9px 22px",
+              borderRadius: shapes.pill,
+              background: roles.primaryContainer,
+              color: roles.onPrimaryContainer,
+              fontSize: 20,
+              fontWeight: 600,
+              letterSpacing: "-0.01em",
             }}
           >
-            {scene.headline}
+            {scene.eyebrow}
           </div>
-          {scene.subtitle && (
-            <div
-              style={{
-                fontSize: 29,
-                lineHeight: 1.36,
-                fontWeight: 400,
-                color: roles.onSurfaceVariant,
-                maxWidth: 880,
-              }}
-            >
-              {scene.subtitle}
-            </div>
-          )}
-        </div>
-
-        {/* Visual stage (unclipped device frames + staggered floating component layers) */}
+        )}
         <div
           style={{
-            flex: 1,
-            minHeight: 0,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            position: "relative",
-            width: "100%",
+            fontSize: scene.kind === "intro" || scene.kind === "outro" ? 72 : 62,
+            lineHeight: 1.03,
+            fontWeight: 800,
+            letterSpacing: "-0.035em",
+            color: roles.onSurface,
           }}
         >
-          {scene.kind === "split" && scene.primaryImageUrl && scene.secondaryImageUrl ? (
+          {scene.headline}
+        </div>
+        {scene.subtitle && (
+          <div
+            style={{
+              fontSize: 28,
+              lineHeight: 1.35,
+              fontWeight: 400,
+              color: roles.onSurfaceVariant,
+              maxWidth: 880,
+            }}
+          >
+            {scene.subtitle}
+          </div>
+        )}
+      </div>
+
+      {/* Visual stage: spatial scale/translate/rotate handoff + live morphing Tempo components */}
+      <div
+        style={{
+          flex: 1,
+          minHeight: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          position: "relative",
+          width: "100%",
+          opacity: stageOpacity,
+          transform: `translate(${stageTranslateX}px, ${stageTranslateY}px) scale(${stageScale}) rotate(${stageRotate}deg)`,
+          transformOrigin: "center center",
+        }}
+      >
+        {scene.kind === "split" && scene.primaryImageUrl && scene.secondaryImageUrl ? (
+          <div
+            style={{
+              position: "relative",
+              width: "100%",
+              height: "100%",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-start",
+              justifyContent: "flex-start",
+              paddingTop: 22,
+            }}
+          >
             <div
               style={{
-                position: "relative",
-                width: "100%",
-                height: "100%",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "flex-start",
-                justifyContent: "flex-start",
-                paddingTop: 28,
-                transform: `translateY(${deviceTranslateY}px) scale(${deviceScale})`,
-                opacity: deviceProgress,
+                width: "92%",
+                transform: `translate(${interpolate(splitDesktopProgress, [0, 1], [-70, 0])}px, ${interpolate(splitDesktopProgress, [0, 1], [28, 0])}px) scale(${interpolate(splitDesktopProgress, [0, 1], [0.9, 1])})`,
               }}
             >
               <SceneDeviceFrame
                 imageUrl={scene.primaryImageUrl}
                 frameType="desktop"
                 theme={scene.theme}
-                style={{ width: "92%" }}
-              />
-              <SceneDeviceFrame
-                imageUrl={scene.secondaryImageUrl}
-                frameType="phone"
-                theme={scene.theme}
-                height={520}
-                style={{ position: "absolute", right: 6, bottom: 16, zIndex: 3 }}
+                style={{ width: "100%" }}
               />
             </div>
-          ) : scene.primaryImageUrl ? (
+
+            {/* Live M3E tonal sync pill reusing real Tempo DevicesIcon */}
             <div
               style={{
-                display: "flex",
+                marginTop: 26,
+                marginLeft: 8,
+                display: "inline-flex",
                 alignItems: "center",
-                justifyContent: "center",
-                height: "100%",
-                transform: `translate(${phoneOffsetX}px, ${deviceTranslateY}px) scale(${deviceScale})`,
-                opacity: deviceProgress,
+                gap: 10,
+                padding: "12px 22px",
+                borderRadius: shapes.pill,
+                background: roles.primaryContainer,
+                color: roles.onPrimaryContainer,
+                border: `1.5px solid ${roles.outlineVariant}`,
+                fontSize: 20,
+                fontWeight: 700,
+                transform: `translateY(${interpolate(splitPhoneProgress, [0, 1], [32, 0])}px) scale(${1 + pulse * 0.03})`,
+                opacity: splitPhoneProgress,
               }}
             >
-              <SceneDeviceFrame
-                imageUrl={scene.primaryImageUrl}
-                frameType={scene.deviceFrame}
-                theme={scene.theme}
-                height={790}
-                style={scene.deviceFrame === "desktop" ? { width: "100%" } : undefined}
-              />
+              <DevicesIcon size={22} />
+              <span>Instant sync · Desktop &amp; Phone</span>
             </div>
-          ) : scene.layers.length === 0 ? (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 14, justifyContent: "center", maxWidth: 820 }}>
-              {subjectPalette.slice(0, 6).map((swatch, idx) => (
-                <div
-                  key={swatch.name}
-                  style={{
-                    padding: "16px 28px",
-                    borderRadius: shapes.pill,
-                    background: swatch.hex,
-                    color: swatch.foreground,
-                    fontSize: 24,
-                    fontWeight: 600,
-                    transform: `scale(${1 + pulse * (idx % 2 === 0 ? 0.04 : 0.02)})`,
-                  }}
-                >
-                  {swatch.name}
-                </div>
-              ))}
-            </div>
-          ) : null}
 
-          {/* Floating component cutout layers with staggered M3 Expressive springs */}
-          {scene.layers.map((layer, idx) => {
+            <SceneDeviceFrame
+              imageUrl={scene.secondaryImageUrl}
+              frameType="phone"
+              theme={scene.theme}
+              height={530}
+              style={{
+                position: "absolute",
+                right: 6,
+                bottom: 14,
+                zIndex: 3,
+                transform: `translate(${interpolate(splitPhoneProgress, [0, 1], [80, 0])}px, ${interpolate(splitPhoneProgress, [0, 1], [64, 0])}px) rotate(${interpolate(splitPhoneProgress, [0, 1], [4, 0])}deg) scale(${interpolate(splitPhoneProgress, [0, 1], [0.88, 1])})`,
+              }}
+            />
+          </div>
+        ) : scene.primaryImageUrl ? (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              height: "100%",
+              transform: `translateX(${phoneOffsetX}px) rotate(${phoneTilt}deg)`,
+            }}
+          >
+            <SceneDeviceFrame
+              imageUrl={scene.primaryImageUrl}
+              frameType={scene.deviceFrame}
+              theme={scene.theme}
+              height={hasMorphCard ? 740 : 790}
+              style={scene.deviceFrame === "desktop" ? { width: "100%" } : undefined}
+            />
+          </div>
+        ) : scene.layers.length === 0 && !hasMorphCard ? (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 14, justifyContent: "center", maxWidth: 820 }}>
+            {subjectPalette.slice(0, 6).map((swatch, idx) => (
+              <div
+                key={swatch.name}
+                style={{
+                  padding: "16px 28px",
+                  borderRadius: shapes.pill,
+                  background: swatch.hex,
+                  color: swatch.foreground,
+                  fontSize: 24,
+                  fontWeight: 600,
+                  transform: `scale(${1 + pulse * (idx % 2 === 0 ? 0.04 : 0.02)})`,
+                }}
+              >
+                {swatch.name}
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {/* Live Tempo Component State Morphs */}
+        {scene.morph === "now-checkin" && (
+          <div
+            style={{
+              position: "absolute",
+              right: -6,
+              bottom: 66,
+              zIndex: 6,
+            }}
+          >
+            <MorphingNowCard
+              localFrame={Math.max(0, localFrame)}
+              durationInFrames={scene.durationInFrames}
+              fps={fps}
+              pulse={pulse}
+              theme={scene.theme}
+              width={530}
+            />
+          </div>
+        )}
+
+        {scene.morph === "meetup-rsvp" && (
+          <div
+            style={{
+              position: "absolute",
+              right: -6,
+              bottom: 64,
+              zIndex: 6,
+            }}
+          >
+            <MorphingMeetupCard
+              localFrame={Math.max(0, localFrame)}
+              durationInFrames={scene.durationInFrames}
+              fps={fps}
+              pulse={pulse}
+              theme={scene.theme}
+              width={500}
+            />
+          </div>
+        )}
+
+        {/* Floating component cutout layers (rendered when not replaced by a live morph card) */}
+        {!hasMorphCard &&
+          scene.layers.map((layer, idx) => {
             const layerProgress = spring({
-              frame: Math.max(0, localFrame - (7 + idx * 4)),
+              frame: Math.max(0, localFrame + enterOffset - (7 + idx * 4)),
               fps,
-              config: EXPRESSIVE_SPRING,
+              config: motion.spatial,
             });
             const boxStyle = resolveFloatingLayerBoxStyle(layer, layerProgress, pulse, dark);
             const isBare = layer.style === "bare";
@@ -613,9 +758,190 @@ const ReelSceneView: React.FC<{
               </div>
             );
           })}
+      </div>
+    </div>
+  );
+};
+
+export const TempoReel: React.FC<TempoReelProps> = (props) => {
+  const { fontUrl, audioUrl, beatGrid, scenes, brandHandle, version, safeMargins } = props;
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+
+  if (scenes.length === 0) {
+    return <AbsoluteFill style={{ backgroundColor: "#0f140d" }} />;
+  }
+
+  const stageState = computeContinuousStageState(frame, scenes, TRANSITION_OVERLAP_FRAMES);
+  const fromScene = scenes[stageState.fromIndex];
+  const toScene = scenes[stageState.toIndex];
+  const activeScene = scenes[stageState.activeIndex];
+  const stageRoles = lerpColorRoles(fromScene.theme.roles, toScene.theme.roles, stageState.blend);
+  const stageShapes = activeScene.theme.shapes;
+  const cssVars = colorRolesToCssVars(stageRoles);
+  const pulse = beatPulseAtFrame(frame, beatGrid.bpm, fps);
+
+  const bottomPadding = Math.max(safeMargins.vertical, 136);
+  const topPadding = Math.max(safeMargins.vertical, 112);
+
+  return (
+    <AbsoluteFill
+      style={{
+        ...cssVars,
+        fontFamily: '"Outfit", -apple-system, BlinkMacSystemFont, sans-serif',
+        backgroundColor: stageRoles.surface,
+        color: stageRoles.onSurface,
+        padding: `${topPadding}px ${safeMargins.horizontal}px ${bottomPadding}px`,
+        overflow: "hidden",
+      }}
+    >
+      <style>{`@font-face {
+        font-family: "Outfit";
+        src: url("${fontUrl}") format("woff2");
+        font-weight: 100 900;
+        font-style: normal;
+        font-display: block;
+      }
+      .tempo-avatar-stack {
+        display: inline-flex;
+        align-items: center;
+      }
+      .tempo-avatar-circle {
+        width: 34px;
+        height: 34px;
+        border-radius: 999px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        font-weight: 800;
+        color: #172116;
+        border: 2px solid var(--md-sys-color-surface-container-high, #1e251d);
+        margin-left: -8px;
+      }
+      .tempo-avatar-circle:first-child {
+        margin-left: 0;
+      }`}</style>
+
+      {audioUrl ? <Audio src={audioUrl} /> : null}
+
+      {/* Persistent M3 Expressive morphing SVG background shapes */}
+      <PersistentMorphingBgShapes
+        fromIndex={stageState.fromIndex}
+        toIndex={stageState.toIndex}
+        fromTheme={fromScene.theme}
+        toTheme={toScene.theme}
+        blend={stageState.blend}
+        frame={frame}
+        totalDuration={beatGrid.totalDurationInFrames}
+        pulse={pulse}
+      />
+
+      {/* Persistent foreground chrome + continuous overlapping scene stage */}
+      <div
+        style={{
+          position: "relative",
+          zIndex: 1,
+          width: "100%",
+          height: "100%",
+          display: "flex",
+          flexDirection: "column",
+          justifyContent: "space-between",
+          gap: 28,
+        }}
+      >
+        {/* Persistent Top Progress Bar + Brand Pill (Oklab-interpolated across themes) */}
+        <div style={{ flex: "none", display: "flex", flexDirection: "column", gap: 18 }}>
+          <div style={{ display: "flex", gap: 8 }}>
+            {scenes.map((s, idx) => {
+              const fillRatio =
+                frame >= s.startFrame + s.durationInFrames
+                  ? 1
+                  : frame <= s.startFrame
+                    ? 0
+                    : (frame - s.startFrame) / Math.max(1, s.durationInFrames);
+              return (
+                <div
+                  key={s.id}
+                  style={{
+                    flex: 1,
+                    height: 6,
+                    borderRadius: 999,
+                    background: stageRoles.surfaceContainerHighest,
+                    overflow: "hidden",
+                  }}
+                >
+                  <div
+                    style={{
+                      width: `${fillRatio * 100}%`,
+                      height: "100%",
+                      borderRadius: 999,
+                      background: stageRoles.primary,
+                    }}
+                  />
+                </div>
+              );
+            })}
+          </div>
+
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 10,
+                padding: "10px 22px",
+                borderRadius: stageShapes.pill,
+                background: stageRoles.surfaceContainerHigh,
+                border: `1px solid ${stageRoles.outlineVariant}`,
+                fontSize: 22,
+                fontWeight: 600,
+                color: stageRoles.onSurface,
+              }}
+            >
+              <span
+                style={{
+                  width: 12,
+                  height: 12,
+                  borderRadius: 999,
+                  background: stageRoles.primary,
+                  transform: `scale(${1 + pulse * 0.28})`,
+                }}
+              />
+              <span>Tempo{version ? ` ${version}` : ""}</span>
+            </div>
+
+            <div
+              style={{
+                padding: "9px 20px",
+                borderRadius: stageShapes.pill,
+                background: stageRoles.secondaryContainer,
+                color: stageRoles.onSecondaryContainer,
+                fontSize: 19,
+                fontWeight: 600,
+              }}
+            >
+              {brandHandle}
+            </div>
+          </div>
         </div>
 
-        {/* Bottom tonal footer pill (sentence case preset label) */}
+        {/* Continuous Overlapping Scene Stage */}
+        <div style={{ flex: 1, minHeight: 0, position: "relative", width: "100%" }}>
+          {scenes.map((scene, idx) => (
+            <ReelSceneLayer
+              key={scene.id}
+              scene={scene}
+              sceneIndex={idx}
+              totalScenes={scenes.length}
+              globalFrame={frame}
+              fps={fps}
+              pulse={pulse}
+            />
+          ))}
+        </div>
+
+        {/* Persistent Bottom Tonal Footer Pill (Oklab-interpolated across themes) */}
         <div
           style={{
             flex: "none",
@@ -623,66 +949,29 @@ const ReelSceneView: React.FC<{
             alignItems: "center",
             justifyContent: "space-between",
             padding: "14px 24px",
-            borderRadius: shapes.pill,
-            background: roles.surfaceContainerLow,
-            border: `1px solid ${roles.outlineVariant}`,
+            borderRadius: stageShapes.pill,
+            background: stageRoles.surfaceContainerLow,
+            border: `1px solid ${stageRoles.outlineVariant}`,
             fontSize: 21,
             fontWeight: 500,
-            color: roles.onSurfaceVariant,
+            color: stageRoles.onSurfaceVariant,
           }}
         >
-          <span>{scene.badge ?? "Android · iOS · Tempo Web"}</span>
+          <span>{activeScene.badge ?? "Android · iOS · Tempo Web"}</span>
           <span
             style={{
               padding: "6px 18px",
-              borderRadius: shapes.pill,
-              background: roles.tertiaryContainer,
-              color: roles.onTertiaryContainer,
+              borderRadius: stageShapes.pill,
+              background: stageRoles.tertiaryContainer,
+              color: stageRoles.onTertiaryContainer,
               fontSize: 19,
               fontWeight: 600,
             }}
           >
-            {formatPresetLabel(scene.theme.preset)}
+            {formatPresetLabel(activeScene.theme.preset)}
           </span>
         </div>
       </div>
-    </AbsoluteFill>
-  );
-};
-
-export const TempoReel: React.FC<TempoReelProps> = (props) => {
-  const { fontUrl, audioUrl, beatGrid, scenes, brandHandle, version, safeMargins } = props;
-
-  return (
-    <AbsoluteFill style={{ backgroundColor: scenes[0]?.theme.roles.surface ?? "#0f140d" }}>
-      <style>{`@font-face {
-        font-family: "Outfit";
-        src: url("${fontUrl}") format("woff2");
-        font-weight: 100 900;
-        font-style: normal;
-        font-display: block;
-      }`}</style>
-
-      {audioUrl ? <Audio src={audioUrl} /> : null}
-
-      {scenes.map((scene, idx) => (
-        <Sequence
-          key={scene.id}
-          from={scene.startFrame}
-          durationInFrames={scene.durationInFrames}
-          name={scene.id}
-        >
-          <ReelSceneView
-            scene={scene}
-            sceneIndex={idx}
-            totalScenes={scenes.length}
-            bpm={beatGrid.bpm}
-            brandHandle={brandHandle}
-            version={version}
-            safeMargins={safeMargins}
-          />
-        </Sequence>
-      ))}
     </AbsoluteFill>
   );
 };

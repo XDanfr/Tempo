@@ -26,6 +26,7 @@ const DEFAULT_REEL_PROPS: TempoReelProps = {
       subtitle: "Material 3 Expressive timetables across Android, iOS & Web.",
       deviceFrame: "none",
       layers: [],
+      morph: "none",
       theme: defaultTheme,
       startFrame: 0,
       durationInFrames: defaultBeatGrid.totalDurationInFrames,

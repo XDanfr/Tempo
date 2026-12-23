@@ -177,23 +177,14 @@ reel:
       kind: intro
       eyebrow: Tempo 0.8.2
       headline: Your week, in rhythm.
-      subtitle: Material 3 Expressive timetable across Android, iOS & PC.
+      subtitle: Material 3 Expressive timetable with live class check-ins & streaks.
       badge: Forest · dark
       captureId: now-mobile
       deviceFrame: phone
-      beats: 4
+      morph: now-checkin
+      beats: 6
       theme: FOREST
       mode: DARK
-      layers:
-        - captureId: now-card-cutout
-          position: bottom-right
-          width: 390
-          offsetX: 0
-          offsetY: -48
-          rotation: 2.5
-          label: Live now card
-          elevation: high
-          style: card
 
     - id: web-split
       kind: split
@@ -216,19 +207,10 @@ reel:
       badge: Violet · dark
       captureId: chat-pins-mobile
       deviceFrame: phone
-      beats: 4
+      morph: meetup-rsvp
+      beats: 5
       theme: VIOLET
       mode: DARK
-      layers:
-        - captureId: meetup-card-cutout
-          position: bottom-right
-          width: 380
-          offsetX: 0
-          offsetY: -40
-          rotation: -2
-          label: Meet-up pin
-          elevation: high
-          style: card
 
     - id: groups-outro
       kind: outro

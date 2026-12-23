@@ -26,42 +26,105 @@ export interface ExpressiveBgShape {
   driftDeg: number;
 }
 
+const MORPH_SAMPLES = 120;
+
+interface Point2D {
+  x: number;
+  y: number;
+}
+
 /**
- * Generates a smooth closed SVG path in a 0..100 x 0..100 viewBox using a polar harmonic curve.
- * Used to craft authentic Material 3 Expressive scalloped cookies, clovers, and sunny bursts.
+ * Evaluates a closed 120-point polar contour in a 0..100 x 0..100 viewBox for any
+ * ExpressiveShapeKind. Because every shape is sampled at identical polar angles
+ * theta in [0, 2*PI), linear vertex interpolation between any two shapes produces
+ * buttery-smooth, twist-free Material 3 Expressive shape morphing.
  */
-function buildPolarHarmonicPath(
-  lobes: number,
-  baseRadius: number,
-  amplitude: number,
-  phaseOffset = 0,
-  samples = 120,
-): string {
-  const parts: string[] = [];
+function sampleShapeContour(kind: ExpressiveShapeKind, samples = MORPH_SAMPLES): Point2D[] {
+  const points: Point2D[] = [];
   for (let i = 0; i < samples; i++) {
     const theta = (i / samples) * Math.PI * 2;
-    const r = baseRadius + amplitude * Math.cos(lobes * theta + phaseOffset);
-    const x = 50 + r * Math.cos(theta);
-    const y = 50 + r * Math.sin(theta);
-    const cmd = i === 0 ? "M" : "L";
-    parts.push(`${cmd}${x.toFixed(2)},${y.toFixed(2)}`);
+    let r: number;
+    switch (kind) {
+      case "cookie-8":
+        r = 42 + 5.2 * Math.cos(8 * theta + Math.PI / 8);
+        break;
+      case "cookie-12":
+        r = 43 + 3.8 * Math.cos(12 * theta);
+        break;
+      case "sunny":
+        r = 40 + 7.2 * Math.cos(10 * theta);
+        break;
+      case "clover":
+        r = 36 + 10.5 * Math.cos(4 * theta + Math.PI / 4);
+        break;
+      case "soft-pill": {
+        // Superellipse stadium (a=42, b=29, n=4) aligned to the same polar theta
+        const ca = Math.abs(Math.cos(theta)) / 42;
+        const sb = Math.abs(Math.sin(theta)) / 29;
+        r = Math.pow(Math.pow(ca, 4) + Math.pow(sb, 4), -0.25);
+        break;
+      }
+    }
+    points.push({
+      x: 50 + r * Math.cos(theta),
+      y: 50 + r * Math.sin(theta),
+    });
   }
-  parts.push("Z");
+  return points;
+}
+
+function contourToSvgPath(points: Point2D[]): string {
+  const parts: string[] = new Array(points.length + 1);
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    parts[i] = `${i === 0 ? "M" : "L"}${p.x.toFixed(2)},${p.y.toFixed(2)}`;
+  }
+  parts[points.length] = "Z";
   return parts.join(" ");
 }
 
+const SHAPE_CONTOUR_CACHE: Record<ExpressiveShapeKind, Point2D[]> = {
+  "cookie-8": sampleShapeContour("cookie-8"),
+  "cookie-12": sampleShapeContour("cookie-12"),
+  sunny: sampleShapeContour("sunny"),
+  clover: sampleShapeContour("clover"),
+  "soft-pill": sampleShapeContour("soft-pill"),
+};
+
 const SHAPE_PATH_CACHE: Record<ExpressiveShapeKind, string> = {
-  "cookie-8": buildPolarHarmonicPath(8, 42, 5.2, Math.PI / 8),
-  "cookie-12": buildPolarHarmonicPath(12, 43, 3.8, 0),
-  sunny: buildPolarHarmonicPath(10, 40, 7.2, 0),
-  clover: buildPolarHarmonicPath(4, 36, 10.5, Math.PI / 4),
-  // Soft pill / stadium shape centered in 0..100 x 0..100
-  "soft-pill":
-    "M34,20 H66 A26,26 0 0 1 92,46 V54 A26,26 0 0 1 66,80 H34 A26,26 0 0 1 8,54 V46 A26,26 0 0 1 34,20 Z",
+  "cookie-8": contourToSvgPath(SHAPE_CONTOUR_CACHE["cookie-8"]),
+  "cookie-12": contourToSvgPath(SHAPE_CONTOUR_CACHE["cookie-12"]),
+  sunny: contourToSvgPath(SHAPE_CONTOUR_CACHE.sunny),
+  clover: contourToSvgPath(SHAPE_CONTOUR_CACHE.clover),
+  "soft-pill": contourToSvgPath(SHAPE_CONTOUR_CACHE["soft-pill"]),
 };
 
 export function getExpressiveShapePath(kind: ExpressiveShapeKind): string {
   return SHAPE_PATH_CACHE[kind];
+}
+
+/**
+ * Smoothly morphs between any two Material 3 Expressive shape paths for t in [0, 1].
+ */
+export function interpolateExpressiveShapePath(
+  fromKind: ExpressiveShapeKind,
+  toKind: ExpressiveShapeKind,
+  t: number,
+): string {
+  const clamped = Math.max(0, Math.min(1, t));
+  if (fromKind === toKind || clamped <= 0) return SHAPE_PATH_CACHE[fromKind];
+  if (clamped >= 1) return SHAPE_PATH_CACHE[toKind];
+
+  const a = SHAPE_CONTOUR_CACHE[fromKind];
+  const b = SHAPE_CONTOUR_CACHE[toKind];
+  const parts: string[] = new Array(a.length + 1);
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i].x + (b[i].x - a[i].x) * clamped;
+    const y = a[i].y + (b[i].y - a[i].y) * clamped;
+    parts[i] = `${i === 0 ? "M" : "L"}${x.toFixed(2)},${y.toFixed(2)}`;
+  }
+  parts[a.length] = "Z";
+  return parts.join(" ");
 }
 
 /**

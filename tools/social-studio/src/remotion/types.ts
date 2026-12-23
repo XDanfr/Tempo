@@ -1,5 +1,5 @@
 import type { BeatGrid } from "../beatGrid";
-import type { FloatingLayerSpec } from "../manifest";
+import type { FloatingLayerSpec, ReelSceneSpec } from "../manifest";
 import type { StudioTheme } from "../themeTokens";
 
 export interface ResolvedFloatingLayer {
@@ -26,6 +26,7 @@ export interface ResolvedReelScene {
   primaryImageUrl?: string;
   secondaryImageUrl?: string;
   layers: ResolvedFloatingLayer[];
+  morph: ReelSceneSpec["morph"];
   theme: StudioTheme;
   startFrame: number;
   durationInFrames: number;
