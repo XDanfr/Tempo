@@ -1,0 +1,71 @@
+{
+  "version": "v0.8.2",
+  "tagline": "The social timetable.",
+  "heroHeadline": "Your week, in motion.",
+  "heroSubtitle": "Material 3 Expressive on Android, iOS & PC via Tempo Web.",
+  "ctaHeadline": "Try Tempo today",
+  "ctaUrl": "tempo.xdan.cc",
+  "handle": "@axis.eco",
+  "primaryPreset": "FOREST",
+  "morphPresets": ["FOREST", "OCEAN", "VIOLET", "AMBER"],
+  "dark": true,
+  "feel": "EXPRESSIVE",
+  "bpm": 96,
+  "showBeatGrid": false,
+  "audio": {
+    "enabled": false,
+    "src": "",
+    "volume": 0.75,
+    "startFromSeconds": 0
+  },
+  "timetableCards": [
+    {
+      "title": "CS 201 · Algorithms",
+      "subtitle": "Now · 35 min left",
+      "timeRange": "09:30–11:00",
+      "room": "Gates 104",
+      "colourIndex": 0,
+      "badge": "LIVE"
+    },
+    {
+      "title": "DES 110 · Interaction Studio",
+      "subtitle": "Up next with Samira & Leo",
+      "timeRange": "13:30–15:00",
+      "room": "Studio 3B",
+      "colourIndex": 1,
+      "badge": "FREE AT 12:30"
+    },
+    {
+      "title": "MATH 240 · Linear Algebra",
+      "subtitle": "Afternoon session",
+      "timeRange": "15:30–16:45",
+      "room": "Euler 212",
+      "colourIndex": 2
+    }
+  ],
+  "deviceSlides": [
+    {
+      "eyebrow": "Tempo Web · iOS & Mobile",
+      "headline": "Live countdowns in any browser.",
+      "body": "Installable PWA with swipe paging, passkey sync, and offline support.",
+      "device": "ios",
+      "capturePath": "captures/web/mobile-now-forest-dark.png",
+      "fallbackTitle": "Now · CS 201",
+      "fallbackSubtitle": "35 min remaining · 12-day streak",
+      "preset": "FOREST",
+      "dark": true
+    },
+    {
+      "eyebrow": "Tempo Web · Desktop",
+      "headline": "Your whole week at a glance.",
+      "body": "Two-pane desktop view with live rhythm, friends, and shared frees.",
+      "device": "pc",
+      "capturePath": "captures/web/desktop-now-forest-dark.png",
+      "fallbackTitle": "Tempo Web Desktop",
+      "fallbackSubtitle": "Two-pane schedule, live Now card, and Studio Squad frees",
+      "preset": "OCEAN",
+      "dark": true
+    }
+  ],
+  "widgetCapturePath": "captures/android/widget_expanded_forest_dark.png"
+}

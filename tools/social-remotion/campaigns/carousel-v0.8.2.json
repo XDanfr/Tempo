@@ -1,0 +1,73 @@
+{
+  "version": "v0.8.2",
+  "handle": "@axis.eco",
+  "ctaUrl": "tempo.xdan.cc",
+  "feel": "EXPRESSIVE",
+  "slides": [
+    {
+      "id": "cover",
+      "layout": "cover",
+      "eyebrow": "Tempo v0.8.2",
+      "headline": "The social timetable, rebuilt.",
+      "body": "Glance Widget 2.0 on Android, Tempo Web on iOS & PC, and self-healing encrypted chats.",
+      "preset": "FOREST",
+      "dark": true,
+      "bullets": [
+        "Android & Tempo Web",
+        "Glance Widget 2.0",
+        "E2EE Chat & Pins",
+        "6 Expressive Palettes"
+      ]
+    },
+    {
+      "id": "web-desktop",
+      "layout": "device",
+      "eyebrow": "Tempo Web · PC & Mac",
+      "headline": "Two-pane desktop rhythm.",
+      "body": "Open tempo.xdan.cc in any browser with passkey sync, friends, and full offline support.",
+      "preset": "OCEAN",
+      "dark": true,
+      "device": "pc",
+      "capturePath": "captures/web/desktop-now-forest-dark.png"
+    },
+    {
+      "id": "web-mobile",
+      "layout": "device",
+      "eyebrow": "Tempo Web · iOS PWA",
+      "headline": "Swipe through your week.",
+      "body": "Live session countdowns, streaks, and shared frees right on iPhone and Android.",
+      "preset": "VIOLET",
+      "dark": true,
+      "device": "ios",
+      "capturePath": "captures/web/mobile-now-forest-dark.png"
+    },
+    {
+      "id": "palettes",
+      "layout": "palette",
+      "eyebrow": "Material 3 Expressive",
+      "headline": "Make every week yours.",
+      "body": "Six tonal palettes with Oklab spring color transitions and Outfit variable typography.",
+      "preset": "AMBER",
+      "dark": true
+    },
+    {
+      "id": "widget",
+      "layout": "widget",
+      "eyebrow": "Android · Jetpack Glance",
+      "headline": "Glance Widget 2.0",
+      "body": "Compact, Square, Wide, and Expanded sizes with tabular countdowns and theme sync.",
+      "preset": "FOREST",
+      "dark": true,
+      "capturePath": "captures/android/widget_expanded_forest_dark.png"
+    },
+    {
+      "id": "cta",
+      "layout": "cta",
+      "eyebrow": "Open & Private",
+      "headline": "Start in 60 seconds.",
+      "body": "Works completely offline with zero account required — or opt into passkey E2EE sync.",
+      "preset": "FOREST",
+      "dark": true
+    }
+  ]
+}

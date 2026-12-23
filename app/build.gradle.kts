@@ -106,6 +106,18 @@ androidComponents {
     }
 }
 
+tasks.register<Copy>("captureSocialPreviews") {
+    group = "verification"
+    description = "Runs the Robolectric social preview capture suite and syncs PNGs to tools/social-remotion/public/captures/android."
+    dependsOn("testDebugUnitTest")
+    from(layout.buildDirectory.dir("compose-preview")) {
+        include("*.png")
+    }
+    val targetPath = providers.gradleProperty("tempoSocialCaptureDir")
+        .orElse(rootProject.layout.projectDirectory.dir("tools/social-remotion/public/captures/android").asFile.absolutePath)
+    into(targetPath)
+}
+
 kotlin { jvmToolchain(17) }
 dependencies {
     implementation(project(":core:model"))

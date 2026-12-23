@@ -1,0 +1,38 @@
+{
+  "name": "tempo-social-remotion",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Programmatic Remotion motion studio and dual-platform capture pipeline for Tempo Instagram Reels (9:16) and carousels (4:5).",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "sync:fonts": "tsx scripts/sync-fonts.ts",
+    "studio": "npm run sync:fonts && remotion studio src/index.ts",
+    "capture:web": "tsx scripts/capture-web.ts",
+    "capture:android": "cd ../.. && ./gradlew :app:captureSocialPreviews --no-daemon",
+    "render": "npm run sync:fonts && tsx scripts/render-campaign.ts",
+    "render:ci": "npm run sync:fonts && tsx scripts/render-campaign.ts --non-interactive --no-music",
+    "pipeline": "npm run capture:web && npm run render",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.551",
+    "@remotion/zod-types": "4.0.551",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "remotion": "4.0.551",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "playwright": "^1.52.0",
+    "tsx": "^4.19.3",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

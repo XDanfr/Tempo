@@ -1,0 +1,45 @@
+{
+  "badge": "NEW IN v0.8.2",
+  "headline": "Encrypted chat & meet-up pins",
+  "subheadline": "Find shared frees with Studio Squad, drop a campus pin, and RSVP in real time.",
+  "ctaUrl": "tempo.xdan.cc",
+  "handle": "@axis.eco",
+  "preset": "FOREST",
+  "secondaryPreset": "VIOLET",
+  "dark": true,
+  "feel": "EXPRESSIVE",
+  "bpm": 96,
+  "showBeatGrid": false,
+  "audio": {
+    "enabled": false,
+    "src": "",
+    "volume": 0.75,
+    "startFromSeconds": 0
+  },
+  "primaryDevice": "android",
+  "secondaryDevice": "pc",
+  "primaryCapturePath": "captures/android/chat_thread_forest_dark.png",
+  "secondaryCapturePath": "captures/web/desktop-friends-forest-dark.png",
+  "highlights": [
+    "Self-healing X25519 E2EE identity keys",
+    "Drop timed meet-up pins with one-tap RSVP",
+    "Compare shared frees across friends & groups"
+  ],
+  "timetableCards": [
+    {
+      "title": "Campus Coffee Lab",
+      "subtitle": "Studio Squad · 3 going",
+      "timeRange": "12:30–14:00",
+      "room": "Window table",
+      "colourIndex": 5,
+      "badge": "PIN ACTIVE"
+    },
+    {
+      "title": "DES 110 · Interaction Studio",
+      "subtitle": "After meet-up",
+      "timeRange": "13:30–15:00",
+      "room": "Studio 3B",
+      "colourIndex": 1
+    }
+  ]
+}

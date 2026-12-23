@@ -1,0 +1,124 @@
+name: Social media studio
+
+on:
+  workflow_dispatch:
+    inputs:
+      fps:
+        description: 'Reel frame rate (30 or 60)'
+        type: choice
+        options:
+          - '30'
+          - '60'
+        default: '30'
+      composition:
+        description: 'Compositions to render'
+        type: choice
+        options:
+          - all
+          - release
+          - spotlight
+          - carousel
+        default: all
+      skip_android_capture:
+        description: 'Skip Android Robolectric preview capture (web + fallback frames only)'
+        type: boolean
+        default: false
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tempo-social-media-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render-media-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        if: ${{ !inputs.skip_android_capture }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        if: ${{ !inputs.skip_android_capture }}
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+
+      - name: Set up Gradle
+        if: ${{ !inputs.skip_android_capture }}
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android SDK components
+        if: ${{ !inputs.skip_android_capture }}
+        run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+
+      - name: Capture Android Compose & Glance Widget 2.0 previews
+        if: ${{ !inputs.skip_android_capture }}
+        run: |
+          ./gradlew --max-workers=1 \
+            -Dorg.gradle.jvmargs='-Xmx3g -Dfile.encoding=UTF-8' \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            :app:testDebugUnitTest \
+            --tests "cc.xdan.tempo.ui.FriendsPreviewRenderTest" \
+            --no-daemon
+          mkdir -p tools/social-remotion/public/captures/android
+          cp -f app/build/compose-preview/*.png tools/social-remotion/public/captures/android/
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: 'web/.nvmrc'
+
+      - name: Build Tempo Web
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - name: Install Remotion studio dependencies
+        working-directory: tools/social-remotion
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Typecheck and test Remotion studio
+        working-directory: tools/social-remotion
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Capture deterministic Tempo Web mobile & desktop screens
+        working-directory: tools/social-remotion
+        run: npm run capture:web
+
+      - name: Render Remotion 9:16 MP4 Reels and 4:5 PNG carousel stills
+        working-directory: tools/social-remotion
+        env:
+          RENDER_FPS: ${{ inputs.fps || '30' }}
+          RENDER_COMPOSITION: ${{ inputs.composition || 'all' }}
+        run: |
+          npm run render -- \
+            --non-interactive \
+            --no-music \
+            --fps "$RENDER_FPS" \
+            --composition "$RENDER_COMPOSITION"
+
+      - name: Upload social media release pack artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Tempo-social-media-pack-${{ github.run_number }}
+          if-no-files-found: error
+          path: |
+            tools/social-remotion/out/*.mp4
+            tools/social-remotion/out/carousel/*.png
+            tools/social-remotion/public/captures/web/manifest.json
+            tools/social-remotion/public/captures/android/*.png
