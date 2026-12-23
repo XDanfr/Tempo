@@ -1,5 +1,19 @@
 import type { BeatGrid } from "../beatGrid";
+import type { FloatingLayerSpec } from "../manifest";
 import type { StudioTheme } from "../themeTokens";
+
+export interface ResolvedFloatingLayer {
+  captureId: string;
+  imageUrl: string;
+  position: FloatingLayerSpec["position"];
+  width?: number;
+  offsetX: number;
+  offsetY: number;
+  rotation: number;
+  label?: string;
+  elevation: FloatingLayerSpec["elevation"];
+  style: FloatingLayerSpec["style"];
+}
 
 export interface ResolvedReelScene {
   id: string;
@@ -11,6 +25,7 @@ export interface ResolvedReelScene {
   deviceFrame: "phone" | "desktop" | "android" | "none";
   primaryImageUrl?: string;
   secondaryImageUrl?: string;
+  layers: ResolvedFloatingLayer[];
   theme: StudioTheme;
   startFrame: number;
   durationInFrames: number;

@@ -41,6 +41,13 @@ export const DemoVariantSchema = z.enum(["university", "work"]);
 export const ViewportSchema = z.enum(["mobile", "desktop"]);
 export const WebViewSchema = z.enum(WEB_CAPTURE_VIEWS);
 
+export const CaptureClipSchema = z.object({
+  x: z.number().min(0),
+  y: z.number().min(0),
+  width: z.number().positive(),
+  height: z.number().positive(),
+});
+
 export const WebCaptureSpecSchema = z.object({
   id: z.string().min(1),
   source: z.literal("web").default("web"),
@@ -53,6 +60,16 @@ export const WebCaptureSpecSchema = z.object({
   feel: FeelSchema.optional(),
   fixedTime: z.string().optional(),
   waitMs: z.number().int().min(0).max(10_000).default(350),
+  /** Optional CSS selector to capture an individual UI component cutout instead of the full viewport */
+  selector: z.string().min(1).optional(),
+  /** Zero-based index when selector matches multiple elements (defaults to 0) */
+  selectorIndex: z.number().int().min(0).default(0),
+  /** Optional extra padding in CSS pixels around the matched selector bounding box */
+  padding: z.number().int().min(0).max(48).default(0),
+  /** Optional explicit clip bounds in CSS pixels (alternative to selector) */
+  clip: CaptureClipSchema.optional(),
+  /** Whether to omit the page background for transparent component cutouts */
+  transparentBackground: z.boolean().default(false),
 });
 
 export const AndroidShowcaseCaptureSpecSchema = z.object({
@@ -87,6 +104,28 @@ export const SafeMarginsSchema = z
   })
   .default({ horizontal: 84, vertical: 108 });
 
+export const FloatingLayerPositionSchema = z.enum([
+  "top-left",
+  "top-right",
+  "bottom-left",
+  "bottom-right",
+  "center-left",
+  "center-right",
+  "center",
+]);
+
+export const FloatingLayerSchema = z.object({
+  captureId: z.string().min(1),
+  position: FloatingLayerPositionSchema.default("bottom-right"),
+  width: z.number().int().min(120).max(920).optional(),
+  offsetX: z.number().int().min(-300).max(300).default(0),
+  offsetY: z.number().int().min(-300).max(300).default(0),
+  rotation: z.number().min(-15).max(15).default(0),
+  label: z.string().max(48).optional(),
+  elevation: z.enum(["low", "medium", "high"]).default("high"),
+  style: z.enum(["card", "pill", "bare"]).default("card"),
+});
+
 export const SlideSchema = z.object({
   id: z.string().min(1),
   template: z.enum(["hero", "feature", "split", "release-notes", "cta"]).default("feature"),
@@ -97,6 +136,7 @@ export const SlideSchema = z.object({
   bullets: z.array(z.string().min(1).max(140)).max(5).optional(),
   captureId: z.string().optional(),
   secondaryCaptureId: z.string().optional(),
+  layers: z.array(FloatingLayerSchema).max(4).optional(),
   deviceFrame: z.enum(["phone", "desktop", "android", "none"]).default("phone"),
   theme: ThemePresetSchema.optional(),
   mode: ThemeModeSchema.optional(),
@@ -118,6 +158,7 @@ export const ReelSceneSchema = z.object({
   badge: z.string().max(48).optional(),
   captureId: z.string().optional(),
   secondaryCaptureId: z.string().optional(),
+  layers: z.array(FloatingLayerSchema).max(4).optional(),
   deviceFrame: z.enum(["phone", "desktop", "android", "none"]).default("phone"),
   beats: z.number().int().min(1).max(16).optional(),
   theme: ThemePresetSchema.optional(),
@@ -188,6 +229,15 @@ export const CampaignManifestSchema = z
             message: `Unknown secondaryCaptureId "${slide.secondaryCaptureId}" in carousel slide "${slide.id}"`,
           });
         }
+        (slide.layers ?? []).forEach((layer, layerIdx) => {
+          if (!captureIds.has(layer.captureId)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["carousel", "slides", i, "layers", layerIdx, "captureId"],
+              message: `Unknown layer captureId "${layer.captureId}" in carousel slide "${slide.id}"`,
+            });
+          }
+        });
       });
     }
 
@@ -207,6 +257,15 @@ export const CampaignManifestSchema = z
             message: `Unknown secondaryCaptureId "${scene.secondaryCaptureId}" in reel scene "${scene.id}"`,
           });
         }
+        (scene.layers ?? []).forEach((layer, layerIdx) => {
+          if (!captureIds.has(layer.captureId)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: ["reel", "scenes", i, "layers", layerIdx, "captureId"],
+              message: `Unknown layer captureId "${layer.captureId}" in reel scene "${scene.id}"`,
+            });
+          }
+        });
       });
     }
   });
@@ -215,6 +274,7 @@ export type WebCaptureSpec = z.infer<typeof WebCaptureSpecSchema>;
 export type AndroidShowcaseCaptureSpec = z.infer<typeof AndroidShowcaseCaptureSpecSchema>;
 export type AndroidPreviewCaptureSpec = z.infer<typeof AndroidPreviewCaptureSpecSchema>;
 export type CaptureSpec = z.infer<typeof CaptureSpecSchema>;
+export type FloatingLayerSpec = z.infer<typeof FloatingLayerSchema>;
 export type SlideSpec = z.infer<typeof SlideSchema>;
 export type CarouselSpec = z.infer<typeof CarouselSpecSchema>;
 export type ReelSceneSpec = z.infer<typeof ReelSceneSchema>;

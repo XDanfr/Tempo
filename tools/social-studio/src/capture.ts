@@ -136,7 +136,11 @@ export function routePathForWebView(view: WebCaptureSpec["view"]): string {
   }
 }
 
-export function buildDemoUrl(baseUrl: string, spec: WebCaptureSpec, defaults: CaptureDefaults): string {
+export function buildDemoUrl(
+  baseUrl: string,
+  spec: Partial<WebCaptureSpec> & Pick<WebCaptureSpec, "view">,
+  defaults: CaptureDefaults,
+): string {
   const route = routePathForWebView(spec.view);
   const url = new URL(route, baseUrl);
   url.searchParams.set("demo", spec.demoVariant ?? defaults.demoVariant);
@@ -209,7 +213,52 @@ export async function captureWebSpecs(
       }
 
       const filePath = path.join(outputDir, `${spec.id}.png`);
-      await page.screenshot({ path: filePath, type: "png" });
+      if (spec.selector) {
+        await page.waitForSelector(spec.selector, { timeout: 10_000 });
+        const locator = page.locator(spec.selector).nth(spec.selectorIndex ?? 0);
+        await locator.scrollIntoViewIfNeeded();
+        if (spec.padding > 0) {
+          const box = await locator.boundingBox();
+          if (!box) {
+            throw new Error(`Could not resolve bounding box for selector "${spec.selector}" in capture "${spec.id}"`);
+          }
+          const pad = spec.padding;
+          const x = Math.max(0, box.x - pad);
+          const y = Math.max(0, box.y - pad);
+          const maxW = Math.max(1, dims.width - x);
+          const maxH = Math.max(1, dims.height - y);
+          await page.screenshot({
+            path: filePath,
+            type: "png",
+            clip: {
+              x,
+              y,
+              width: Math.min(maxW, box.width + pad * 2),
+              height: Math.min(maxH, box.height + pad * 2),
+            },
+            omitBackground: spec.transparentBackground,
+          });
+        } else {
+          await locator.screenshot({
+            path: filePath,
+            type: "png",
+            omitBackground: spec.transparentBackground,
+          });
+        }
+      } else if (spec.clip) {
+        await page.screenshot({
+          path: filePath,
+          type: "png",
+          clip: spec.clip,
+          omitBackground: spec.transparentBackground,
+        });
+      } else {
+        await page.screenshot({
+          path: filePath,
+          type: "png",
+          omitBackground: spec.transparentBackground,
+        });
+      }
       await context.close();
 
       results.set(spec.id, {

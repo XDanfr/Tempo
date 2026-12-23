@@ -4,13 +4,19 @@ import { chromium } from "playwright";
 import { buildPlaywrightLaunchOptions } from "./browser";
 import type { CapturedAsset } from "./capture";
 import {
+  buildExpressiveBackgroundShapes,
+  renderExpressiveBackgroundHtml,
+} from "./expressiveShapes";
+import {
   type CampaignManifest,
+  type FloatingLayerSpec,
   INSTAGRAM_POST_HEIGHT,
   INSTAGRAM_POST_WIDTH,
   type SlideSpec,
 } from "./manifest";
 import {
   buildOutfitFontFaceCss,
+  formatPresetLabel,
   loadOutfitFontDataUri,
   resolveStudioTheme,
   type StudioTheme,
@@ -45,9 +51,11 @@ function renderDeviceFrame(
   if (frame === "desktop") {
     return `<div class="device-desktop" style="${extraStyle}">
       <div class="desktop-chrome">
-        <span class="dot" style="background:${theme.roles.primary}"></span>
-        <span class="dot" style="background:${theme.roles.tertiary}"></span>
-        <span class="dot" style="background:${theme.roles.secondary}"></span>
+        <div class="desktop-dots">
+          <span class="dot" style="background:${theme.roles.primary}"></span>
+          <span class="dot" style="background:${theme.roles.tertiary}"></span>
+          <span class="dot" style="background:${theme.roles.secondary}"></span>
+        </div>
         <span class="desktop-url">tempo.xdan.cc</span>
       </div>
       <div class="desktop-screen">
@@ -58,11 +66,74 @@ function renderDeviceFrame(
 
   const bezelLabel = frame === "android" ? "Android" : "Tempo";
   return `<div class="device-phone" data-frame="${bezelLabel}" style="${extraStyle}">
-    <div class="phone-notch"></div>
+    <div class="phone-camera" aria-hidden="true"></div>
     <div class="phone-screen">
       <img src="${imageDataUri}" alt="" />
     </div>
   </div>`;
+}
+
+function floatingPositionStyle(layer: FloatingLayerSpec): string {
+  const ox = layer.offsetX ?? 0;
+  const oy = layer.offsetY ?? 0;
+  const rot = layer.rotation ?? 0;
+  const widthCss = layer.width ? `width: ${layer.width}px;` : "width: 340px;";
+
+  switch (layer.position) {
+    case "top-left":
+      return `top: ${12 + oy}px; left: ${ox}px; ${widthCss} transform: rotate(${rot}deg);`;
+    case "top-right":
+      return `top: ${12 + oy}px; right: ${-ox}px; ${widthCss} transform: rotate(${rot}deg);`;
+    case "bottom-left":
+      return `bottom: ${12 - oy}px; left: ${ox}px; ${widthCss} transform: rotate(${rot}deg);`;
+    case "bottom-right":
+      return `bottom: ${12 - oy}px; right: ${-ox}px; ${widthCss} transform: rotate(${rot}deg);`;
+    case "center-left":
+      return `top: 50%; left: ${ox}px; ${widthCss} transform: translateY(calc(-50% + ${oy}px)) rotate(${rot}deg);`;
+    case "center-right":
+      return `top: 50%; right: ${-ox}px; ${widthCss} transform: translateY(calc(-50% + ${oy}px)) rotate(${rot}deg);`;
+    case "center":
+      return `top: 50%; left: 50%; ${widthCss} transform: translate(calc(-50% + ${ox}px), calc(-50% + ${oy}px)) rotate(${rot}deg);`;
+  }
+}
+
+function elevationShadow(elevation: FloatingLayerSpec["elevation"], dark: boolean): string {
+  if (elevation === "low") {
+    return dark
+      ? "0 12px 28px rgba(0, 0, 0, 0.36), 0 2px 8px rgba(0, 0, 0, 0.2)"
+      : "0 10px 26px rgba(15, 24, 18, 0.14), 0 2px 8px rgba(15, 24, 18, 0.08)";
+  }
+  if (elevation === "medium") {
+    return dark
+      ? "0 20px 44px rgba(0, 0, 0, 0.44), 0 4px 12px rgba(0, 0, 0, 0.24)"
+      : "0 18px 40px rgba(15, 24, 18, 0.18), 0 4px 12px rgba(15, 24, 18, 0.09)";
+  }
+  return dark
+    ? "0 28px 64px rgba(0, 0, 0, 0.52), 0 6px 18px rgba(0, 0, 0, 0.28)"
+    : "0 24px 56px rgba(15, 24, 18, 0.22), 0 6px 16px rgba(15, 24, 18, 0.1)";
+}
+
+function renderFloatingLayersHtml(
+  layers: Array<{ spec: FloatingLayerSpec; imageDataUri: string }>,
+  theme: StudioTheme,
+): string {
+  if (layers.length === 0) return "";
+  return layers
+    .map(({ spec, imageDataUri }) => {
+      const posStyle = floatingPositionStyle(spec);
+      const shadow = elevationShadow(spec.elevation, theme.dark);
+      const styleClass = `floating-layer is-${spec.style}`;
+      const labelHtml = spec.label
+        ? `<div class="floating-layer-label">${escapeHtml(spec.label)}</div>`
+        : "";
+      return `<div class="${styleClass}" style="${posStyle} box-shadow: ${shadow};">
+        ${labelHtml}
+        <div class="floating-layer-media">
+          <img src="${imageDataUri}" alt="" />
+        </div>
+      </div>`;
+    })
+    .join("\n");
 }
 
 export function buildSlideHtml(params: {
@@ -72,9 +143,18 @@ export function buildSlideHtml(params: {
   totalSlides: number;
   primaryCapturePath?: string;
   secondaryCapturePath?: string;
+  layerCapturePaths?: Record<string, string>;
   fontDataUri?: string;
 }): string {
-  const { manifest, slide, slideIndex, totalSlides, primaryCapturePath, secondaryCapturePath } = params;
+  const {
+    manifest,
+    slide,
+    slideIndex,
+    totalSlides,
+    primaryCapturePath,
+    secondaryCapturePath,
+    layerCapturePaths = {},
+  } = params;
   const theme = resolveStudioTheme(
     slide.theme ?? manifest.theme,
     slide.mode ?? manifest.mode,
@@ -90,12 +170,38 @@ export function buildSlideHtml(params: {
 
   const primaryUri = primaryCapturePath ? fileToDataUri(primaryCapturePath) : null;
   const secondaryUri = secondaryCapturePath ? fileToDataUri(secondaryCapturePath) : null;
+  const resolvedLayers = (slide.layers ?? [])
+    .map((spec) => {
+      const p = layerCapturePaths[spec.captureId];
+      return p ? { spec, imageDataUri: fileToDataUri(p) } : null;
+    })
+    .filter((x): x is { spec: FloatingLayerSpec; imageDataUri: string } => x !== null);
+
+  const floatingLayersHtml = renderFloatingLayersHtml(resolvedLayers, theme);
+  const bgShapesHtml = renderExpressiveBackgroundHtml(
+    buildExpressiveBackgroundShapes(slideIndex, "4:5", theme),
+  );
+
+  // Determine if a single phone should offset slightly to leave balanced room for a side cutout
+  const hasLeftLayer = resolvedLayers.some(
+    (l) => l.spec.position === "top-left" || l.spec.position === "bottom-left" || l.spec.position === "center-left",
+  );
+  const hasRightLayer = resolvedLayers.some(
+    (l) => l.spec.position === "top-right" || l.spec.position === "bottom-right" || l.spec.position === "center-right",
+  );
+  const phoneShiftStyle =
+    hasRightLayer && !hasLeftLayer
+      ? "transform: translateX(-124px);"
+      : hasLeftLayer && !hasRightLayer
+        ? "transform: translateX(124px);"
+        : "";
 
   let visualSection = "";
   if (slide.template === "split" && primaryUri && secondaryUri) {
-    visualSection = `<div class="visual-split">
-      ${renderDeviceFrame(primaryUri, "desktop", theme, "width: 100%; max-height: 490px;")}
-      ${renderDeviceFrame(secondaryUri, "phone", theme, "width: 256px; position: absolute; right: 16px; bottom: -10px; box-shadow: 0 28px 64px rgba(0,0,0,0.45);")}
+    visualSection = `<div class="visual-stage visual-split">
+      ${renderDeviceFrame(primaryUri, "desktop", theme, "width: 82%; max-height: 490px;")}
+      ${renderDeviceFrame(secondaryUri, "phone", theme, "height: 428px; position: absolute; right: 2px; bottom: 6px; z-index: 3;")}
+      ${floatingLayersHtml}
     </div>`;
   } else if (slide.template === "release-notes" && slide.bullets && slide.bullets.length > 0) {
     const cards = slide.bullets
@@ -107,7 +213,10 @@ export function buildSlideHtml(params: {
         </div>`;
       })
       .join("\n");
-    visualSection = `<div class="notes-grid">${cards}</div>`;
+    visualSection = `<div class="visual-stage notes-stage">
+      <div class="notes-grid">${cards}</div>
+      ${floatingLayersHtml}
+    </div>`;
   } else if (slide.template === "cta") {
     const swatches = theme.subjectPalette
       .slice(0, 6)
@@ -116,17 +225,23 @@ export function buildSlideHtml(params: {
           `<span class="swatch-pill" style="background:${s.hex}; color:${s.foreground};">${escapeHtml(s.name)}</span>`,
       )
       .join("");
-    visualSection = `<div class="cta-stage">
-      ${primaryUri ? renderDeviceFrame(primaryUri, slide.deviceFrame, theme, "max-height: 540px;") : ""}
+    visualSection = `<div class="visual-stage cta-stage">
+      ${primaryUri ? renderDeviceFrame(primaryUri, slide.deviceFrame, theme, slide.deviceFrame === "desktop" ? "width: 100%; max-height: 480px;" : "height: 510px;") : ""}
+      ${floatingLayersHtml}
       <div class="swatch-row">${swatches}</div>
     </div>`;
   } else if (primaryUri) {
     const frameSizing =
       slide.deviceFrame === "desktop"
-        ? "width: 100%; max-height: 620px;"
-        : "width: 392px; max-height: 760px;";
-    visualSection = `<div class="visual-center">
+        ? "width: 100%; max-height: 560px;"
+        : `height: 100%; max-height: 615px; ${phoneShiftStyle}`;
+    visualSection = `<div class="visual-stage visual-center">
       ${renderDeviceFrame(primaryUri, slide.deviceFrame, theme, frameSizing)}
+      ${floatingLayersHtml}
+    </div>`;
+  } else if (resolvedLayers.length > 0) {
+    visualSection = `<div class="visual-stage visual-layers-only">
+      ${floatingLayersHtml}
     </div>`;
   }
 
@@ -134,6 +249,14 @@ export function buildSlideHtml(params: {
     slide.template !== "release-notes" && slide.bullets && slide.bullets.length > 0
       ? `<ul class="bullet-list">${slide.bullets.map((b) => `<li>${escapeHtml(b)}</li>`).join("")}</ul>`
       : "";
+
+  const bezelBg = theme.dark ? "#171c18" : "#1f2421";
+  const bezelBorder = theme.dark ? "rgba(255, 255, 255, 0.14)" : "rgba(18, 26, 20, 0.16)";
+  const deviceShadow = theme.dark
+    ? "0 28px 68px rgba(0, 0, 0, 0.48), 0 6px 20px rgba(0, 0, 0, 0.28)"
+    : "0 24px 58px rgba(15, 24, 18, 0.18), 0 6px 18px rgba(15, 24, 18, 0.08)";
+
+  const footerBadgeText = slide.badge ?? `${formatPresetLabel(theme.preset)} · Android, iOS & Web`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -147,8 +270,8 @@ export function buildSlideHtml(params: {
       height: ${INSTAGRAM_POST_HEIGHT}px;
       overflow: hidden;
       font-family: "Outfit", -apple-system, BlinkMacSystemFont, sans-serif;
-      background: ${roles.background};
-      color: ${roles.onBackground};
+      background: ${roles.surface};
+      color: ${roles.onSurface};
       -webkit-font-smoothing: antialiased;
     }
     .canvas {
@@ -156,16 +279,34 @@ export function buildSlideHtml(params: {
       width: ${INSTAGRAM_POST_WIDTH}px;
       height: ${INSTAGRAM_POST_HEIGHT}px;
       padding: ${margins.vertical}px ${margins.horizontal}px;
+      background:
+        radial-gradient(circle at 12% 8%, ${roles.surfaceContainerLow} 0%, transparent 54%),
+        ${roles.surface};
+      overflow: hidden;
+    }
+    .m3-bg-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .m3-bg-shape {
+      position: absolute;
+      display: block;
+    }
+    .content-shell {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: 100%;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      gap: 32px;
-      background:
-        radial-gradient(circle at 14% 10%, ${roles.primaryContainer} 0%, transparent 46%),
-        radial-gradient(circle at 90% 88%, ${roles.tertiaryContainer} 0%, transparent 44%),
-        ${roles.background};
+      gap: 26px;
     }
     .header {
+      flex: none;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -175,7 +316,7 @@ export function buildSlideHtml(params: {
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      padding: 10px 20px;
+      padding: 10px 22px;
       border-radius: ${shapes.pill};
       background: ${roles.surfaceContainerHigh};
       border: 1px solid ${roles.outlineVariant};
@@ -191,40 +332,42 @@ export function buildSlideHtml(params: {
       background: ${accentSwatch ? accentSwatch.hex : roles.primary};
     }
     .slide-counter {
-      padding: 8px 18px;
+      padding: 9px 18px;
       border-radius: ${shapes.pill};
-      background: ${roles.primaryContainer};
-      color: ${roles.onPrimaryContainer};
+      background: ${roles.secondaryContainer};
+      color: ${roles.onSecondaryContainer};
       font-size: 18px;
       font-weight: 700;
-      letter-spacing: 0.04em;
+      letter-spacing: -0.01em;
     }
     .copy {
+      flex: none;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 14px;
     }
     .eyebrow {
       display: inline-flex;
+      align-items: center;
+      gap: 8px;
       align-self: flex-start;
-      padding: 8px 18px;
+      padding: 8px 20px;
       border-radius: ${shapes.pill};
-      background: ${accentSwatch ? accentSwatch.hex : roles.secondaryContainer};
-      color: ${accentSwatch ? accentSwatch.foreground : roles.onSecondaryContainer};
-      font-size: 18px;
-      font-weight: 700;
-      letter-spacing: 0.06em;
-      text-transform: uppercase;
+      background: ${accentSwatch ? accentSwatch.hex : roles.primaryContainer};
+      color: ${accentSwatch ? accentSwatch.foreground : roles.onPrimaryContainer};
+      font-size: 19px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
     }
     h1 {
-      font-size: ${slide.template === "hero" ? "68px" : "56px"};
+      font-size: ${slide.template === "hero" ? "64px" : "54px"};
       line-height: 1.04;
       font-weight: 800;
-      letter-spacing: -0.03em;
+      letter-spacing: -0.035em;
       color: ${roles.onSurface};
     }
     .body {
-      font-size: 27px;
+      font-size: 25px;
       line-height: 1.38;
       font-weight: 400;
       color: ${roles.onSurfaceVariant};
@@ -234,11 +377,11 @@ export function buildSlideHtml(params: {
       list-style: none;
       display: flex;
       flex-direction: column;
-      gap: 12px;
-      margin-top: 8px;
+      gap: 10px;
+      margin-top: 4px;
     }
     .bullet-list li {
-      font-size: 23px;
+      font-size: 22px;
       line-height: 1.35;
       color: ${roles.onSurface};
       padding-left: 24px;
@@ -248,82 +391,107 @@ export function buildSlideHtml(params: {
       content: "";
       position: absolute;
       left: 0;
-      top: 11px;
+      top: 10px;
       width: 10px;
       height: 10px;
       border-radius: 999px;
       background: ${roles.primary};
     }
-    .visual-center {
+    .visual-stage {
       flex: 1;
+      min-height: 0;
+      position: relative;
+      width: 100%;
+    }
+    .visual-center {
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: 0;
     }
     .visual-split {
-      flex: 1;
-      position: relative;
       display: flex;
       align-items: flex-start;
-      justify-content: center;
-      min-height: 0;
-      padding-top: 8px;
+      justify-content: flex-start;
+      padding-top: 6px;
+    }
+    .visual-layers-only {
+      display: block;
     }
     .device-phone {
       position: relative;
-      border-radius: ${shapes.xl};
-      padding: 14px;
-      background: ${roles.surfaceContainerHighest};
-      border: 2px solid ${roles.outlineVariant};
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
-      overflow: hidden;
+      display: inline-flex;
+      border-radius: 38px;
+      padding: 7px;
+      background: ${bezelBg};
+      border: 1.5px solid ${bezelBorder};
+      box-shadow: ${deviceShadow};
     }
-    .phone-notch {
-      width: 92px;
+    .phone-camera {
+      position: absolute;
+      top: 13px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 10px;
       height: 10px;
       border-radius: 999px;
-      background: ${roles.surfaceContainerLowest};
-      margin: 0 auto 10px;
+      background: rgba(0, 0, 0, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      z-index: 2;
     }
     .phone-screen {
-      border-radius: ${shapes.md};
+      height: 100%;
+      aspect-ratio: 390 / 844;
+      border-radius: 31px;
       overflow: hidden;
       background: ${roles.surface};
-      aspect-ratio: 390 / 844;
     }
     .phone-screen img {
       width: 100%;
       height: 100%;
-      object-fit: cover;
-      object-position: top center;
+      object-fit: contain;
       display: block;
     }
     .device-desktop {
-      border-radius: ${shapes.lg};
-      background: ${roles.surfaceContainerHighest};
-      border: 2px solid ${roles.outlineVariant};
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.32);
+      border-radius: 24px;
+      background: ${roles.surfaceContainerHigh};
+      border: 1.5px solid ${roles.outlineVariant};
+      box-shadow: ${deviceShadow};
       overflow: hidden;
+      display: flex;
+      flex-direction: column;
     }
     .desktop-chrome {
+      flex: none;
       display: flex;
       align-items: center;
-      gap: 8px;
-      padding: 12px 18px;
-      background: ${roles.surfaceContainerHigh};
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 16px;
+      background: ${roles.surfaceContainerHighest};
       border-bottom: 1px solid ${roles.outlineVariant};
     }
+    .desktop-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
     .desktop-chrome .dot {
-      width: 11px;
-      height: 11px;
+      width: 9px;
+      height: 9px;
       border-radius: 999px;
     }
     .desktop-url {
-      margin-left: 10px;
-      font-size: 16px;
+      padding: 3px 14px;
+      border-radius: 999px;
+      background: ${roles.surfaceContainerLow};
+      font-size: 14px;
       font-weight: 500;
       color: ${roles.onSurfaceVariant};
+    }
+    .desktop-screen {
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
     }
     .desktop-screen img {
       width: 100%;
@@ -333,53 +501,104 @@ export function buildSlideHtml(params: {
     .frame-plain {
       border-radius: ${shapes.lg};
       overflow: hidden;
-      border: 1px solid ${roles.outlineVariant};
+      border: 1.5px solid ${roles.outlineVariant};
+      box-shadow: ${deviceShadow};
     }
     .frame-plain img {
       width: 100%;
       height: auto;
       display: block;
     }
-    .notes-grid {
-      flex: 1;
+    .floating-layer {
+      position: absolute;
+      z-index: 4;
+      background: ${roles.surfaceContainerHigh};
+      border: 1.5px solid ${roles.outlineVariant};
+      padding: 6px;
+    }
+    .floating-layer.is-card {
+      border-radius: 26px;
+    }
+    .floating-layer.is-pill {
+      border-radius: 9999px;
+    }
+    .floating-layer.is-bare {
+      padding: 0;
+      border: none;
+      background: transparent;
+      border-radius: 22px;
+    }
+    .floating-layer-media {
+      border-radius: 20px;
+      overflow: hidden;
+      background: ${roles.surfaceContainer};
+    }
+    .floating-layer.is-pill .floating-layer-media {
+      border-radius: 9999px;
+    }
+    .floating-layer-media img {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+    .floating-layer-label {
+      position: absolute;
+      top: -15px;
+      left: 16px;
+      padding: 5px 14px;
+      border-radius: 9999px;
+      background: ${roles.primaryContainer};
+      color: ${roles.onPrimaryContainer};
+      border: 1px solid ${roles.outlineVariant};
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      z-index: 5;
+    }
+    .notes-stage {
       display: flex;
       flex-direction: column;
       justify-content: center;
-      gap: 18px;
+    }
+    .notes-grid {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 16px;
     }
     .note-card {
       display: flex;
       align-items: center;
       gap: 20px;
-      padding: 24px 28px;
-      border-radius: ${shapes.lg};
-      background: ${roles.surfaceContainerHigh};
+      padding: 22px 26px;
+      border-radius: ${shapes.xl};
+      background: ${roles.surfaceContainer};
       border: 1px solid ${roles.outlineVariant};
     }
     .note-index {
       flex: none;
       width: 48px;
       height: 48px;
-      border-radius: ${shapes.sm};
+      border-radius: ${shapes.md};
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 20px;
-      font-weight: 800;
+      font-size: 19px;
+      font-weight: 700;
     }
     .note-text {
-      font-size: 25px;
-      line-height: 1.3;
+      font-size: 24px;
+      line-height: 1.32;
       font-weight: 600;
       color: ${roles.onSurface};
     }
     .cta-stage {
-      flex: 1;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 28px;
+      gap: 24px;
     }
     .swatch-row {
       display: flex;
@@ -391,15 +610,18 @@ export function buildSlideHtml(params: {
       padding: 10px 20px;
       border-radius: ${shapes.pill};
       font-size: 18px;
-      font-weight: 700;
+      font-weight: 600;
     }
     .footer {
+      flex: none;
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding-top: 8px;
-      border-top: 1px solid ${roles.outlineVariant};
-      font-size: 20px;
+      padding: 12px 22px;
+      border-radius: ${shapes.pill};
+      background: ${roles.surfaceContainerLow};
+      border: 1px solid ${roles.outlineVariant};
+      font-size: 19px;
       font-weight: 500;
       color: ${roles.onSurfaceVariant};
     }
@@ -409,32 +631,35 @@ export function buildSlideHtml(params: {
       background: ${roles.tertiaryContainer};
       color: ${roles.onTertiaryContainer};
       font-size: 17px;
-      font-weight: 700;
+      font-weight: 600;
     }
   </style>
 </head>
 <body>
   <div class="canvas">
-    <div class="header">
-      <div class="brand-pill">
-        <span class="brand-dot"></span>
-        <span>Tempo${manifest.version ? ` ${escapeHtml(manifest.version)}` : ""}</span>
+    ${bgShapesHtml}
+    <div class="content-shell">
+      <div class="header">
+        <div class="brand-pill">
+          <span class="brand-dot"></span>
+          <span>Tempo${manifest.version ? ` ${escapeHtml(manifest.version)}` : ""}</span>
+        </div>
+        ${totalSlides > 1 ? `<div class="slide-counter">${slideIndex + 1} / ${totalSlides}</div>` : ""}
       </div>
-      ${totalSlides > 1 ? `<div class="slide-counter">${slideIndex + 1} / ${totalSlides}</div>` : ""}
-    </div>
 
-    <div class="copy">
-      ${slide.eyebrow ? `<div class="eyebrow">${escapeHtml(slide.eyebrow)}</div>` : ""}
-      <h1>${escapeHtml(slide.headline)}</h1>
-      ${slide.body ? `<p class="body">${escapeHtml(slide.body)}</p>` : ""}
-      ${bulletsHtml}
-    </div>
+      <div class="copy">
+        ${slide.eyebrow ? `<div class="eyebrow">${escapeHtml(slide.eyebrow)}</div>` : ""}
+        <h1>${escapeHtml(slide.headline)}</h1>
+        ${slide.body ? `<p class="body">${escapeHtml(slide.body)}</p>` : ""}
+        ${bulletsHtml}
+      </div>
 
-    ${visualSection}
+      ${visualSection}
 
-    <div class="footer">
-      <span>${escapeHtml(manifest.brandHandle)}</span>
-      ${slide.badge ? `<span class="footer-badge">${escapeHtml(slide.badge)}</span>` : `<span>Android · iOS · Web</span>`}
+      <div class="footer">
+        <span>${escapeHtml(manifest.brandHandle)}</span>
+        <span class="footer-badge">${escapeHtml(footerBadgeText)}</span>
+      </div>
     </div>
   </div>
 </body>
@@ -469,6 +694,13 @@ export async function renderCarouselSlides(
       const secondaryCapturePath = slide.secondaryCaptureId
         ? captures.get(slide.secondaryCaptureId)?.filePath
         : undefined;
+      const layerCapturePaths: Record<string, string> = {};
+      for (const layer of slide.layers ?? []) {
+        const asset = captures.get(layer.captureId);
+        if (asset) {
+          layerCapturePaths[layer.captureId] = asset.filePath;
+        }
+      }
 
       const html = buildSlideHtml({
         manifest,
@@ -477,6 +709,7 @@ export async function renderCarouselSlides(
         totalSlides: slides.length,
         primaryCapturePath,
         secondaryCapturePath,
+        layerCapturePaths,
         fontDataUri,
       });
 

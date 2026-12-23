@@ -63,6 +63,24 @@ export async function renderReelVideo(
     const beatGrid = computeBeatGrid(reel.scenes, reel.bpm, reel.fps, reel.beatsPerScene);
     const resolvedScenes: ResolvedReelScene[] = reel.scenes.map((scene, idx) => {
       const timing = beatGrid.scenes[idx];
+      const layers = (scene.layers ?? [])
+        .map((layer) => {
+          const imageUrl = captureUrlMap.get(layer.captureId);
+          if (!imageUrl) return null;
+          return {
+            captureId: layer.captureId,
+            imageUrl,
+            position: layer.position,
+            width: layer.width,
+            offsetX: layer.offsetX,
+            offsetY: layer.offsetY,
+            rotation: layer.rotation,
+            label: layer.label,
+            elevation: layer.elevation,
+            style: layer.style,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
       return {
         id: scene.id,
         kind: scene.kind,
@@ -73,6 +91,7 @@ export async function renderReelVideo(
         deviceFrame: scene.deviceFrame,
         primaryImageUrl: scene.captureId ? captureUrlMap.get(scene.captureId) : undefined,
         secondaryImageUrl: scene.secondaryCaptureId ? captureUrlMap.get(scene.secondaryCaptureId) : undefined,
+        layers,
         theme: resolveStudioTheme(scene.theme ?? manifest.theme, scene.mode ?? manifest.mode, manifest.feel),
         startFrame: timing.startFrame,
         durationInFrames: timing.durationInFrames,

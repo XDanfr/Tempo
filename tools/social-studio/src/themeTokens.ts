@@ -11,6 +11,32 @@ export const TEMPO_PRESETS = ["FOREST", "OCEAN", "AMBER", "RED", "VIOLET", "ROSE
 export type StudioThemePreset = (typeof TEMPO_PRESETS)[number];
 export type StudioThemeMode = "DARK" | "LIGHT";
 
+const PRESET_DISPLAY_LABELS: Record<StudioThemePreset, string> = {
+  FOREST: "Forest",
+  OCEAN: "Ocean",
+  AMBER: "Amber",
+  RED: "Red",
+  VIOLET: "Violet",
+  ROSE: "Rose",
+};
+
+const MODE_DISPLAY_LABELS: Record<StudioThemeMode, string> = {
+  DARK: "Dark",
+  LIGHT: "Light",
+};
+
+/**
+ * Formats an internal theme preset enum into natural sentence/display case
+ * (e.g. "FOREST" -> "Forest") so ALL-CAPS enum values never leak into rendered assets.
+ */
+export function formatPresetLabel(preset: StudioThemePreset): string {
+  return PRESET_DISPLAY_LABELS[preset];
+}
+
+export function formatModeLabel(mode: StudioThemeMode): string {
+  return MODE_DISPLAY_LABELS[mode];
+}
+
 export interface ShapeTokens {
   xs: string;
   sm: string;

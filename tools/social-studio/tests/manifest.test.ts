@@ -91,4 +91,68 @@ carousel:
     });
     expect(() => parseManifestContent(badJson, "json")).toThrow(/Duplicate capture id/);
   });
+
+  it("validates component selector captures and floating layers on slides and reel scenes", () => {
+    const validYaml = `
+id: layered-components
+title: Layered Component Showcase
+captures:
+  - id: now-screen
+    source: web
+    view: now
+    viewport: mobile
+  - id: now-card
+    source: web
+    view: now
+    viewport: mobile
+    selector: ".tempo-bento-hero-row .tempo-bento-card"
+    padding: 8
+    transparentBackground: true
+carousel:
+  slides:
+    - id: s1
+      headline: Live timetable cards.
+      captureId: now-screen
+      layers:
+        - captureId: now-card
+          position: center-right
+          width: 380
+          label: Live now card
+reel:
+  scenes:
+    - id: r1
+      headline: Live timetable cards.
+      captureId: now-screen
+      layers:
+        - captureId: now-card
+          position: bottom-right
+          label: Live now card
+`;
+    const parsed = parseManifestContent(validYaml, "yaml");
+    const cap = parsed.captures[1];
+    expect(cap.source).toBe("web");
+    if (cap.source === "web") {
+      expect(cap.selector).toBe(".tempo-bento-hero-row .tempo-bento-card");
+      expect(cap.padding).toBe(8);
+      expect(cap.transparentBackground).toBe(true);
+    }
+    expect(parsed.carousel?.slides[0].layers?.[0].label).toBe("Live now card");
+    expect(parsed.reel?.scenes[0].layers?.[0].position).toBe("bottom-right");
+
+    const badLayerYaml = `
+id: broken-layer
+title: Broken Layer
+captures:
+  - id: now-screen
+    source: web
+    view: now
+carousel:
+  slides:
+    - id: s1
+      headline: Broken
+      layers:
+        - captureId: missing-cutout
+`;
+    expect(() => parseManifestContent(badLayerYaml, "yaml")).toThrow(/Unknown layer captureId.*missing-cutout/);
+  });
 });

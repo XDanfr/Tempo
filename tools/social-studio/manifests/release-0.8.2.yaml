@@ -1,5 +1,5 @@
 id: release-0-8-2
-title: Tempo 0.8.2 — Encrypted Chat, Meet-up Pins & Tempo Web
+title: Tempo 0.8.2 — Encrypted chat, meet-up pins & Tempo Web
 version: "0.8.2"
 brandHandle: "@axis.eco"
 theme: FOREST
@@ -16,6 +16,14 @@ captures:
     viewport: mobile
     theme: FOREST
     mode: DARK
+  - id: now-card-cutout
+    source: web
+    view: now
+    viewport: mobile
+    theme: FOREST
+    mode: DARK
+    selector: ".tempo-bento-hero-row .tempo-bento-card"
+    transparentBackground: true
   - id: timetable-week-desktop
     source: web
     view: timetable-week
@@ -34,37 +42,64 @@ captures:
     viewport: mobile
     theme: VIOLET
     mode: DARK
+  - id: meetup-card-cutout
+    source: web
+    view: meetups
+    viewport: mobile
+    theme: VIOLET
+    mode: DARK
+    selector: ".tempo-bento-card"
+    selectorIndex: 1
+    transparentBackground: true
   - id: groups-mobile
     source: web
     view: groups
     viewport: mobile
     theme: FOREST
     mode: LIGHT
+  - id: shared-frees-cutout
+    source: web
+    view: now
+    viewport: desktop
+    theme: FOREST
+    mode: LIGHT
+    selector: ".tempo-bento-aside .tempo-bento-card"
+    transparentBackground: true
 
 carousel:
   enabled: true
   safeMargins:
     horizontal: 84
-    vertical: 108
+    vertical: 100
   slides:
     - id: cover
       template: hero
       eyebrow: Release 0.8.2
       headline: Your week, in rhythm.
       body: Self-healing encrypted chats, meet-up pins, and Tempo Web across Android, iOS & PC.
-      badge: Forest · Dark
+      badge: Forest · dark
       captureId: now-mobile
       deviceFrame: phone
       theme: FOREST
       mode: DARK
       accentSubjectIndex: 0
+      layers:
+        - captureId: now-card-cutout
+          position: center-right
+          width: 390
+          offsetX: 0
+          offsetY: 42
+          rotation: 2.5
+          label: Live now card
+          elevation: high
+          style: card
 
     - id: cross-platform
       template: split
       eyebrow: Tempo Web
       headline: Phone & desktop, always in sync.
       body: Responsive week view on PC paired with your live daily timetable on mobile.
-      badge: Ocean · Dark
+      badge: Ocean · dark
       captureId: timetable-week-desktop
       secondaryCaptureId: timetable-day-mobile
       deviceFrame: desktop
@@ -74,38 +109,58 @@ carousel:
 
     - id: encrypted-chat
       template: feature
-      eyebrow: End-to-End Encrypted
+      eyebrow: End-to-end encrypted
       headline: Drop a meet-up pin in one tap.
       body: X25519 identity keys repair DM and group threads automatically while keeping pins private.
-      badge: Violet · Dark
+      badge: Violet · dark
       captureId: chat-pins-mobile
       deviceFrame: phone
       theme: VIOLET
       mode: DARK
       accentSubjectIndex: 1
+      layers:
+        - captureId: meetup-card-cutout
+          position: bottom-right
+          width: 380
+          offsetX: 0
+          offsetY: -24
+          rotation: -2
+          label: Meet-up pin
+          elevation: high
+          style: card
 
     - id: groups-light
       template: feature
-      eyebrow: Friends & Groups
+      eyebrow: Friends & groups
       headline: Find shared frees effortlessly.
       body: Clearer group member names and instant shared-free overlap across your circle.
-      badge: Forest · Light
+      badge: Forest · light
       captureId: groups-mobile
       deviceFrame: phone
       theme: FOREST
       mode: LIGHT
       accentSubjectIndex: 5
+      layers:
+        - captureId: shared-frees-cutout
+          position: center-left
+          width: 390
+          offsetX: 0
+          offsetY: 36
+          rotation: -2.5
+          label: Shared frees
+          elevation: high
+          style: card
 
     - id: highlights
       template: release-notes
-      eyebrow: What's New
+      eyebrow: What's new
       headline: Built for calm focus.
       bullets:
         - Self-healing X25519 encrypted chats for DMs and groups
         - Tempo Web for iOS & PC with responsive week views
         - Clearer group member names & @handle friend links
         - Six Material 3 Expressive themes in dark and light mode
-      badge: Out Now
+      badge: Out now
       theme: FOREST
       mode: DARK
 
@@ -116,26 +171,36 @@ reel:
   beatsPerScene: 4
   safeMargins:
     horizontal: 84
-    vertical: 120
+    vertical: 116
   scenes:
     - id: hook
       kind: intro
       eyebrow: Tempo 0.8.2
       headline: Your week, in rhythm.
       subtitle: Material 3 Expressive timetable across Android, iOS & PC.
-      badge: Forest · Dark
+      badge: Forest · dark
       captureId: now-mobile
       deviceFrame: phone
       beats: 4
       theme: FOREST
       mode: DARK
+      layers:
+        - captureId: now-card-cutout
+          position: bottom-right
+          width: 390
+          offsetX: 0
+          offsetY: -48
+          rotation: 2.5
+          label: Live now card
+          elevation: high
+          style: card
 
     - id: web-split
       kind: split
       eyebrow: Tempo Web
       headline: Built for desktop & phone.
       subtitle: Two-pane week views on PC, live countdowns in your pocket.
-      badge: Ocean · Dark
+      badge: Ocean · dark
       captureId: timetable-week-desktop
       secondaryCaptureId: timetable-day-mobile
       deviceFrame: desktop
@@ -145,19 +210,29 @@ reel:
 
     - id: chat-pins
       kind: showcase
-      eyebrow: Encrypted Chat & Pins
+      eyebrow: Encrypted chat & pins
       headline: Meet up when everyone's free.
       subtitle: Drop live pins and RSVP privately inside Studio Squad.
-      badge: Violet · Dark
+      badge: Violet · dark
       captureId: chat-pins-mobile
       deviceFrame: phone
       beats: 4
       theme: VIOLET
       mode: DARK
+      layers:
+        - captureId: meetup-card-cutout
+          position: bottom-right
+          width: 380
+          offsetX: 0
+          offsetY: -40
+          rotation: -2
+          label: Meet-up pin
+          elevation: high
+          style: card
 
     - id: groups-outro
       kind: outro
-      eyebrow: Out Now
+      eyebrow: Out now
       headline: Try Tempo 0.8.2 today.
       subtitle: Free, offline-first, and privacy-respecting on Android & Web.
       badge: "@axis.eco"
@@ -166,6 +241,16 @@ reel:
       beats: 4
       theme: FOREST
       mode: LIGHT
+      layers:
+        - captureId: shared-frees-cutout
+          position: bottom-left
+          width: 390
+          offsetX: 0
+          offsetY: -48
+          rotation: -2.5
+          label: Shared frees
+          elevation: high
+          style: card
 
 caption:
   headline: Tempo 0.8.2 is here — encrypted chat, meet-up pins & Tempo Web.
