@@ -62,6 +62,13 @@ describe("v0.8 Instagram relaunch pack", () => {
       post3.reel!.beatsPerScene,
     );
     expect(grid3.totalDurationSeconds).toBeCloseTo(15.0, 1);
+
+    // Post 3 must use the up-to-date Glance Widget 2.0 All done showcase rather than outdated widgets-all-done.jpg
+    expect(
+      post3.captures.some((cap) => cap.source === "static" && cap.filePath.includes("widgets-all-done.jpg")),
+    ).toBe(false);
+    const allDoneScene = post3.reel!.scenes.find((s) => s.id === "widget-all-done-outro");
+    expect(allDoneScene?.widgetShowcase).toBe("all-done");
   });
 
   it("renders Post 2 (6 slides) and Post 4 (5 slides, including 6-theme showcase) with zero ALL-CAPS", () => {
@@ -95,6 +102,7 @@ describe("v0.8 Instagram relaunch pack", () => {
     expect(plan).toContain("@xdan.wav");
     expect(plan).toContain("tempo.xdan.cc");
     expect(plan).not.toMatch(/\bMaya\b/);
+    expect(plan).not.toContain("widgets-all-done.jpg");
   });
 
   it("rejects outdated Android-only phrasing and stale Maya fixture names in lintCaptionText", () => {

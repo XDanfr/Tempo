@@ -22,9 +22,6 @@ captures:
   - id: widget-agenda
     source: static
     filePath: docs/screenshots/widget-2.0-rewrite-agenda.png
-  - id: widget-all-done
-    source: static
-    filePath: docs/screenshots/widgets-all-done.jpg
 
 reel:
   enabled: true
@@ -99,7 +96,7 @@ reel:
       headline: Calm finish when your day wraps up.
       subtitle: Theme-matched completion cards on Android, plus Tempo Web at tempo.xdan.cc for iOS & PC.
       badge: tempo.xdan.cc
-      captureId: widget-all-done
+      widgetShowcase: all-done
       deviceFrame: none
       beats: 7
       theme: FOREST

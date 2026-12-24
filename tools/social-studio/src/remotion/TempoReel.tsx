@@ -26,6 +26,7 @@ import { formatPresetLabel } from "../themeTokens";
 import { LiveSharedFreesCard, LiveTempoWebScreen } from "./LiveTempoWebScreens";
 import { MorphingMeetupCard } from "./MorphingMeetupCard";
 import { MorphingNowCard } from "./MorphingNowCard";
+import { WidgetAllDoneShowcase } from "./WidgetAllDoneShowcase";
 import type { LiveWebView, ResolvedFloatingLayer, ResolvedReelScene, TempoReelProps } from "./types";
 
 const TRANSITION_OVERLAP_FRAMES = 14;
@@ -766,6 +767,12 @@ const ReelSceneLayer: React.FC<{
               desktopWidth={900}
             />
           </div>
+        ) : scene.widgetShowcase === "all-done" ? (
+          <WidgetAllDoneShowcase
+            localFrame={Math.max(0, localFrame + enterOffset)}
+            fps={fps}
+            pulse={pulse}
+          />
         ) : scene.quote ? (
           <div
             style={{

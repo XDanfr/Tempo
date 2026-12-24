@@ -112,6 +112,7 @@ export async function renderReelVideo(
         hideCheckInButton,
         layers,
         morph: scene.morph ?? "none",
+        widgetShowcase: scene.widgetShowcase,
         theme: resolveStudioTheme(scene.theme ?? manifest.theme, scene.mode ?? manifest.mode, manifest.feel),
         startFrame: timing.startFrame,
         durationInFrames: timing.durationInFrames,

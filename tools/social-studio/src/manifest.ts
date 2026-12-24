@@ -162,6 +162,8 @@ export const CarouselSpecSchema = z.object({
 
 export const ReelMorphSchema = z.enum(["none", "now-checkin", "meetup-rsvp"]);
 
+export const ReelWidgetShowcaseSchema = z.enum(["all-done"]);
+
 export const ReelQuoteSchema = z.object({
   author: z.string().min(1).max(64),
   text: z.string().min(1).max(200),
@@ -195,6 +197,8 @@ export const ReelSceneSchema = z.object({
   layers: z.array(FloatingLayerSchema).max(4).optional(),
   /** Optional live Tempo UI component state morph rendered directly in Remotion */
   morph: ReelMorphSchema.default("none"),
+  /** Optional native Glance Widget 2.0 showcase rendered directly in Remotion */
+  widgetShowcase: ReelWidgetShowcaseSchema.optional(),
   deviceFrame: z.enum(["phone", "desktop", "android", "none"]).default("phone"),
   beats: z.number().int().min(1).max(16).optional(),
   theme: ThemePresetSchema.optional(),
@@ -316,6 +320,7 @@ export type SlideSpec = z.infer<typeof SlideSchema>;
 export type CarouselSpec = z.infer<typeof CarouselSpecSchema>;
 export type ReelQuoteSpec = z.infer<typeof ReelQuoteSchema>;
 export type ReelCtaSpec = z.infer<typeof ReelCtaSchema>;
+export type ReelWidgetShowcaseSpec = z.infer<typeof ReelWidgetShowcaseSchema>;
 export type ReelSceneSpec = z.infer<typeof ReelSceneSchema>;
 export type ReelSpec = z.infer<typeof ReelSpecSchema>;
 export type CaptionSpec = z.infer<typeof CaptionSpecSchema>;

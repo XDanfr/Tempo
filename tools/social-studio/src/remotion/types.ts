@@ -44,6 +44,7 @@ export interface ResolvedReelScene {
   hideCheckInButton?: boolean;
   layers: ResolvedFloatingLayer[];
   morph: ReelSceneSpec["morph"];
+  widgetShowcase?: ReelSceneSpec["widgetShowcase"];
   theme: StudioTheme;
   startFrame: number;
   durationInFrames: number;

@@ -178,7 +178,7 @@ cd ../tools/social-studio && npm ci
 | `2.5s–5.5s` | 6 | `widget-compact-2x1` | `docs/screenshots/widget-2.0-compact-split.png` on Forest dark (`#B7F397`) | **Live countdown at a glance.** Connected Material 3 Expressive segments keep your current class and timer readable. |
 | `5.5s–8.5s` | 6 | `widget-square-2x2` | `docs/screenshots/widget-2.0-rewrite-square.png` on Ocean dark (`#A2DFFF`) | **Expressive shapes that fit your grid.** Clear hierarchy with subject colours, tabular countdowns, and mirrored corners. |
 | `8.5s–11.5s` | 6 | `widget-wide-4x2` | `docs/screenshots/widget-2.0-rewrite-wide.png` + floating `docs/screenshots/widget-2.0-rewrite-agenda.png` (`Mini agenda`) on Forest dark | **Split hero plus what's up next.** Expand to reveal your next session and a mini agenda without opening the app. |
-| `11.5s–15.0s` | 7 | `widget-all-done-outro` | `docs/screenshots/widgets-all-done.jpg` on Forest dark (`#B7F397`) | **Calm finish when your day wraps up.** Theme-matched completion cards on Android, plus Tempo Web at `tempo.xdan.cc` for iOS & PC. |
+| `11.5s–15.0s` | 7 | `widget-all-done-outro` | Native Glance Widget 2.0 All done showcase (`widgetShowcase: all-done`, matching `GlanceWidgetRenderer.kt` across Wide 4×2, Square 2×2 with 9-sided cookie checkmark badge, and Compact 2×1 in Forest, Ocean, and Violet themes) | **Calm finish when your day wraps up.** Theme-matched completion cards on Android, plus Tempo Web at `tempo.xdan.cc` for iOS & PC. |
 
 ### Caption (also in `docs/social/v08-relaunch/post-3-caption.md`)
 > One widget that grows with your home screen.
