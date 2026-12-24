@@ -53,7 +53,7 @@ describe("export/socialCards", () => {
     const { fillTexts } = mockCanvas2D();
 
     const result = renderHandleStoryCard({
-      handle: "maya",
+      handle: "nadia",
       preset: "FOREST",
       dark: false,
       eyebrow: "Add me on Tempo",
@@ -64,8 +64,8 @@ describe("export/socialCards", () => {
     expect(result.height).toBe(STORY_HEIGHT);
     expect(result.canvas.width).toBe(1080);
     expect(result.canvas.height).toBe(1920);
-    expect(fillTexts).toContain("@maya");
-    expect(fillTexts).toContain("tempo.xdan.cc/@maya");
+    expect(fillTexts).toContain("@nadia");
+    expect(fillTexts).toContain("tempo.xdan.cc/@nadia");
     expect(fillTexts).toContain("Tempo");
     expect(fillTexts).toContain("tempo.xdan.cc");
     expect(fillTexts.join(" ")).not.toMatch(/invite|token|room/i);
@@ -145,14 +145,14 @@ describe("export/socialCards", () => {
     const outcome = await exportAndShareStoryCanvas(
       () =>
         renderHandleStoryCard({
-          handle: "maya",
+          handle: "nadia",
           preset: "FOREST",
           dark: false,
           eyebrow: "Add me on Tempo",
           ctaLabel: "Scan to find me on Tempo",
         }),
-      "Tempo-@maya",
-      "@maya",
+      "Tempo-@nadia",
+      "@nadia",
     );
 
     expect(outcome).toBe("shared");

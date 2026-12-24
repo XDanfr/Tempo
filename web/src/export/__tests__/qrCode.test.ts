@@ -4,7 +4,7 @@ import { drawQrCode, generateQrMatrix } from "../qrCode";
 describe("export/qrCode", () => {
   it("generates a valid, deterministic square QR matrix locally with zero network calls", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
-    const url = "https://tempo.xdan.cc/@maya";
+    const url = "https://tempo.xdan.cc/@nadia";
 
     const m1 = generateQrMatrix(url);
     const m2 = generateQrMatrix(url);
@@ -50,7 +50,7 @@ describe("export/qrCode", () => {
   });
 
   it("draws QR background and dark modules onto a 2D canvas context", () => {
-    const matrix = generateQrMatrix("https://tempo.xdan.cc/@maya");
+    const matrix = generateQrMatrix("https://tempo.xdan.cc/@nadia");
     const fillRect = vi.fn();
     const ctx = {
       fillStyle: "",

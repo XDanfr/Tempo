@@ -1,0 +1,45 @@
+{
+  "name": "@tempo/social-studio",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Repeatable Instagram 4:5 post/carousel and 9:16 Remotion Reel asset studio for Tempo.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "bin": {
+    "tempo-social": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "cli": "tsx src/cli.ts",
+    "render": "tsx src/cli.ts render",
+    "validate": "tsx src/cli.ts validate",
+    "capture": "tsx src/cli.ts capture",
+    "mcp": "tsx src/cli.ts mcp",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@m3e/react": "^2.16.0",
+    "@m3e/web": "^2.16.0",
+    "@remotion/bundler": "^4.0.286",
+    "@remotion/renderer": "^4.0.286",
+    "playwright": "^1.52.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "remotion": "^4.0.286",
+    "tsx": "^4.19.3",
+    "yaml": "^2.7.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "typescript": "^5.8.2",
+    "vitest": "^3.1.1"
+  }
+}

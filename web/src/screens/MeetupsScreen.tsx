@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { collectionOwnAppearance, currentMinuteLocal, defaultAppearance, ownTimetable, todayIsoLocal } from "../core/model";
+import { collectionOwnAppearance, currentMinuteLocal, defaultAppearance, getNow, ownTimetable, todayIsoLocal } from "../core/model";
 import { overview } from "../core/schedule";
 import { AccountFlowModal } from "../components/AccountFlowModal";
 import { ErrorBoundary } from "../components/ErrorBoundary";
@@ -48,6 +48,7 @@ import { runKeyExchange } from "../services/keyExchange";
 import { ShareStore } from "../services/shareSync";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
+import { buildDemoSocialBundle } from "../demo/demoMode";
 
 const MapPickerModal = lazy(() =>
   import("../components/MapPickerModal").then((m) => ({ default: m.MapPickerModal })),
@@ -69,7 +70,7 @@ function formatClock(ms: number): string {
 }
 
 function formatPinWindow(createdMs: number, expiresMs: number): string {
-  const now = Date.now();
+  const now = getNow().getTime();
   const remMin = Math.max(0, Math.round((expiresMs - now) / 60_000));
   const remText =
     remMin >= 60
@@ -89,8 +90,14 @@ function decodeThreadIdParam(raw?: string | null): string | null {
 
 export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null; navigate?: (to: string) => void }) {
   const { t, tp } = useI18n();
-  const { collection, setImmersiveThread, info } = useTempoStore();
-  const { accountId, vaultKey, syncNow } = useAccountStore();
+  const { collection, demoMode, demoVariant, setImmersiveThread, info } = useTempoStore();
+  const { accountId: storeAccountId, vaultKey: storeVaultKey, syncNow } = useAccountStore();
+  const demoSocial = useMemo(
+    () => (demoMode ? buildDemoSocialBundle(demoVariant ?? "university") : null),
+    [demoMode, demoVariant],
+  );
+  const accountId = demoSocial ? demoSocial.accountId : storeAccountId;
+  const vaultKey = demoSocial ? "demo-vault-key" : storeVaultKey;
 
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [threadsList, setThreadsList] = useState<ThreadDescriptor[]>([]);
@@ -274,6 +281,43 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
   };
 
   useEffect(() => {
+    if (demoSocial) {
+      const nowMs = getNow().getTime();
+      setGroups(demoSocial.groups);
+      setMemberNames(demoSocial.memberNames);
+      const list: ThreadDescriptor[] = [
+        ...demoSocial.groups.map((g) => {
+          const msgs = demoSocial.threads[g.id] ?? [];
+          const visible = msgs.filter((m) => m.payload.type === "text" || m.payload.type === "pin");
+          return {
+            id: g.id,
+            title: g.name,
+            subtitle: t("ws_group_e2ee"),
+            kind: "group" as const,
+            memberCount: g.members.length,
+            lastMessages: visible.slice(-2),
+            activePinsCount: resolveActivePins(msgs, nowMs).length,
+          };
+        }),
+        ...demoSocial.friends.friends.map((f) => {
+          const tid = dmThreadId(demoSocial.accountId, f.accountId);
+          const msgs = demoSocial.threads[tid] ?? [];
+          const visible = msgs.filter((m) => m.payload.type === "text" || m.payload.type === "pin");
+          return {
+            id: tid,
+            title: f.profile?.name || f.displayName || t("ws_friend_fallback"),
+            subtitle: f.handle ? t("ws_dm_handle_e2ee", { handle: f.handle }) : t("ws_dm_e2ee"),
+            kind: "dm" as const,
+            memberCount: 2,
+            lastMessages: visible.slice(-2),
+            activePinsCount: resolveActivePins(msgs, nowMs).length,
+          };
+        }),
+      ];
+      setThreadsList(list);
+      setThreadsStatus("loaded");
+      return;
+    }
     if (!accountId || !vaultKey) {
       setThreadsList([]);
       setThreadsStatus("idle");
@@ -284,7 +328,7 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
     return () => {
       cancelled = true;
     };
-  }, [accountId, vaultKey]);
+  }, [demoSocial, accountId, vaultKey]);
 
   // Visible-tab ETag polling every 4s while a resolved thread is open, plus an
   // immediate poll on window focus / tab foreground: switching back to
@@ -293,6 +337,15 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
   // trigger a just-sent message from the other side could sit unseen for
   // most of the poll interval and read as "needs a refresh".
   useEffect(() => {
+    if (demoSocial && resolvedThreadId) {
+      setMessages(demoSocial.threads[resolvedThreadId] ?? []);
+      setPinDeckIdx(0);
+      setShowJumpToLatest(false);
+      isNearBottomRef.current = true;
+      initialScrollDoneRef.current = false;
+      forceScrollNextRef.current = false;
+      return;
+    }
     if (!accountId || !vaultKey || !resolvedThreadId) return;
     let cancelled = false;
     let currentMsgs: ChatMessage[] = [];
@@ -341,7 +394,7 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
   // the window regains focus while no thread is open, so returning to
   // Tempo shows new-message previews without a manual refresh.
   useEffect(() => {
-    if (!accountId || !vaultKey || activeThreadId) return;
+    if (demoSocial || !accountId || !vaultKey || activeThreadId) return;
     let cancelled = false;
     const onFocus = () => {
       if (document.visibilityState === "visible") void loadThreads(() => cancelled, { silent: true });
@@ -358,7 +411,7 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accountId, vaultKey, activeThreadId]);
 
-  const activePins = useMemo(() => resolveActivePins(messages), [messages]);
+  const activePins = useMemo(() => resolveActivePins(messages, getNow().getTime()), [messages]);
   const visibleMessages = useMemo(
     () => messages.filter((m) => m.payload.type === "text" || m.payload.type === "pin"),
     [messages],

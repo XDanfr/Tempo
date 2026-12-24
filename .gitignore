@@ -15,3 +15,5 @@ docs/DEVICE_TESTING.md
 docs/RELEASES.md
 
 .wrangler/
+tools/social-studio/node_modules/
+tools/social-studio/out/

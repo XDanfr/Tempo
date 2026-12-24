@@ -10,7 +10,8 @@ import {
 import { Progress, ScheduleResolver, sharedFrees } from "../../core/schedule";
 import { getTempoDb, readCollection, setMeta, updateCollectionAtomic } from "../../storage/db";
 import { resetTempoStoreForTests, useTempoStore } from "../../state/store";
-import { buildDemoCollection, parseDemoQuery, parseFixedTime } from "../demoMode";
+import { buildDemoCollection, buildDemoSocialBundle, DEMO_GROUP_ID, parseDemoQuery, parseFixedTime } from "../demoMode";
+import { resolveActivePins } from "../../services/chat";
 
 describe("demoMode URL query parsing", () => {
   it("returns null when demo param is missing or unrecognized", () => {
@@ -58,7 +59,7 @@ describe("demoMode canonical showcase fixtures", () => {
     const col = buildDemoCollection({ variant: "university", preset: "OCEAN", mode: "DARK", fixedTime: fixed });
     expect(() => validateCollection(col)).not.toThrow();
 
-    expect(col.profileName).toBe("Maya Lin");
+    expect(col.profileName).toBe("Nadia Lin");
     expect(col.progress).toBe("STREAKS");
 
     const primary = activeTimetable(col);
@@ -169,13 +170,13 @@ describe("demoMode store and IndexedDB isolation", () => {
     expect(state.selectedDate).toBe("2026-10-14");
     expect(todayIsoLocal()).toBe("2026-10-14");
     expect(currentMinuteLocal()).toBe(625);
-    expect(state.collection?.profileName).toBe("Maya Lin");
+    expect(state.collection?.profileName).toBe("Nadia Lin");
 
     // Mutate, undo, and redo strictly in memory
     await useTempoStore.getState().setProfileName("Demo Edited");
     expect(useTempoStore.getState().collection?.profileName).toBe("Demo Edited");
     await useTempoStore.getState().undo();
-    expect(useTempoStore.getState().collection?.profileName).toBe("Maya Lin");
+    expect(useTempoStore.getState().collection?.profileName).toBe("Nadia Lin");
     await useTempoStore.getState().redo();
     expect(useTempoStore.getState().collection?.profileName).toBe("Demo Edited");
 
@@ -195,5 +196,26 @@ describe("demoMode store and IndexedDB isolation", () => {
 
     const db = await getTempoDb();
     expect(await db.get("meta", "demo-should-not-write")).toBeUndefined();
+  });
+});
+
+describe("demoMode social, groups, chat, and meetup pin fixtures", () => {
+  it("provides deterministic friends, groups, encrypted chat threads, and active meetup pins", () => {
+    const heroTime = new Date(2026, 9, 14, 10, 25, 0);
+    const uni = buildDemoSocialBundle("university", heroTime);
+    expect(uni.friends.friends.map((f) => f.displayName)).toEqual(["Samira Patel", "Leo Chen"]);
+    expect(uni.groups).toHaveLength(1);
+    expect(uni.groups[0].id).toBe(DEMO_GROUP_ID);
+    expect(uni.groups[0].name).toBe("Studio Squad");
+
+    const groupMsgs = uni.threads[DEMO_GROUP_ID] ?? [];
+    expect(groupMsgs.length).toBeGreaterThanOrEqual(4);
+    const activePins = resolveActivePins(groupMsgs, heroTime.getTime());
+    expect(activePins.map((p) => p.pin.name)).toEqual(["Main Quad Lawn", "Campus Coffee Lab"]);
+
+    const work = buildDemoSocialBundle("work", heroTime);
+    expect(work.groups[0].name).toBe("Product Design Pod");
+    const workPins = resolveActivePins(work.threads[DEMO_GROUP_ID] ?? [], heroTime.getTime());
+    expect(workPins.map((p) => p.pin.name)).toEqual(["Canal Terrace Walk", "Roastery Espresso Bar"]);
   });
 });

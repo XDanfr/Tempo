@@ -1721,7 +1721,7 @@ fun FriendsPopulatedPreview() {
         friends = Accounts.Friends(
             friends = listOf(
                 Accounts.Person("1", Profile("Sam", level = 4, achievements = 11, link = dummyLink)),
-                Accounts.Person("2", Profile("Maya", level = 3, achievements = 8, link = dummyLink)),
+                Accounts.Person("2", Profile("Nadia", level = 3, achievements = 8, link = dummyLink)),
                 Accounts.Person("3", Profile("Alex", level = 5, achievements = 14, link = dummyLink)),
                 Accounts.Person("4", Profile("Jordan", level = 2, achievements = 5, link = null)),
             ),
@@ -1736,7 +1736,7 @@ fun FriendsPopulatedPreview() {
                 members = listOf(
                     Accounts.GroupMember("me", Accounts.GroupEntry("Dan", dummyLink)),
                     Accounts.GroupMember("1", Accounts.GroupEntry("Sam", dummyLink)),
-                    Accounts.GroupMember("2", Accounts.GroupEntry("Maya", dummyLink)),
+                    Accounts.GroupMember("2", Accounts.GroupEntry("Nadia", dummyLink)),
                     Accounts.GroupMember("3", Accounts.GroupEntry("Alex", dummyLink)),
                 ),
             ),
@@ -1745,7 +1745,7 @@ fun FriendsPopulatedPreview() {
                 members = listOf(
                     Accounts.GroupMember("me", Accounts.GroupEntry("Dan", dummyLink)),
                     Accounts.GroupMember("1", Accounts.GroupEntry("Sam", dummyLink)),
-                    Accounts.GroupMember("2", Accounts.GroupEntry("Maya", dummyLink)),
+                    Accounts.GroupMember("2", Accounts.GroupEntry("Nadia", dummyLink)),
                     Accounts.GroupMember("3", Accounts.GroupEntry("Alex", dummyLink)),
                     Accounts.GroupMember("4", Accounts.GroupEntry("Jordan", null)),
                     Accounts.GroupMember("5", Accounts.GroupEntry("Leo", null)),

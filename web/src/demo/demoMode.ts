@@ -7,6 +7,7 @@ import {
   createTimetable,
   defaultAppearance,
   ExpressiveFeel,
+  getNow,
   isoDayOfWeek,
   ScheduledBreak,
   Session,
@@ -17,6 +18,23 @@ import {
   TimetableCollection,
   todayIsoLocal,
 } from "../core/model";
+import type { ChatMessage, MeetupPin } from "../services/chat";
+import { dmThreadId } from "../services/chat";
+import type { FriendsSnapshot, GroupSnapshot } from "../services/social";
+
+export const DEMO_OWNER_ACCOUNT_ID = "showcase_nadia";
+export const DEMO_SAMIRA_ACCOUNT_ID = "showcase_samira";
+export const DEMO_LEO_ACCOUNT_ID = "showcase_leo";
+export const DEMO_GROUP_ID = "showcase_studio_squad";
+
+export interface DemoSocialBundle {
+  accountId: string;
+  handle: string;
+  friends: FriendsSnapshot;
+  groups: GroupSnapshot[];
+  memberNames: Record<string, string>;
+  threads: Record<string, ChatMessage[]>;
+}
 
 export type DemoVariant = "university" | "work";
 
@@ -334,7 +352,7 @@ function buildUniversityFixtures(appearance: Appearance, todayIso: string, nowMs
 
   return createCollection({
     activeId: "demo-uni",
-    profileName: "Maya Lin",
+    profileName: "Nadia Lin",
     progress: "STREAKS",
     achievements: true,
     timetables: [
@@ -457,7 +475,7 @@ function buildWorkFixtures(appearance: Appearance, todayIso: string, nowMs: numb
 
   return createCollection({
     activeId: "demo-work",
-    profileName: "Maya Lin",
+    profileName: "Nadia Lin",
     progress: "STREAKS",
     achievements: true,
     timetables: [
@@ -476,4 +494,237 @@ export function buildDemoCollection(config: DemoConfig, now?: Date): TimetableCo
   return config.variant === "work"
     ? buildWorkFixtures(appearance, todayIso, nowMs)
     : buildUniversityFixtures(appearance, todayIso, nowMs);
+}
+
+export function buildDemoSocialBundle(variant: DemoVariant = "university", now?: Date): DemoSocialBundle {
+  const effectiveNow = now ?? getNow();
+  const heroMs = effectiveNow.getTime();
+  const isWork = variant === "work";
+  const groupName = isWork ? "Product Design Pod" : "Studio Squad";
+  const coffeePin: MeetupPin = {
+    id: "showcase_pin_coffee",
+    name: isWork ? "Roastery Espresso Bar" : "Campus Coffee Lab",
+    detail: isWork ? "North Mezzanine · Quiet booth" : "Student Union · Ground Floor",
+    latitude: 51.5246,
+    longitude: -0.1340,
+    iconKey: "coffee",
+    untilEpochMs: heroMs + 215 * 60_000,
+    note: isWork ? "Quick coffee sync before afternoon design review" : "Free 12:30–14:00 today — saving a table!",
+    spanStartMin: 750,
+    spanEndMin: 840,
+    kind: "meetup",
+  };
+  const quadPin: MeetupPin = {
+    id: "showcase_pin_quad",
+    name: isWork ? "Canal Terrace Walk" : "Main Quad Lawn",
+    detail: isWork ? "South Exit · 15 min loop" : "Central Courtyard · Benches",
+    latitude: 51.5241,
+    longitude: -0.1329,
+    iconKey: "walk",
+    untilEpochMs: heroMs + 185 * 60_000,
+    note: isWork ? "Fresh air lap after standup" : "Or we can sit outside if the sun holds!",
+    spanStartMin: 750,
+    spanEndMin: 810,
+    kind: "meetup",
+  };
+
+  const samiraDmId = dmThreadId(DEMO_OWNER_ACCOUNT_ID, DEMO_SAMIRA_ACCOUNT_ID);
+  const leoDmId = dmThreadId(DEMO_OWNER_ACCOUNT_ID, DEMO_LEO_ACCOUNT_ID);
+
+  const friends: FriendsSnapshot = {
+    friends: [
+      {
+        accountId: DEMO_SAMIRA_ACCOUNT_ID,
+        profile: { name: "Samira Patel", level: 4, achievements: 8, link: null },
+        handle: "samira",
+        displayName: "Samira Patel",
+        identityPub: "demo-pub-samira",
+      },
+      {
+        accountId: DEMO_LEO_ACCOUNT_ID,
+        profile: { name: "Leo Chen", level: 3, achievements: 6, link: null },
+        handle: "leo",
+        displayName: "Leo Chen",
+        identityPub: "demo-pub-leo",
+      },
+    ],
+    incoming: [],
+    outgoing: [],
+  };
+
+  const groups: GroupSnapshot[] = [
+    {
+      id: DEMO_GROUP_ID,
+      name: groupName,
+      ownerId: DEMO_OWNER_ACCOUNT_ID,
+      isOwner: true,
+      rev: 4,
+      members: [
+        {
+          accountId: DEMO_OWNER_ACCOUNT_ID,
+          entry: { name: "Nadia Lin", link: null },
+          identityPub: "demo-pub-nadia",
+          handle: "nadia",
+          displayName: "Nadia Lin",
+        },
+        {
+          accountId: DEMO_SAMIRA_ACCOUNT_ID,
+          entry: { name: "Samira Patel", link: null },
+          identityPub: "demo-pub-samira",
+          handle: "samira",
+          displayName: "Samira Patel",
+        },
+        {
+          accountId: DEMO_LEO_ACCOUNT_ID,
+          entry: { name: "Leo Chen", link: null },
+          identityPub: "demo-pub-leo",
+          handle: "leo",
+          displayName: "Leo Chen",
+        },
+      ],
+    },
+  ];
+
+  const groupMessages: ChatMessage[] = [
+    {
+      id: "sq_msg_1",
+      threadId: DEMO_GROUP_ID,
+      senderId: DEMO_SAMIRA_ACCOUNT_ID,
+      createdAt: heroMs - 22 * 60_000,
+      payload: {
+        v: 1,
+        type: "pin",
+        text: isWork
+          ? "Free 12:30–14:00 today — grabbing a booth at Roastery Espresso Bar!"
+          : "Free 12:30–14:00 today — saving a table at Campus Coffee Lab!",
+        pin: coffeePin,
+      },
+    },
+    {
+      id: "sq_msg_2",
+      threadId: DEMO_GROUP_ID,
+      senderId: DEMO_OWNER_ACCOUNT_ID,
+      createdAt: heroMs - 18 * 60_000,
+      payload: {
+        v: 1,
+        type: "rsvp",
+        text: "",
+        replyToPinId: coffeePin.id,
+        rsvp: "going",
+      },
+    },
+    {
+      id: "sq_msg_3",
+      threadId: DEMO_GROUP_ID,
+      senderId: DEMO_LEO_ACCOUNT_ID,
+      createdAt: heroMs - 14 * 60_000,
+      payload: {
+        v: 1,
+        type: "text",
+        text: isWork
+          ? "Count me in for the first hour — I have User Research at 13:30."
+          : "Count me in for the first hour — I have DES 110 at 13:30.",
+      },
+    },
+    {
+      id: "sq_msg_4",
+      threadId: DEMO_GROUP_ID,
+      senderId: DEMO_LEO_ACCOUNT_ID,
+      createdAt: heroMs - 11 * 60_000,
+      payload: {
+        v: 1,
+        type: "rsvp",
+        text: "",
+        replyToPinId: coffeePin.id,
+        rsvp: "going",
+      },
+    },
+    {
+      id: "sq_msg_5",
+      threadId: DEMO_GROUP_ID,
+      senderId: DEMO_LEO_ACCOUNT_ID,
+      createdAt: heroMs - 8 * 60_000,
+      payload: {
+        v: 1,
+        type: "pin",
+        text: isWork
+          ? "Or we can take a quick Canal Terrace Walk if it stays sunny!"
+          : "Or we can sit outside on Main Quad Lawn if the sun holds!",
+        pin: quadPin,
+      },
+    },
+    {
+      id: "sq_msg_6",
+      threadId: DEMO_GROUP_ID,
+      senderId: DEMO_OWNER_ACCOUNT_ID,
+      createdAt: heroMs - 4 * 60_000,
+      payload: {
+        v: 1,
+        type: "text",
+        text: isWork
+          ? "See you both at 12:30 right after design review wraps!"
+          : "See you both at 12:30 right after Prof. Chen wraps up!",
+      },
+    },
+  ];
+
+  const samiraDmMessages: ChatMessage[] = [
+    {
+      id: "sam_dm_1",
+      threadId: samiraDmId,
+      senderId: DEMO_SAMIRA_ACCOUNT_ID,
+      createdAt: heroMs - 20 * 60_000,
+      payload: {
+        v: 1,
+        type: "pin",
+        text: `Meet at ${coffeePin.name} during our 12:30–14:00 free?`,
+        pin: { ...coffeePin, id: "showcase_pin_coffee_dm" },
+      },
+    },
+    {
+      id: "sam_dm_2",
+      threadId: samiraDmId,
+      senderId: DEMO_OWNER_ACCOUNT_ID,
+      createdAt: heroMs - 15 * 60_000,
+      payload: {
+        v: 1,
+        type: "rsvp",
+        text: "",
+        replyToPinId: "showcase_pin_coffee_dm",
+        rsvp: "going",
+      },
+    },
+  ];
+
+  const leoDmMessages: ChatMessage[] = [
+    {
+      id: "leo_dm_1",
+      threadId: leoDmId,
+      senderId: DEMO_LEO_ACCOUNT_ID,
+      createdAt: heroMs - 10 * 60_000,
+      payload: {
+        v: 1,
+        type: "pin",
+        text: `Hanging out at ${quadPin.name} 12:30–13:30!`,
+        pin: { ...quadPin, id: "showcase_pin_quad_dm" },
+      },
+    },
+  ];
+
+  return {
+    accountId: DEMO_OWNER_ACCOUNT_ID,
+    handle: "nadia",
+    friends,
+    groups,
+    memberNames: {
+      [DEMO_OWNER_ACCOUNT_ID]: "Nadia Lin",
+      [DEMO_SAMIRA_ACCOUNT_ID]: "Samira Patel",
+      [DEMO_LEO_ACCOUNT_ID]: "Leo Chen",
+    },
+    threads: {
+      [DEMO_GROUP_ID]: groupMessages,
+      [samiraDmId]: samiraDmMessages,
+      [leoDmId]: leoDmMessages,
+    },
+  };
 }

@@ -57,6 +57,7 @@ import {
 import { runKeyExchange } from "../services/keyExchange";
 import { useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
+import { buildDemoSocialBundle } from "../demo/demoMode";
 
 interface FriendsScreenProps {
   navigate: (to: string) => void;
@@ -86,8 +87,14 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
     }
   };
   const shareTimetableLabelId = useId();
-  const { collection, refreshFromDb, remove, select, info } = useTempoStore();
-  const { accountId, vaultKey, syncNow } = useAccountStore();
+  const { collection, demoMode, demoVariant, refreshFromDb, remove, select, info } = useTempoStore();
+  const { accountId: storeAccountId, vaultKey: storeVaultKey, syncNow } = useAccountStore();
+  const demoSocial = useMemo(
+    () => (demoMode ? buildDemoSocialBundle(demoVariant ?? "university") : null),
+    [demoMode, demoVariant],
+  );
+  const accountId = demoSocial ? demoSocial.accountId : storeAccountId;
+  const vaultKey = demoSocial ? "demo-vault-key" : storeVaultKey;
 
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -200,6 +207,14 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
   };
 
   useEffect(() => {
+    if (demoSocial) {
+      setFriendsSnap(demoSocial.friends);
+      setGroups(demoSocial.groups);
+      setMyHandleState(demoSocial.handle);
+      setHandleInput(demoSocial.handle);
+      setSharedTableId(collection?.activeId ?? null);
+      return;
+    }
     let cancelled = false;
     void ShareStore.followed()
       .then((followed) => {
@@ -212,7 +227,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
     return () => {
       cancelled = true;
     };
-  }, [accountId, vaultKey]);
+  }, [demoSocial, collection?.activeId, accountId, vaultKey]);
 
   // 350ms debounced handle lookup
   useEffect(() => {
