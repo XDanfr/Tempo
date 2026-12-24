@@ -15,6 +15,15 @@ export interface ResolvedFloatingLayer {
   style: FloatingLayerSpec["style"];
 }
 
+export type LiveWebView =
+  | "now"
+  | "timetable-day"
+  | "timetable-week"
+  | "meetups"
+  | "chat"
+  | "groups"
+  | "compare";
+
 export interface ResolvedReelScene {
   id: string;
   kind: "intro" | "showcase" | "split" | "outro";
@@ -25,6 +34,12 @@ export interface ResolvedReelScene {
   deviceFrame: "phone" | "desktop" | "android" | "none";
   primaryImageUrl?: string;
   secondaryImageUrl?: string;
+  /** Native 1:1 Tempo Web screen to render inside the primary device frame (replaces static Web screenshots) */
+  liveView?: LiveWebView;
+  /** Native 1:1 Tempo Web screen to render inside the secondary device frame in split scenes */
+  secondaryLiveView?: LiveWebView;
+  /** Hides the Web-only "Check in" button when framing Android-style views */
+  hideCheckInButton?: boolean;
   layers: ResolvedFloatingLayer[];
   morph: ReelSceneSpec["morph"];
   theme: StudioTheme;

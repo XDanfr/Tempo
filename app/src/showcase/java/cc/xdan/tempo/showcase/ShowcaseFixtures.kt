@@ -42,9 +42,9 @@ object ShowcaseFixtures {
     const val TERM_START = "2026-09-21"
     const val TERM_END = "2026-12-18"
 
-    const val OWNER_ACCOUNT_ID = "showcase_maya"
-    const val OWNER_NAME = "Maya Lin"
-    const val OWNER_HANDLE = "maya"
+    const val OWNER_ACCOUNT_ID = "showcase_nadia"
+    const val OWNER_NAME = "Nadia Lin"
+    const val OWNER_HANDLE = "nadia"
     const val PRIMARY_TIMETABLE_ID = "showcase_uni_autumn"
     const val PRIMARY_TIMETABLE_NAME = "University — Autumn"
 
@@ -342,7 +342,7 @@ object ShowcaseFixtures {
         return result.sortedBy { it.date }
     }
 
-    /** Samira Patel: free 12:30–14:00 on Wednesday (matching Maya's 12:30–14:00 free window). */
+    /** Samira Patel: free 12:30–14:00 on Wednesday (matching Nadia's 12:30–14:00 free window). */
     private fun buildSamiraTimetable(appearance: Appearance): Timetable = Timetable(
         name = "$SAMIRA_NAME · Autumn",
         onboarded = true,
@@ -367,7 +367,7 @@ object ShowcaseFixtures {
         person = SAMIRA_NAME,
     )
 
-    /** Leo Chen: free 12:30–13:30 on Wednesday (overlapping Maya & Samira's 12:30–13:30 window). */
+    /** Leo Chen: free 12:30–13:30 on Wednesday (overlapping Nadia & Samira's 12:30–13:30 window). */
     private fun buildLeoTimetable(appearance: Appearance): Timetable = Timetable(
         name = "$LEO_NAME · Autumn",
         onboarded = true,

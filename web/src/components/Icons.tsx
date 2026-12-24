@@ -443,20 +443,87 @@ export function SpinningShapeBadge({
   );
 }
 
+function buildWavyCircularPaths(
+  size: number,
+  stroke: number,
+  clamped: number,
+  amplitude?: number,
+  wavelength?: number,
+  phase = 0,
+): { activePath: string | null; trackPath: string | null; fullTrack: boolean; baseRadius: number } {
+  const center = size / 2;
+  const amp = Math.max(1.2, Math.min(stroke * 0.58, amplitude ?? size * 0.036));
+  const waveLen = Math.max(stroke * 2.8, wavelength ?? size * 0.24);
+  const baseRadius = Math.max(8, center - stroke / 2 - amp - 1);
+  const sweepDeg = 360 * clamped;
+  const gapDeg = Math.max(5, Math.min(24, ((stroke + 3.5) / baseRadius) * (180 / Math.PI)));
+
+  let activePath: string | null = null;
+  if (sweepDeg > 1) {
+    const steps = Math.max(24, Math.round(sweepDeg * 1.1));
+    const parts: string[] = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const angleRad = ((-90 + sweepDeg * t) * Math.PI) / 180;
+      const arcLen = ((sweepDeg * t * Math.PI) / 180) * baseRadius;
+      const edgeNorm = Math.min(1, t / 0.14, (1 - t) / 0.14);
+      const edgeTaper = edgeNorm * edgeNorm * (3 - 2 * edgeNorm);
+      const r = baseRadius + amp * edgeTaper * Math.sin((arcLen * 2 * Math.PI) / waveLen + phase);
+      const x = center + r * Math.cos(angleRad);
+      const y = center + r * Math.sin(angleRad);
+      parts.push(`${i === 0 ? "M" : "L"}${x.toFixed(2)} ${y.toFixed(2)}`);
+    }
+    activePath = parts.join(" ");
+  }
+
+  let trackPath: string | null = null;
+  let fullTrack = false;
+  if (clamped <= 0.005) {
+    fullTrack = true;
+  } else if (clamped < 0.97) {
+    const trackStartDeg = -90 + sweepDeg + gapDeg;
+    const trackSweepDeg = Math.max(0, 360 - (sweepDeg + gapDeg * 2));
+    if (trackSweepDeg > 2) {
+      const startRad = (trackStartDeg * Math.PI) / 180;
+      const endRad = ((trackStartDeg + trackSweepDeg) * Math.PI) / 180;
+      const sx = center + baseRadius * Math.cos(startRad);
+      const sy = center + baseRadius * Math.sin(startRad);
+      const ex = center + baseRadius * Math.cos(endRad);
+      const ey = center + baseRadius * Math.sin(endRad);
+      const largeArc = trackSweepDeg > 180 ? 1 : 0;
+      trackPath = `M${sx.toFixed(2)} ${sy.toFixed(2)} A${baseRadius.toFixed(2)} ${baseRadius.toFixed(2)} 0 ${largeArc} 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`;
+    }
+  }
+
+  return { activePath, trackPath, fullTrack, baseRadius };
+}
+
 export function CircularProgressRing({
   progress,
   size = 64,
   stroke = 4.5,
+  amplitude,
+  wavelength,
+  phase = 0,
   children,
 }: {
   progress: number;
   size?: number;
   stroke?: number;
+  amplitude?: number;
+  wavelength?: number;
+  phase?: number;
   children?: ReactNode;
 }) {
   const clamped = Math.max(0, Math.min(1, progress));
-  const r = (size - stroke) / 2;
-  const c = 2 * Math.PI * r;
+  const { activePath, trackPath, fullTrack, baseRadius } = buildWavyCircularPaths(
+    size,
+    stroke,
+    clamped,
+    amplitude,
+    wavelength,
+    phase,
+  );
   return (
     <span
       style={{
@@ -469,19 +536,37 @@ export function CircularProgressRing({
         flexShrink: 0,
       }}
     >
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true" style={{ transform: "rotate(-90deg)" }}>
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="currentColor" strokeOpacity={0.22} strokeWidth={stroke} />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={c * (1 - clamped)}
-        />
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
+        {fullTrack ? (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={baseRadius}
+            fill="none"
+            stroke="currentColor"
+            strokeOpacity={0.22}
+            strokeWidth={stroke}
+          />
+        ) : trackPath ? (
+          <path
+            d={trackPath}
+            fill="none"
+            stroke="currentColor"
+            strokeOpacity={0.22}
+            strokeWidth={stroke}
+            strokeLinecap="round"
+          />
+        ) : null}
+        {activePath && (
+          <path
+            d={activePath}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
       </svg>
       <span
         style={{

@@ -118,9 +118,9 @@ class ExportCoreAndSocialCardsTest {
 
     @Test
     fun localQrMatrixEncodesHandleUrlWithValidStructure() {
-        val shortUrl = "https://tempo.xdan.cc/@maya"
+        val shortUrl = "https://tempo.xdan.cc/@nadia"
         val matrix = encodeQrMatrix(shortUrl)
-        assertEquals(29, matrix.size) // Version 3 (29x29) for 27 bytes at ECC M (v2 max is 26)
+        assertEquals(29, matrix.size) // Version 3 (29x29) for 28 bytes at ECC M (v2 max is 26)
         // Top-left finder center 3x3 dark block + outer ring
         assertTrue(matrix[3, 3])
         assertTrue(matrix[0, 0])
@@ -146,7 +146,7 @@ class ExportCoreAndSocialCardsTest {
         val lightPalette = imagePalette(presetColorScheme(ThemePreset.FOREST, false))
         val darkPalette = imagePalette(presetColorScheme(ThemePreset.OCEAN, true))
 
-        val handlePng = renderHandleStoryPng(context, "maya", lightPalette)
+        val handlePng = renderHandleStoryPng(context, "nadia", lightPalette)
         assertEquals(STORY_WIDTH_PX, handlePng.width)
         assertEquals(STORY_HEIGHT_PX, handlePng.height)
 

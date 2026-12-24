@@ -100,7 +100,7 @@ class ShowcaseLaunchTest {
         val controller = launchShowcase("NOW")
         try {
             composeRule.waitUntil(timeoutMillis = 10_000L) {
-                composeRule.onAllNodesWithText("Maya Lin", substring = true).fetchSemanticsNodes().isNotEmpty() ||
+                composeRule.onAllNodesWithText("Nadia Lin", substring = true).fetchSemanticsNodes().isNotEmpty() ||
                     composeRule.onAllNodesWithText("CS 201", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
             composeRule.onAllNodesWithText("CS 201", substring = true).onFirst().assertExists()
@@ -145,11 +145,11 @@ class ShowcaseLaunchTest {
         val controller = launchShowcase("YOU")
         try {
             composeRule.waitUntil(timeoutMillis = 10_000L) {
-                composeRule.onAllNodesWithText("Maya Lin").fetchSemanticsNodes().isNotEmpty() &&
-                    composeRule.onAllNodesWithText("@maya", substring = true).fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("Nadia Lin").fetchSemanticsNodes().isNotEmpty() &&
+                    composeRule.onAllNodesWithText("@nadia", substring = true).fetchSemanticsNodes().isNotEmpty()
             }
-            composeRule.onNodeWithText("Maya Lin").assertExists()
-            composeRule.onAllNodesWithText("@maya", substring = true).onFirst().assertExists()
+            composeRule.onNodeWithText("Nadia Lin").assertExists()
+            composeRule.onAllNodesWithText("@nadia", substring = true).onFirst().assertExists()
             captureIfDirAvailable("showcase_you.png")
         } finally {
             controller.pause().stop().destroy()

@@ -160,6 +160,12 @@ export const ReelSceneSchema = z.object({
   badge: z.string().max(48).optional(),
   captureId: z.string().optional(),
   secondaryCaptureId: z.string().optional(),
+  /** Optional native Tempo Web view to render directly inside the Remotion device frame (auto-inferred from Web captures) */
+  liveView: WebViewSchema.optional(),
+  /** Optional secondary native Tempo Web view for split scenes (auto-inferred from secondary Web captures) */
+  secondaryLiveView: WebViewSchema.optional(),
+  /** Hide the Web-only "Check in" button when framing Android-style views (auto-enabled when deviceFrame === "android") */
+  hideCheckInButton: z.boolean().optional(),
   layers: z.array(FloatingLayerSchema).max(4).optional(),
   /** Optional live Tempo UI component state morph rendered directly in Remotion */
   morph: ReelMorphSchema.default("none"),

@@ -1,4 +1,5 @@
 import React from "react";
+import { M3eButton } from "@m3e/react/button";
 import { interpolate, spring } from "remotion";
 import {
   CheckIcon,
@@ -22,6 +23,8 @@ export interface MorphingNowCardProps {
   pulse: number;
   theme: StudioTheme;
   width?: number;
+  /** Hide the Web-only "Check in" button when framing Android-style views */
+  hideCheckInButton?: boolean;
 }
 
 const CONFETTI_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315];
@@ -45,6 +48,7 @@ export const MorphingNowCard: React.FC<MorphingNowCardProps> = ({
   pulse,
   theme,
   width = 500,
+  hideCheckInButton = false,
 }) => {
   const { roles, dark, feel } = theme;
   const motion = resolveMotionTokens(feel);
@@ -298,7 +302,12 @@ export const MorphingNowCard: React.FC<MorphingNowCardProps> = ({
               transform: `scale(${activeDialScale}) rotate(${interpolate(morphEffects, [0, 1], [0, 35])}deg)`,
             }}
           >
-            <CircularProgressRing progress={classProgress} size={88} stroke={6}>
+            <CircularProgressRing
+              progress={classProgress}
+              size={88}
+              stroke={6}
+              phase={localFrame * 0.14}
+            >
               <span
                 style={{
                   display: "flex",
@@ -461,32 +470,39 @@ export const MorphingNowCard: React.FC<MorphingNowCardProps> = ({
           <span>day streak</span>
         </div>
 
-        {/* Morphing action pill: Check in -> Checked in */}
-        <div
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: 7,
-            padding: "9px 18px",
-            borderRadius: interpolate(morphEffects, [0, 1], [16, 9999]),
-            background: actionPillBg,
-            color: actionPillFg,
-            fontSize: 16,
-            fontWeight: 700,
-          }}
-        >
-          {morphEffects >= 0.45 && (
-            <span
-              style={{
-                display: "inline-flex",
-                transform: `scale(${Math.max(0.2, badgePop)})`,
-              }}
+        {/* Morphing real @m3e/react M3eButton: Check in -> Checked in (hidden in Android framing mode) */}
+        {!hideCheckInButton && (
+          <div
+            style={{
+              display: "inline-flex",
+              transform: `scale(${pressDip * (1 + Math.sin(Math.min(1, badgePop) * Math.PI) * 0.06)})`,
+              ["--md-sys-color-primary" as string]: actionPillBg,
+              ["--md-sys-color-on-primary" as string]: actionPillFg,
+              ["--md-sys-color-secondary-container" as string]: actionPillBg,
+              ["--md-sys-color-on-secondary-container" as string]: actionPillFg,
+            }}
+          >
+            <M3eButton
+              variant={morphEffects < 0.45 ? "tonal" : "filled"}
+              shape={morphEffects < 0.45 ? "square" : "rounded"}
+              size="small"
+              style={{ fontWeight: 700, fontSize: 15 }}
             >
-              <CheckIcon size={17} />
-            </span>
-          )}
-          <span>{morphEffects < 0.45 ? "Check in" : "Checked in"}</span>
-        </div>
+              {morphEffects >= 0.45 && (
+                <span
+                  slot="icon"
+                  style={{
+                    display: "inline-flex",
+                    transform: `scale(${Math.max(0.2, badgePop)})`,
+                  }}
+                >
+                  <CheckIcon size={17} />
+                </span>
+              )}
+              {morphEffects < 0.45 ? "Check in" : "Checked in"}
+            </M3eButton>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -23,6 +23,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@m3e/react": "^2.16.0",
+    "@m3e/web": "^2.16.0",
     "@remotion/bundler": "^4.0.286",
     "@remotion/renderer": "^4.0.286",
     "playwright": "^1.52.0",

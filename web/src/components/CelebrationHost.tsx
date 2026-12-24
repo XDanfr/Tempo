@@ -47,14 +47,15 @@ function XpFill({ from, to }: { from: number; to: number }) {
         <strong>{t("wy_xp_gained", { xp: to - from })}</strong>
         <span>{t("profile_level", { level: target.level })}</span>
       </div>
-      <svg className="tempo-xp-wave" viewBox="0 0 240 10" preserveAspectRatio="none" aria-hidden="true">
-        <line x1="5" y1="5" x2="235" y2="5" className="track" />
+      <svg className="tempo-xp-wave" viewBox="0 0 240 12" preserveAspectRatio="none" aria-hidden="true">
+        <line x1="6" y1="6" x2="234" y2="6" className="track" />
         <path
           className="bar"
-          d={Array.from({ length: 23 }, (_, i) => `${i === 0 ? "M5 5" : ""} q2.5 -4 5 0 t5 0`).join(" ")}
+          d={Array.from({ length: 6 }, (_, i) => `${i === 0 ? "M6 6" : ""} q9.5 -3.6 19 0 t19 0`).join(" ")}
           pathLength={1}
           strokeDasharray={`${fill} 1`}
         />
+        {fill < 0.96 && <circle cx="234" cy="6" r="1.8" fill="var(--md-sys-color-on-primary-container)" />}
       </svg>
       <small>
         {t("wy_xp_to_next_level", { left, level: target.level + 1 })}

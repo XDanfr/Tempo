@@ -234,7 +234,7 @@ describe("screens/MeetupsScreen", () => {
         rev: 1,
         members: [
           { accountId: "acc-me", entry: { name: "Dan", link: null }, identityPub: null, handle: null, displayName: null },
-          { accountId: "acc-maya", entry: { name: "Maya", link: null }, identityPub: null, handle: null, displayName: null },
+          { accountId: "acc-nadia", entry: { name: "Nadia", link: null }, identityPub: null, handle: null, displayName: null },
         ],
       },
     ]);
@@ -244,7 +244,7 @@ describe("screens/MeetupsScreen", () => {
       {
         id: "m-1",
         threadId: "grp-1",
-        senderId: "acc-maya",
+        senderId: "acc-nadia",
         createdAt: Date.now() - 20_000,
         payload: { v: 1, type: "text", text: "Grabbed a table!" },
       },
@@ -286,7 +286,7 @@ describe("screens/MeetupsScreen", () => {
       {
         id: "m-2",
         threadId: "grp-1",
-        senderId: "acc-maya",
+        senderId: "acc-nadia",
         createdAt: Date.now() - 5_000,
         payload: { v: 1, type: "text", text: "New incoming message" },
       },

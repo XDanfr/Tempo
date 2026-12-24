@@ -103,4 +103,39 @@ describe("M3E motion tokens, Oklab transitions, and SVG shape morphing", () => {
     expect(manifest.reel?.scenes[1].morph).toBe("meetup-rsvp");
     expect(manifest.reel?.scenes[2].morph).toBe("none");
   });
+
+  it("validates native liveView, secondaryLiveView, and hideCheckInButton options for Android framing", () => {
+    const manifest = parseManifestContent(
+      JSON.stringify({
+        id: "native-live-test",
+        title: "Native Live Test",
+        reel: {
+          scenes: [
+            {
+              id: "android-now",
+              headline: "Android Now screen",
+              liveView: "now",
+              deviceFrame: "android",
+              hideCheckInButton: true,
+              morph: "now-checkin",
+            },
+            {
+              id: "web-split",
+              kind: "split",
+              headline: "Desktop & mobile",
+              liveView: "timetable-week",
+              secondaryLiveView: "timetable-day",
+              deviceFrame: "desktop",
+            },
+          ],
+        },
+      }),
+      "json",
+    );
+
+    expect(manifest.reel?.scenes[0].liveView).toBe("now");
+    expect(manifest.reel?.scenes[0].hideCheckInButton).toBe(true);
+    expect(manifest.reel?.scenes[1].liveView).toBe("timetable-week");
+    expect(manifest.reel?.scenes[1].secondaryLiveView).toBe("timetable-day");
+  });
 });

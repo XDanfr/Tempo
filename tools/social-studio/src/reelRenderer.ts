@@ -60,9 +60,19 @@ export async function renderReelVideo(
       audioUrl = `${server.url}/${audioName}`;
     }
 
+    const captureSpecMap = new Map(manifest.captures.map((cap) => [cap.id, cap]));
     const beatGrid = computeBeatGrid(reel.scenes, reel.bpm, reel.fps, reel.beatsPerScene);
     const resolvedScenes: ResolvedReelScene[] = reel.scenes.map((scene, idx) => {
       const timing = beatGrid.scenes[idx];
+      const primaryCap = scene.captureId ? captureSpecMap.get(scene.captureId) : undefined;
+      const secondaryCap = scene.secondaryCaptureId
+        ? captureSpecMap.get(scene.secondaryCaptureId)
+        : undefined;
+      const liveView =
+        scene.liveView ?? (primaryCap?.source === "web" ? primaryCap.view : undefined);
+      const secondaryLiveView =
+        scene.secondaryLiveView ?? (secondaryCap?.source === "web" ? secondaryCap.view : undefined);
+      const hideCheckInButton = scene.hideCheckInButton ?? scene.deviceFrame === "android";
       const layers = (scene.layers ?? [])
         .map((layer) => {
           const imageUrl = captureUrlMap.get(layer.captureId);
@@ -91,6 +101,9 @@ export async function renderReelVideo(
         deviceFrame: scene.deviceFrame,
         primaryImageUrl: scene.captureId ? captureUrlMap.get(scene.captureId) : undefined,
         secondaryImageUrl: scene.secondaryCaptureId ? captureUrlMap.get(scene.secondaryCaptureId) : undefined,
+        liveView,
+        secondaryLiveView,
+        hideCheckInButton,
         layers,
         morph: scene.morph ?? "none",
         theme: resolveStudioTheme(scene.theme ?? manifest.theme, scene.mode ?? manifest.mode, manifest.feel),
@@ -115,7 +128,16 @@ export async function renderReelVideo(
 
     const serveUrl = await bundle({
       entryPoint,
-      webpackOverride: (config) => config,
+      webpackOverride: (config) => ({
+        ...config,
+        resolve: {
+          ...config.resolve,
+          alias: {
+            ...(config.resolve?.alias ?? {}),
+            "/fonts/outfit-variable.woff2": OUTFIT_FONT_PATH,
+          },
+        },
+      }),
     });
 
     const composition = await selectComposition({

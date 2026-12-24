@@ -1,4 +1,5 @@
 import React from "react";
+import { M3eButton } from "@m3e/react/button";
 import { interpolate, spring } from "remotion";
 import {
   CheckIcon,
@@ -25,7 +26,7 @@ export interface MorphingMeetupCardProps {
  * Smoothly morphs a Meet-up Pin card from an open invite into a confirmed RSVP:
  * - Surface Oklab-shifts from `surfaceContainerHigh` to `tertiaryContainer`
  * - Corner radius morphs (`26px -> 36px`)
- * - Avatar stack expands (`Maya, Samira` -> `Maya, Samira, Leo`) and count rolls `2 -> 3 going`
+ * - Avatar stack expands (`Nadia, Samira` -> `Nadia, Samira, Leo`) and count rolls `2 -> 3 going`
  * - Action pill morphs from `RSVP` to `Going` with popping checkmark
  */
 export const MorphingMeetupCard: React.FC<MorphingMeetupCardProps> = ({
@@ -81,7 +82,7 @@ export const MorphingMeetupCard: React.FC<MorphingMeetupCardProps> = ({
     ? "0 28px 66px rgba(0, 0, 0, 0.56), 0 8px 22px rgba(0, 0, 0, 0.34)"
     : "0 24px 56px rgba(15, 24, 18, 0.2), 0 8px 18px rgba(15, 24, 18, 0.1)";
 
-  const names = morphEffects < 0.45 ? ["Maya", "Samira"] : ["Maya", "Samira", "Leo"];
+  const names = morphEffects < 0.45 ? ["Nadia", "Samira"] : ["Nadia", "Samira", "Leo"];
 
   return (
     <div
@@ -167,23 +168,26 @@ export const MorphingMeetupCard: React.FC<MorphingMeetupCardProps> = ({
         <div
           style={{
             display: "inline-flex",
-            alignItems: "center",
-            gap: 6,
-            padding: "8px 18px",
-            borderRadius: interpolate(morphEffects, [0, 1], [14, 9999]),
-            background: pillBg,
-            color: pillFg,
-            fontSize: 15,
-            fontWeight: 700,
-            transform: `scale(${1 + Math.sin(Math.min(1, rsvpPop) * Math.PI) * 0.09})`,
+            transform: `scale(${pressDip * (1 + Math.sin(Math.min(1, rsvpPop) * Math.PI) * 0.08)})`,
+            ["--md-sys-color-primary" as string]: pillBg,
+            ["--md-sys-color-on-primary" as string]: pillFg,
+            ["--md-sys-color-secondary-container" as string]: pillBg,
+            ["--md-sys-color-on-secondary-container" as string]: pillFg,
           }}
         >
-          {morphEffects >= 0.45 && (
-            <span style={{ display: "inline-flex", transform: `scale(${Math.max(0.2, rsvpPop)})` }}>
-              <CheckIcon size={16} />
-            </span>
-          )}
-          <span>{morphEffects < 0.45 ? "RSVP" : "Going"}</span>
+          <M3eButton
+            variant={morphEffects < 0.45 ? "filled" : "tonal"}
+            shape={morphEffects < 0.45 ? "square" : "rounded"}
+            size="small"
+            style={{ fontWeight: 700, fontSize: 15 }}
+          >
+            {morphEffects >= 0.45 && (
+              <span slot="icon" style={{ display: "inline-flex", transform: `scale(${Math.max(0.2, rsvpPop)})` }}>
+                <CheckIcon size={16} />
+              </span>
+            )}
+            {morphEffects < 0.45 ? "RSVP" : "Going"}
+          </M3eButton>
         </div>
       </div>
     </div>

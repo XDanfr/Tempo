@@ -22,7 +22,7 @@ import type { ChatMessage, MeetupPin } from "../services/chat";
 import { dmThreadId } from "../services/chat";
 import type { FriendsSnapshot, GroupSnapshot } from "../services/social";
 
-export const DEMO_OWNER_ACCOUNT_ID = "showcase_maya";
+export const DEMO_OWNER_ACCOUNT_ID = "showcase_nadia";
 export const DEMO_SAMIRA_ACCOUNT_ID = "showcase_samira";
 export const DEMO_LEO_ACCOUNT_ID = "showcase_leo";
 export const DEMO_GROUP_ID = "showcase_studio_squad";
@@ -352,7 +352,7 @@ function buildUniversityFixtures(appearance: Appearance, todayIso: string, nowMs
 
   return createCollection({
     activeId: "demo-uni",
-    profileName: "Maya Lin",
+    profileName: "Nadia Lin",
     progress: "STREAKS",
     achievements: true,
     timetables: [
@@ -475,7 +475,7 @@ function buildWorkFixtures(appearance: Appearance, todayIso: string, nowMs: numb
 
   return createCollection({
     activeId: "demo-work",
-    profileName: "Maya Lin",
+    profileName: "Nadia Lin",
     progress: "STREAKS",
     achievements: true,
     timetables: [
@@ -562,10 +562,10 @@ export function buildDemoSocialBundle(variant: DemoVariant = "university", now?:
       members: [
         {
           accountId: DEMO_OWNER_ACCOUNT_ID,
-          entry: { name: "Maya Lin", link: null },
-          identityPub: "demo-pub-maya",
-          handle: "maya",
-          displayName: "Maya Lin",
+          entry: { name: "Nadia Lin", link: null },
+          identityPub: "demo-pub-nadia",
+          handle: "nadia",
+          displayName: "Nadia Lin",
         },
         {
           accountId: DEMO_SAMIRA_ACCOUNT_ID,
@@ -713,11 +713,11 @@ export function buildDemoSocialBundle(variant: DemoVariant = "university", now?:
 
   return {
     accountId: DEMO_OWNER_ACCOUNT_ID,
-    handle: "maya",
+    handle: "nadia",
     friends,
     groups,
     memberNames: {
-      [DEMO_OWNER_ACCOUNT_ID]: "Maya Lin",
+      [DEMO_OWNER_ACCOUNT_ID]: "Nadia Lin",
       [DEMO_SAMIRA_ACCOUNT_ID]: "Samira Patel",
       [DEMO_LEO_ACCOUNT_ID]: "Leo Chen",
     },

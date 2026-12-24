@@ -39,8 +39,8 @@ class ShowcaseFixturesTest {
         assertEquals("2026-09-21", timetable.cycle.anchorDate)
         assertEquals(5, timetable.subjects.size)
         assertEquals(ProgressMode.STREAKS, bundle.session.collection.progress)
-        assertEquals("Maya Lin", bundle.session.collection.profileName)
-        assertEquals("maya", bundle.session.handle)
+        assertEquals("Nadia Lin", bundle.session.collection.profileName)
+        assertEquals("nadia", bundle.session.handle)
 
         val blocks = ScheduleResolver.resolve(timetable, wednesday)
         val currentAt1025 = ScheduleResolver.current(blocks, 10 * 60 + 25)
@@ -94,7 +94,7 @@ class ShowcaseFixturesTest {
         TempoClock.setFixed(hero, zone)
         val bundle = ShowcaseFixtures.build(heroTime = hero, zone = zone)
         val collection = bundle.session.collection
-        val maya = collection.active
+        val nadia = collection.active
         val people = collection.timetables
             .filter { it.timetable.person != null }
             .map { it.timetable.person!! to it.timetable }
@@ -104,10 +104,10 @@ class ShowcaseFixturesTest {
         val samira = people.first { it.first == "Samira Patel" }
         val leo = people.first { it.first == "Leo Chen" }
 
-        val samiraShared = sharedFrees(maya, listOf(samira), wednesday)
+        val samiraShared = sharedFrees(nadia, listOf(samira), wednesday)
         assertTrue(samiraShared.any { it.time == TimeSpan(750, 840) })
 
-        val leoShared = sharedFrees(maya, listOf(leo), wednesday)
+        val leoShared = sharedFrees(nadia, listOf(leo), wednesday)
         assertTrue(leoShared.any { it.time == TimeSpan(750, 810) })
 
         val groupMessages = bundle.threads[ShowcaseFixtures.GROUP_ID].orEmpty()

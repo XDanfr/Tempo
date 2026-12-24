@@ -59,7 +59,7 @@ describe("demoMode canonical showcase fixtures", () => {
     const col = buildDemoCollection({ variant: "university", preset: "OCEAN", mode: "DARK", fixedTime: fixed });
     expect(() => validateCollection(col)).not.toThrow();
 
-    expect(col.profileName).toBe("Maya Lin");
+    expect(col.profileName).toBe("Nadia Lin");
     expect(col.progress).toBe("STREAKS");
 
     const primary = activeTimetable(col);
@@ -170,13 +170,13 @@ describe("demoMode store and IndexedDB isolation", () => {
     expect(state.selectedDate).toBe("2026-10-14");
     expect(todayIsoLocal()).toBe("2026-10-14");
     expect(currentMinuteLocal()).toBe(625);
-    expect(state.collection?.profileName).toBe("Maya Lin");
+    expect(state.collection?.profileName).toBe("Nadia Lin");
 
     // Mutate, undo, and redo strictly in memory
     await useTempoStore.getState().setProfileName("Demo Edited");
     expect(useTempoStore.getState().collection?.profileName).toBe("Demo Edited");
     await useTempoStore.getState().undo();
-    expect(useTempoStore.getState().collection?.profileName).toBe("Maya Lin");
+    expect(useTempoStore.getState().collection?.profileName).toBe("Nadia Lin");
     await useTempoStore.getState().redo();
     expect(useTempoStore.getState().collection?.profileName).toBe("Demo Edited");
 

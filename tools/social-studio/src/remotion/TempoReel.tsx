@@ -23,9 +23,10 @@ import {
   resolveMotionTokens,
 } from "../motionTokens";
 import { formatPresetLabel } from "../themeTokens";
+import { LiveSharedFreesCard, LiveTempoWebScreen } from "./LiveTempoWebScreens";
 import { MorphingMeetupCard } from "./MorphingMeetupCard";
 import { MorphingNowCard } from "./MorphingNowCard";
-import type { ResolvedFloatingLayer, ResolvedReelScene, TempoReelProps } from "./types";
+import type { LiveWebView, ResolvedFloatingLayer, ResolvedReelScene, TempoReelProps } from "./types";
 
 const TRANSITION_OVERLAP_FRAMES = 14;
 
@@ -133,12 +134,32 @@ const PersistentMorphingBgShapes: React.FC<{
 };
 
 const SceneDeviceFrame: React.FC<{
-  imageUrl: string;
+  imageUrl?: string;
+  liveView?: LiveWebView;
   frameType: ResolvedReelScene["deviceFrame"];
   theme: ResolvedReelScene["theme"];
+  localFrame: number;
+  durationInFrames: number;
+  fps: number;
+  pulse: number;
+  hideCheckInButton?: boolean;
   height?: number;
+  desktopWidth?: number;
   style?: React.CSSProperties;
-}> = ({ imageUrl, frameType, theme, height, style }) => {
+}> = ({
+  imageUrl,
+  liveView,
+  frameType,
+  theme,
+  localFrame,
+  durationInFrames,
+  fps,
+  pulse,
+  hideCheckInButton = false,
+  height,
+  desktopWidth = 840,
+  style,
+}) => {
   const { roles, shapes, dark } = theme;
   const bezelBg = dark ? "#171c18" : "#1f2421";
   const bezelBorder = dark ? "rgba(255, 255, 255, 0.14)" : "rgba(18, 26, 20, 0.16)";
@@ -157,15 +178,18 @@ const SceneDeviceFrame: React.FC<{
           ...style,
         }}
       >
-        <Img src={imageUrl} style={{ width: "100%", height: "auto", display: "block" }} />
+        {imageUrl ? <Img src={imageUrl} style={{ width: "100%", height: "auto", display: "block" }} /> : null}
       </div>
     );
   }
 
   if (frameType === "desktop") {
+    const scale = desktopWidth / 1280;
+    const scaledHeight = Math.round(800 * scale);
     return (
       <div
         style={{
+          width: desktopWidth,
           borderRadius: 24,
           background: roles.surfaceContainerHigh,
           border: `1.5px solid ${roles.outlineVariant}`,
@@ -202,12 +226,48 @@ const SceneDeviceFrame: React.FC<{
             tempo.xdan.cc
           </span>
         </div>
-        <Img src={imageUrl} style={{ width: "100%", height: "auto", display: "block" }} />
+        {liveView ? (
+          <div
+            style={{
+              width: desktopWidth,
+              height: scaledHeight,
+              position: "relative",
+              overflow: "hidden",
+              background: roles.surface,
+            }}
+          >
+            <div
+              style={{
+                width: 1280,
+                height: 800,
+                transform: `scale(${scale})`,
+                transformOrigin: "top left",
+              }}
+            >
+              <LiveTempoWebScreen
+                view={liveView}
+                viewport="desktop"
+                localFrame={localFrame}
+                durationInFrames={durationInFrames}
+                fps={fps}
+                pulse={pulse}
+                theme={theme}
+                hideCheckInButton={hideCheckInButton}
+              />
+            </div>
+          </div>
+        ) : imageUrl ? (
+          <Img src={imageUrl} style={{ width: "100%", height: "auto", display: "block" }} />
+        ) : null}
       </div>
     );
   }
 
   const targetHeight = height ?? 790;
+  const innerHeight = targetHeight - 16;
+  const innerWidth = Math.round((innerHeight * 390) / 844);
+  const mobileScale = innerWidth / 390;
+
   return (
     <div
       style={{
@@ -238,17 +298,40 @@ const SceneDeviceFrame: React.FC<{
       />
       <div
         style={{
-          height: "100%",
-          aspectRatio: "390 / 844",
+          width: innerWidth,
+          height: innerHeight,
           borderRadius: 32,
           overflow: "hidden",
           background: roles.surface,
+          position: "relative",
         }}
       >
-        <Img
-          src={imageUrl}
-          style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
-        />
+        {liveView ? (
+          <div
+            style={{
+              width: 390,
+              height: 844,
+              transform: `scale(${mobileScale})`,
+              transformOrigin: "top left",
+            }}
+          >
+            <LiveTempoWebScreen
+              view={liveView}
+              viewport="mobile"
+              localFrame={localFrame}
+              durationInFrames={durationInFrames}
+              fps={fps}
+              pulse={pulse}
+              theme={theme}
+              hideCheckInButton={hideCheckInButton}
+            />
+          </div>
+        ) : imageUrl ? (
+          <Img
+            src={imageUrl}
+            style={{ width: "100%", height: "100%", objectFit: "contain", display: "block" }}
+          />
+        ) : null}
       </div>
     </div>
   );
@@ -560,7 +643,9 @@ const ReelSceneLayer: React.FC<{
           transformOrigin: "center center",
         }}
       >
-        {scene.kind === "split" && scene.primaryImageUrl && scene.secondaryImageUrl ? (
+        {scene.kind === "split" &&
+        (scene.liveView || scene.primaryImageUrl) &&
+        (scene.secondaryLiveView || scene.secondaryImageUrl) ? (
           <div
             style={{
               position: "relative",
@@ -581,9 +666,15 @@ const ReelSceneLayer: React.FC<{
             >
               <SceneDeviceFrame
                 imageUrl={scene.primaryImageUrl}
+                liveView={scene.liveView}
                 frameType="desktop"
                 theme={scene.theme}
-                style={{ width: "100%" }}
+                localFrame={Math.max(0, localFrame)}
+                durationInFrames={scene.durationInFrames}
+                fps={fps}
+                pulse={pulse}
+                hideCheckInButton={scene.hideCheckInButton}
+                desktopWidth={836}
               />
             </div>
 
@@ -612,8 +703,14 @@ const ReelSceneLayer: React.FC<{
 
             <SceneDeviceFrame
               imageUrl={scene.secondaryImageUrl}
+              liveView={scene.secondaryLiveView}
               frameType="phone"
               theme={scene.theme}
+              localFrame={Math.max(0, localFrame)}
+              durationInFrames={scene.durationInFrames}
+              fps={fps}
+              pulse={pulse}
+              hideCheckInButton={scene.hideCheckInButton}
               height={530}
               style={{
                 position: "absolute",
@@ -624,7 +721,7 @@ const ReelSceneLayer: React.FC<{
               }}
             />
           </div>
-        ) : scene.primaryImageUrl ? (
+        ) : scene.liveView || scene.primaryImageUrl ? (
           <div
             style={{
               display: "flex",
@@ -636,10 +733,16 @@ const ReelSceneLayer: React.FC<{
           >
             <SceneDeviceFrame
               imageUrl={scene.primaryImageUrl}
+              liveView={scene.liveView}
               frameType={scene.deviceFrame}
               theme={scene.theme}
+              localFrame={Math.max(0, localFrame)}
+              durationInFrames={scene.durationInFrames}
+              fps={fps}
+              pulse={pulse}
+              hideCheckInButton={scene.hideCheckInButton}
               height={hasMorphCard ? 740 : 790}
-              style={scene.deviceFrame === "desktop" ? { width: "100%" } : undefined}
+              desktopWidth={900}
             />
           </div>
         ) : scene.layers.length === 0 && !hasMorphCard ? (
@@ -680,6 +783,7 @@ const ReelSceneLayer: React.FC<{
               pulse={pulse}
               theme={scene.theme}
               width={530}
+              hideCheckInButton={scene.hideCheckInButton}
             />
           </div>
         )}
@@ -704,8 +808,30 @@ const ReelSceneLayer: React.FC<{
           </div>
         )}
 
-        {/* Floating component cutout layers (rendered when not replaced by a live morph card) */}
+        {/* Live native Shared Frees card for Groups / Outro scenes */}
+        {!hasMorphCard && scene.liveView === "groups" && (
+          <div
+            style={{
+              position: "absolute",
+              left: -6,
+              bottom: 58,
+              zIndex: 6,
+            }}
+          >
+            <LiveSharedFreesCard
+              localFrame={Math.max(0, localFrame)}
+              durationInFrames={scene.durationInFrames}
+              fps={fps}
+              pulse={pulse}
+              theme={scene.theme}
+              width={440}
+            />
+          </div>
+        )}
+
+        {/* Floating component cutout layers (rendered only when not replaced by a live morph or native card) */}
         {!hasMorphCard &&
+          scene.liveView !== "groups" &&
           scene.layers.map((layer, idx) => {
             const layerProgress = spring({
               frame: Math.max(0, localFrame + enterOffset - (7 + idx * 4)),
