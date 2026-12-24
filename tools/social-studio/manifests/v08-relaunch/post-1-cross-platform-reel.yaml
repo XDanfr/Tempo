@@ -1,0 +1,148 @@
+id: v08-relaunch-post1-cross-platform-reel
+title: Now on iOS, PC, and Android
+version: "0.8.2"
+brandHandle: "@axis.eco"
+theme: FOREST
+mode: DARK
+feel: EXPRESSIVE
+blockStyle: FILLED
+demoVariant: university
+fixedTime: "2026-10-14T10:25:00"
+
+captures:
+  - id: ios-safari-now
+    source: web
+    view: now
+    viewport: mobile
+    theme: FOREST
+    mode: DARK
+    showIosInstallHint: true
+  - id: desktop-week
+    source: web
+    view: timetable-week
+    viewport: desktop
+    theme: OCEAN
+    mode: DARK
+  - id: mobile-now-ocean
+    source: web
+    view: now
+    viewport: mobile
+    theme: OCEAN
+    mode: DARK
+  - id: android-schedule
+    source: web
+    view: timetable-day
+    viewport: mobile
+    theme: FOREST
+    mode: DARK
+  - id: android-passkey-sync
+    source: static
+    filePath: docs/screenshots/account-fold.jpg
+    viewport: mobile
+
+reel:
+  enabled: true
+  bpm: 100
+  fps: 30
+  beatsPerScene: 6
+  safeMargins:
+    horizontal: 84
+    vertical: 116
+  scenes:
+    - id: ios-comment-hook
+      kind: intro
+      eyebrow: You asked for iOS
+      headline: Tempo now runs on iOS, PC, and Android.
+      subtitle: Open tempo.xdan.cc in Safari, Chrome, or Firefox — no Android phone required.
+      badge: Forest · dark
+      quote:
+        author: "@defo.nott.poppy"
+        text: mate i want this for uni thats sick
+        context: Comment on our Oct 11 launch Reel
+      deviceFrame: none
+      beats: 4
+      theme: FOREST
+      mode: DARK
+
+    - id: ios-safari-pwa
+      kind: showcase
+      eyebrow: iOS Safari
+      headline: Add to Home Screen in two taps.
+      subtitle: Full offline timetable, live countdowns, and Material 3 Expressive themes in Safari.
+      badge: iOS Safari · PWA
+      captureId: ios-safari-now
+      deviceFrame: phone
+      beats: 6
+      theme: FOREST
+      mode: DARK
+
+    - id: pc-bento-week
+      kind: split
+      eyebrow: PC and laptop
+      headline: Bento Home and full Week grid.
+      subtitle: Plan your week on a big screen with instant sync to your pocket.
+      badge: Ocean · desktop & mobile
+      captureId: desktop-week
+      secondaryCaptureId: mobile-now-ocean
+      deviceFrame: desktop
+      beats: 7
+      theme: OCEAN
+      mode: DARK
+
+    - id: android-passkey-schedule
+      kind: showcase
+      eyebrow: Android & passkey sync
+      headline: End-to-end encrypted across devices.
+      subtitle: Optional passkey accounts sync your timetables and friends privately.
+      badge: Android · E2EE sync
+      captureId: android-schedule
+      deviceFrame: android
+      hideCheckInButton: true
+      beats: 7
+      theme: FOREST
+      mode: DARK
+      layers:
+        - captureId: android-passkey-sync
+          position: bottom-right
+          width: 340
+          offsetX: 0
+          offsetY: -36
+          rotation: 2
+          label: Passkey sync
+          elevation: high
+          style: card
+
+    - id: brand-cta
+      kind: outro
+      eyebrow: Out now
+      headline: Now on iOS, PC, and Android.
+      subtitle: Free, offline-first, and built for calm focus at tempo.xdan.cc.
+      badge: tempo.xdan.cc
+      cta:
+        label: tempo.xdan.cc
+        platforms:
+          - iOS Safari
+          - PC Browser
+          - Android
+      deviceFrame: none
+      beats: 6
+      theme: FOREST
+      mode: DARK
+
+caption:
+  headline: Tempo now runs on iOS, PC, and Android at tempo.xdan.cc.
+  summary: A lot of you asked for an iOS version after our October post. Tempo Web is live now — open it in iOS Safari, add it to your Home Screen, or use the desktop week view on your laptop.
+  highlights:
+    - Works offline in iOS Safari, desktop browsers, and on Android
+    - Optional passkey accounts with end-to-end encrypted cloud sync
+    - Live day countdown, full week grid, and shared frees with friends
+    - Free, private, and no account required to get started
+  cta: Open tempo.xdan.cc from the link in bio, or grab the Android release on GitHub.
+  hashtags:
+    - "#TempoApp"
+    - "#TempoWeb"
+    - "#UniLife"
+    - "#StudySetup"
+    - "#TimetableApp"
+    - "#Material3Expressive"
+    - "#iOSWebApp"

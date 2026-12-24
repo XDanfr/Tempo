@@ -20,6 +20,7 @@ import {
   loadOutfitFontDataUri,
   resolveStudioTheme,
   type StudioTheme,
+  TEMPO_PRESETS,
 } from "./theme";
 
 function escapeHtml(text: string): string {
@@ -33,7 +34,16 @@ function escapeHtml(text: string): string {
 
 function fileToDataUri(filePath: string): string {
   const buf = fs.readFileSync(filePath);
-  return `data:image/png;base64,${buf.toString("base64")}`;
+  const ext = path.extname(filePath).toLowerCase();
+  const mime =
+    ext === ".jpg" || ext === ".jpeg"
+      ? "image/jpeg"
+      : ext === ".webp"
+        ? "image/webp"
+        : ext === ".svg"
+          ? "image/svg+xml"
+          : "image/png";
+  return `data:${mime};base64,${buf.toString("base64")}`;
 }
 
 function renderDeviceFrame(
@@ -215,6 +225,23 @@ export function buildSlideHtml(params: {
       .join("\n");
     visualSection = `<div class="visual-stage notes-stage">
       <div class="notes-grid">${cards}</div>
+      ${floatingLayersHtml}
+    </div>`;
+  } else if (slide.template === "themes") {
+    const themeCards = TEMPO_PRESETS.map((preset) => {
+      const presetTheme = resolveStudioTheme(preset, slide.mode ?? manifest.mode, manifest.feel);
+      return `<div class="theme-card" style="background:${presetTheme.roles.surfaceContainerHigh}; border-color:${presetTheme.roles.outlineVariant}; color:${presetTheme.roles.onSurface};">
+        <div class="theme-card-swatches">
+          <span class="theme-dot" style="background:${presetTheme.roles.primary};"></span>
+          <span class="theme-dot" style="background:${presetTheme.roles.tertiary};"></span>
+          <span class="theme-dot" style="background:${presetTheme.roles.secondaryContainer};"></span>
+        </div>
+        <div class="theme-card-name">${escapeHtml(formatPresetLabel(preset))}</div>
+        <div class="theme-card-chip" style="background:${presetTheme.roles.primaryContainer}; color:${presetTheme.roles.onPrimaryContainer};">Now · 24m left</div>
+      </div>`;
+    }).join("\n");
+    visualSection = `<div class="visual-stage themes-stage">
+      <div class="themes-grid">${themeCards}</div>
       ${floatingLayersHtml}
     </div>`;
   } else if (slide.template === "cta") {
@@ -499,14 +526,23 @@ export function buildSlideHtml(params: {
       display: block;
     }
     .frame-plain {
-      border-radius: ${shapes.lg};
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      max-width: 100%;
+      max-height: 600px;
+      border-radius: ${shapes.xl};
       overflow: hidden;
       border: 1.5px solid ${roles.outlineVariant};
+      background: ${roles.surfaceContainerHigh};
       box-shadow: ${deviceShadow};
     }
     .frame-plain img {
-      width: 100%;
+      max-width: 100%;
+      max-height: 596px;
+      width: auto;
       height: auto;
+      object-fit: contain;
       display: block;
     }
     .floating-layer {
@@ -592,6 +628,49 @@ export function buildSlideHtml(params: {
       line-height: 1.32;
       font-weight: 600;
       color: ${roles.onSurface};
+    }
+    .themes-stage {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .themes-grid {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .theme-card {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 24px 26px;
+      border-radius: ${shapes.xl};
+      border: 1.5px solid ${roles.outlineVariant};
+      box-shadow: ${deviceShadow};
+    }
+    .theme-card-swatches {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .theme-dot {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      display: inline-block;
+    }
+    .theme-card-name {
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .theme-card-chip {
+      align-self: flex-start;
+      padding: 7px 16px;
+      border-radius: ${shapes.pill};
+      font-size: 16px;
+      font-weight: 600;
     }
     .cta-stage {
       display: flex;
