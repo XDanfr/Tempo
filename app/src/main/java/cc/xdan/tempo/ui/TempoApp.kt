@@ -3,7 +3,9 @@ package cc.xdan.tempo.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,9 +13,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
@@ -36,14 +38,19 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.IntOffset
 import androidx.core.view.WindowCompat
 import android.app.Activity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,17 +63,21 @@ import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import cc.xdan.tempo.R
 import cc.xdan.tempo.i18n.labelRes
 import cc.xdan.tempo.model.*
 import java.time.LocalDateTime
 import java.time.LocalDate
 import cc.xdan.tempo.schedule.*
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -515,7 +526,7 @@ fun TempoApp(
                         ) {
                             FloatingNavBar(
                                 destination = destination,
-                                onSelect = { item -> if (destination != item) { navHaptics.tick(); destination = item } },
+                                onSelect = { item -> if (destination != item) destination = item },
                             )
                         }
                     }
@@ -737,174 +748,271 @@ private fun MenuLabel(action: String, detail: String?) {
 }
 
 /**
- * Lifted, rounded Material 3 Expressive floating navigation bar with an expanding pill fill
- * and a tab-specific spring micro-interaction on selection/focus.
+ * Floating pill navigation bar matching Aperture Companion: scrubbable, magnetically snapping
+ * active indicator with squash-and-stretch + corner-radius morph and haptic feedback.
  */
 @Composable
 internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) -> Unit, modifier: Modifier = Modifier) {
-    val bg = MaterialTheme.colorScheme.background
+    val tabs = remember { Destination.entries.filter { it.inBar } }
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+    val touchSlop = LocalViewConfiguration.current.touchSlop
+    val density = LocalDensity.current
+
+    var isScrubbing by remember { mutableStateOf(false) }
+    var fingerLeanPx by remember { mutableFloatStateOf(0f) }
+
+    val selectedIndex = tabs.indexOfFirst { item ->
+        destination == item ||
+            (item == Destination.TIMETABLE && destination == Destination.LIBRARY) ||
+            (item == Destination.YOU && destination == Destination.SETTINGS)
+    }.coerceAtLeast(0)
+    val currentTabs by rememberUpdatedState(tabs)
+    val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+    val currentOnSelect by rememberUpdatedState(onSelect)
+
+    // Expressive squash-and-stretch + corner-radius morph pulse on every tab snap.
+    val snapPulse = remember { Animatable(0f) }
+    val firstSelection = remember { booleanArrayOf(true) }
+    LaunchedEffect(selectedIndex) {
+        if (firstSelection[0]) {
+            firstSelection[0] = false
+        } else {
+            snapPulse.snapTo(1f)
+            snapPulse.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.70f, stiffness = 440f),
+            )
+        }
+    }
+
+    val pillColor by animateColorAsState(
+        targetValue = if (isScrubbing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+        animationSpec = TempoMotion.effects(),
+        label = "pillColor",
+    )
+    val baseScaleX by animateFloatAsState(
+        targetValue = if (isScrubbing) 1.03f else 1f,
+        animationSpec = TempoMotion.fastSpatial(),
+        label = "pillBaseScaleX",
+    )
+    val baseScaleY by animateFloatAsState(
+        targetValue = if (isScrubbing) 1.10f else 1f,
+        animationSpec = TempoMotion.fastSpatial(),
+        label = "pillBaseScaleY",
+    )
+    val pillElevation by animateDpAsState(
+        targetValue = if (isScrubbing) 8.dp else 0.dp,
+        animationSpec = TempoMotion.fastSpatial(),
+        label = "pillElevation",
+    )
+
+    val pulse = snapPulse.value
+    val morph = (abs(pulse) + if (isScrubbing) 0.4f else 0f).coerceIn(0f, 1f)
+    val pillCorner = (27f - 8f * morph).dp
+    val pillScaleX = (baseScaleX + 0.08f * pulse).coerceIn(0.92f, 1.14f)
+    val pillScaleY = (baseScaleY - 0.09f * pulse).coerceIn(0.88f, 1.16f)
+
     Box(
         modifier
             .fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, bg.copy(alpha = 0.85f), bg)))
             .navigationBarsPadding()
             .padding(horizontal = 16.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = RoundedCornerShape(32.dp),
+            shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
             shadowElevation = 6.dp,
-            tonalElevation = 2.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().seasonalSnowCap(cornerInset = 28.dp, maxHeight = 4.8.dp, seedBias = 23),
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+            modifier = Modifier
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .seasonalSnowCap(cornerInset = 28.dp, maxHeight = 4.6.dp, shedVersion = selectedIndex, seedBias = 17, catchChance = 0.56f),
         ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            BoxWithConstraints(
+                Modifier
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .fillMaxWidth(),
             ) {
-                Destination.entries.filter { it.inBar }.forEach { item ->
-                    val isSelected = destination == item ||
-                        (item == Destination.TIMETABLE && destination == Destination.LIBRARY) ||
-                        (item == Destination.YOU && destination == Destination.SETTINGS)
-                    FloatingNavItem(item, isSelected, Modifier.weight(1f)) { onSelect(item) }
-                }
-            }
-        }
-    }
-}
+                val count = tabs.size.coerceAtLeast(1)
+                val slotWidth = maxWidth / count
+                val totalWidthPx = with(density) { maxWidth.toPx() }
+                val slotWidthPx = totalWidthPx / count
+                val currentTotalWidthPx by rememberUpdatedState(totalWidthPx)
+                val currentSlotWidthPx by rememberUpdatedState(slotWidthPx)
 
-@Composable
-private fun FloatingNavItem(item: Destination, isSelected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val focused by interaction.collectIsFocusedAsState()
-
-    val pillFill by animateFloatAsState(
-        targetValue = when {
-            isSelected -> 1f
-            pressed || focused -> 0.55f
-            else -> 0f
-        },
-        animationSpec = TempoMotion.fastSpatial(),
-        label = "pillFill",
-    )
-    val pillAlpha by animateFloatAsState(
-        targetValue = when {
-            isSelected -> 1f
-            pressed || focused -> 0.45f
-            else -> 0f
-        },
-        animationSpec = TempoMotion.effects(),
-        label = "pillAlpha",
-    )
-    val tint by animateColorAsState(
-        targetValue = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        animationSpec = TempoMotion.effects(),
-        label = "tint",
-    )
-
-    // Tab-specific spring micro-interaction when selected.
-    val iconScaleX = remember { Animatable(1f) }
-    val iconScaleY = remember { Animatable(1f) }
-    val iconTilt = remember { Animatable(0f) }
-    val iconHop = remember { Animatable(0f) }
-    var wasSelected by remember { mutableStateOf(isSelected) }
-    LaunchedEffect(isSelected) {
-        kotlinx.coroutines.coroutineScope {
-            if (isSelected && !wasSelected) {
-                when (item) {
-                    Destination.NOW -> {
-                        launch { iconHop.animateTo(-7f, TempoMotion.fastSpatial()); iconHop.animateTo(0f, TempoMotion.spatial()) }
-                        launch { iconScaleX.animateTo(1.18f, TempoMotion.fastSpatial()); iconScaleX.animateTo(1f, TempoMotion.spatial()) }
-                        launch { iconScaleY.animateTo(1.18f, TempoMotion.fastSpatial()); iconScaleY.animateTo(1f, TempoMotion.spatial()) }
-                    }
-                    Destination.TIMETABLE -> {
-                        iconTilt.animateTo(-14f, TempoMotion.fastSpatial())
-                        iconTilt.animateTo(8f, TempoMotion.fastSpatial())
-                        iconTilt.animateTo(0f, TempoMotion.spatial())
-                    }
-                    Destination.MEETUPS -> {
-                        launch { iconScaleX.animateTo(1.18f, TempoMotion.fastSpatial()); iconScaleX.animateTo(1f, TempoMotion.spatial()) }
-                        launch { iconScaleY.animateTo(1.18f, TempoMotion.fastSpatial()); iconScaleY.animateTo(1f, TempoMotion.spatial()) }
-                        launch { iconHop.animateTo(-6f, TempoMotion.fastSpatial()); iconHop.animateTo(0f, TempoMotion.spatial()) }
-                    }
-                    Destination.FRIENDS -> {
-                        launch { iconScaleX.animateTo(1.18f, TempoMotion.fastSpatial()); iconScaleX.animateTo(1f, TempoMotion.spatial()) }
-                        launch { iconScaleY.animateTo(1.18f, TempoMotion.fastSpatial()); iconScaleY.animateTo(1f, TempoMotion.spatial()) }
-                        iconTilt.animateTo(-10f, TempoMotion.fastSpatial())
-                        iconTilt.animateTo(0f, TempoMotion.spatial())
-                    }
-                    Destination.YOU -> {
-                        launch { iconScaleX.animateTo(1.20f, TempoMotion.fastSpatial()); iconScaleX.animateTo(1f, TempoMotion.spatial()) }
-                        launch { iconScaleY.animateTo(1.20f, TempoMotion.fastSpatial()); iconScaleY.animateTo(1f, TempoMotion.spatial()) }
-                    }
-                    else -> Unit
-                }
-            } else if (!isSelected) {
-                launch { iconHop.animateTo(0f, TempoMotion.fastSpatial()) }
-                launch { iconScaleX.animateTo(1f, TempoMotion.fastSpatial()) }
-                launch { iconScaleY.animateTo(1f, TempoMotion.fastSpatial()) }
-                launch { iconTilt.animateTo(0f, TempoMotion.fastSpatial()) }
-            }
-        }
-        wasSelected = isSelected
-    }
-
-    Column(
-        modifier
-            .clip(RoundedCornerShape(24.dp))
-            .pressScale(interaction)
-            .clickable(interactionSource = interaction, indication = ripple(), onClick = onClick)
-            .semantics {
-                selected = isSelected
-                role = Role.Tab
-            }
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(3.dp),
-    ) {
-        Box(Modifier.height(34.dp).width(62.dp), contentAlignment = Alignment.Center) {
-            if (pillAlpha > 0.01f) {
-                Box(
-                    Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(pillFill.coerceIn(0.3f, 1f))
-                        .graphicsLayer {
-                            alpha = pillAlpha
-                            scaleY = 0.72f + 0.28f * pillFill
-                        }
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                val maxOffPx = (totalWidthPx - slotWidthPx).coerceAtLeast(0f)
+                val targetOffsetPx = (slotWidthPx * selectedIndex + if (isScrubbing) fingerLeanPx else 0f)
+                    .coerceIn(0f, maxOffPx)
+                val animatedOffsetPx by animateFloatAsState(
+                    targetValue = targetOffsetPx,
+                    animationSpec = spring(dampingRatio = 0.78f, stiffness = 480f),
+                    label = "pillOffsetPx",
                 )
+
+                fun computeLean(pointerX: Float, slotIdx: Int, sW: Float, tW: Float): Float {
+                    val slotCenter = slotIdx * sW + sW / 2f
+                    val rawPull = (pointerX - slotCenter) * 0.22f
+                    val maxLean = (sW * 0.16f).coerceAtMost(tW * 0.08f)
+                    val clamped = rawPull.coerceIn(-maxLean, maxLean)
+                    return when {
+                        slotIdx == 0 && clamped < 0f -> 0f
+                        slotIdx >= currentTabs.lastIndex && clamped > 0f -> 0f
+                        else -> clamped
+                    }
+                }
+
+                // Opaque M3 Expressive pill: magnetically snaps to each tab with squash-and-stretch + corner morph.
+                Surface(
+                    shape = RoundedCornerShape(pillCorner),
+                    color = pillColor,
+                    shadowElevation = pillElevation,
+                    modifier = Modifier
+                        .offset { IntOffset(x = animatedOffsetPx.roundToInt(), y = 0) }
+                        .width(slotWidth)
+                        .height(54.dp)
+                        .graphicsLayer {
+                            scaleX = pillScaleX
+                            scaleY = pillScaleY
+                        },
+                ) {}
+
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .pointerInput(count) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val downX = down.position.x
+                                var activeScrub = false
+
+                                val holdJob = scope.launch {
+                                    delay(150L)
+                                    if (!activeScrub) {
+                                        activeScrub = true
+                                        isScrubbing = true
+                                        val sW = currentSlotWidthPx
+                                        val tW = currentTotalWidthPx
+                                        fingerLeanPx = computeLean(downX, currentSelectedIndex, sW, tW)
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                }
+
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        val sW = currentSlotWidthPx
+                                        val tW = currentTotalWidthPx
+                                        if (!change.pressed) {
+                                            holdJob.cancel()
+                                            if (!activeScrub) {
+                                                val tappedIdx = (change.position.x / sW).toInt().coerceIn(0, currentTabs.lastIndex)
+                                                if (tappedIdx != currentSelectedIndex) {
+                                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    currentOnSelect(currentTabs[tappedIdx])
+                                                }
+                                            }
+                                            break
+                                        }
+                                        val dx = abs(change.position.x - downX)
+                                        if (!activeScrub && dx > touchSlop) {
+                                            holdJob.cancel()
+                                            activeScrub = true
+                                            isScrubbing = true
+                                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                        if (activeScrub) {
+                                            change.consume()
+                                            val idx = (change.position.x / sW).toInt().coerceIn(0, currentTabs.lastIndex)
+                                            fingerLeanPx = computeLean(change.position.x, idx, sW, tW)
+                                            if (idx != currentSelectedIndex) {
+                                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                currentOnSelect(currentTabs[idx])
+                                            }
+                                        }
+                                    }
+                                } finally {
+                                    holdJob.cancel()
+                                    if (activeScrub) {
+                                        isScrubbing = false
+                                        fingerLeanPx = 0f
+                                    }
+                                }
+                            }
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    tabs.forEachIndexed { index, item ->
+                        val isSelected = index == selectedIndex
+                        val activeContent = if (isScrubbing) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        }
+                        val contentColor by animateColorAsState(
+                            targetValue = if (isSelected) activeContent else MaterialTheme.colorScheme.onSurfaceVariant,
+                            animationSpec = TempoMotion.effects(),
+                            label = "navContent",
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = when {
+                                isSelected && isScrubbing -> 1.16f
+                                isSelected -> 1.08f
+                                else -> 1f
+                            },
+                            animationSpec = TempoMotion.fastSpatial(),
+                            label = "navIconScale",
+                        )
+                        CompositionLocalProvider(LocalContentColor provides contentColor) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .padding(horizontal = 4.dp)
+                                    .semantics(mergeDescendants = true) {
+                                        selected = isSelected
+                                        role = Role.Tab
+                                        onClick {
+                                            if (!isSelected) currentOnSelect(item)
+                                            true
+                                        }
+                                    },
+                            ) {
+                                Icon(
+                                    imageVector = when (item) {
+                                        Destination.NOW -> if (isSelected) Icons.Filled.Explore else Icons.Outlined.Explore
+                                        Destination.TIMETABLE -> if (isSelected) Icons.Filled.CalendarToday else Icons.Outlined.CalendarToday
+                                        Destination.MEETUPS -> if (isSelected) Icons.Filled.LocationOn else Icons.Outlined.LocationOn
+                                        Destination.FRIENDS -> if (isSelected) Icons.Filled.Group else Icons.Outlined.Group
+                                        Destination.YOU -> if (isSelected) Icons.Filled.Person else Icons.Outlined.Person
+                                        else -> Icons.Outlined.Settings
+                                    },
+                                    contentDescription = null,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        },
+                                )
+                                Text(
+                                    stringResource(item.labelRes()),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
             }
-            Icon(
-                imageVector = when (item) {
-                    Destination.NOW -> if (isSelected) Icons.Filled.Explore else Icons.Outlined.Explore
-                    Destination.TIMETABLE -> if (isSelected) Icons.Filled.CalendarToday else Icons.Outlined.CalendarToday
-                    Destination.MEETUPS -> if (isSelected) Icons.Filled.LocationOn else Icons.Outlined.LocationOn
-                    Destination.FRIENDS -> if (isSelected) Icons.Filled.Group else Icons.Outlined.Group
-                    Destination.YOU -> if (isSelected) Icons.Filled.Person else Icons.Outlined.Person
-                    else -> Icons.Outlined.Settings
-                },
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.graphicsLayer {
-                    scaleX = iconScaleX.value
-                    scaleY = iconScaleY.value
-                    rotationZ = iconTilt.value
-                    translationY = iconHop.value
-                },
-            )
         }
-        Text(
-            stringResource(item.labelRes()),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-            color = tint,
-            maxLines = 1,
-        )
     }
 }
 
