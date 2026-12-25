@@ -42,6 +42,7 @@ import {
   ScallopedBadge,
   SettingsIcon,
 } from "./Icons";
+import { SeasonalSnowOverlay } from "./SeasonalSnow";
 
 export type TopTab = "now" | "timetable" | "meetups" | "friends";
 export type RouteKind = TopTab | "you" | "library" | "settings" | "compare" | "share" | "friend-invite" | "group-invite" | "handle";
@@ -536,6 +537,7 @@ export function AppShell({
           </div>
         )}
 
+        <SeasonalSnowOverlay />
         {overlay}
       </div>
     </M3eTheme>

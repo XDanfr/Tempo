@@ -25,6 +25,7 @@ import { LOCALE_OPTIONS, LocalePreference, TranslationKey, useI18n } from "../i1
 import { useInstallPrompt } from "../state/installPrompt";
 import { useTempoStore } from "../state/store";
 import { SegmentedChoiceGroup, TempoSwitch, TempoSwitchRow, ToggleChip } from "../components/AccessibleControls";
+import { useSeasonalTouches } from "../components/SeasonalSnow";
 import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, EyeIcon, FlameIcon, InstallAppIcon, NewReleasesIcon, PaletteIcon } from "../components/Icons";
 import { registerEscapeHandler, unregisterEscapeHandler } from "../components/modalStack";
 
@@ -116,6 +117,7 @@ export function SettingsScreen({
     setAchievements,
   } = useTempoStore();
   const { canInstall, isInstalled, promptInstall } = useInstallPrompt();
+  const [seasonalTouches, setSeasonalTouches] = useSeasonalTouches();
 
   const [page, setPage] = useState<SubPage>(() => {
     try {
@@ -336,6 +338,18 @@ export function SettingsScreen({
             onChange={(next) => patchAppearance({ showLocations: next })}
           >
             <span>{t("appearance_show_locations")}</span>
+          </TempoSwitchRow>
+
+          <TempoSwitchRow
+            checked={seasonalTouches}
+            onChange={(next) => setSeasonalTouches(next)}
+          >
+            <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+              <span>{t("appearance_seasonal_touches")}</span>
+              <span className="tempo-muted" style={{ fontSize: 12 }}>
+                {t("appearance_seasonal_touches_desc")}
+              </span>
+            </div>
           </TempoSwitchRow>
         </section>
         </>

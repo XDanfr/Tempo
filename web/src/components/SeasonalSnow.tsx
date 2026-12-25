@@ -1,0 +1,1075 @@
+import { useEffect, useRef, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { argbToHex, hexToArgb, lerpArgb, luminanceArgb } from "../design/theme";
+
+const STORAGE_KEY = "tempo-seasonal-touches";
+const SURFACE_BINS = 20;
+const MAX_SHED = 120;
+const MAX_SINKS = 48;
+
+const SNOW_SURFACE_SELECTOR = [
+  "[data-snow-surface]",
+  ".tempo-pill-btn",
+  ".tempo-ext-fab",
+  ".tempo-floating-nav",
+  ".tempo-timetable-chip",
+  ".tempo-streak-chip",
+  ".tempo-choice-chip",
+  ".tempo-bento-card",
+  ".tempo-settings-row",
+  ".tempo-dashed-card",
+  ".tempo-shared-frees-pill",
+  ".tempo-account-gate",
+  ".tempo-day-week-pill",
+  ".tempo-icon-pill",
+  ".tempo-day-circle",
+  ".tempo-block",
+  ".tempo-stat-card",
+  ".tempo-week-event",
+  ".tempo-pin-banner",
+  ".tempo-handle-qr-card",
+  ".tempo-jump-latest-btn",
+  ".tempo-ios-banner",
+].join(", ");
+
+const listeners = new Set<() => void>();
+
+function readStored(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw === "0" || raw === "false") return false;
+  } catch {
+    // ignore storage errors
+  }
+  return true;
+}
+
+let cachedEnabled = readStored();
+
+export function getSeasonalTouchesEnabled(): boolean {
+  return cachedEnabled;
+}
+
+export function setSeasonalTouchesEnabled(enabled: boolean): void {
+  cachedEnabled = enabled;
+  if (typeof window !== "undefined") {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, enabled ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+  }
+  listeners.forEach((fn) => fn());
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function useSeasonalTouches(): [boolean, (next: boolean) => void] {
+  const enabled = useSyncExternalStore(subscribe, getSeasonalTouchesEnabled, () => true);
+  return [enabled, setSeasonalTouchesEnabled];
+}
+
+interface SnowPalette {
+  flakes: [string, string, string, string];
+  capFill: string;
+  capHighlight: string;
+  capShade: string;
+  capShadeAlpha: number;
+}
+
+function parseCssHex(raw: string, fallback: string): number {
+  const trimmed = raw.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return hexToArgb(trimmed);
+  if (/^#[0-9a-fA-F]{3}$/.test(trimmed)) {
+    const expanded = `#${trimmed[1]}${trimmed[1]}${trimmed[2]}${trimmed[2]}${trimmed[3]}${trimmed[3]}`;
+    return hexToArgb(expanded);
+  }
+  const rgbMatch = trimmed.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  if (rgbMatch) {
+    const r = Number(rgbMatch[1]) & 0xff;
+    const g = Number(rgbMatch[2]) & 0xff;
+    const b = Number(rgbMatch[3]) & 0xff;
+    return ((0xff << 24) | (r << 16) | (g << 8) | b) >>> 0;
+  }
+  return hexToArgb(fallback);
+}
+
+function readMaterialSnowPalette(): SnowPalette {
+  const cs = typeof window !== "undefined" ? getComputedStyle(document.documentElement) : null;
+  const primary = parseCssHex(cs?.getPropertyValue("--md-sys-color-primary") ?? "", "#4f6829");
+  const secondary = parseCssHex(cs?.getPropertyValue("--md-sys-color-secondary") ?? "", "#586249");
+  const tertiary = parseCssHex(cs?.getPropertyValue("--md-sys-color-tertiary") ?? "", "#386663");
+  const primaryContainer = parseCssHex(cs?.getPropertyValue("--md-sys-color-primary-container") ?? "", "#d0ef9f");
+  const onSurface = parseCssHex(cs?.getPropertyValue("--md-sys-color-on-surface") ?? "", "#e2e3d8");
+  const surfaceLowest = parseCssHex(cs?.getPropertyValue("--md-sys-color-surface-container-lowest") ?? "", "#ffffff");
+  const background = parseCssHex(cs?.getPropertyValue("--md-sys-color-background") ?? "", "#12140e");
+  const dark = luminanceArgb(background) < 0.5;
+
+  if (dark) {
+    return {
+      flakes: [
+        argbToHex(lerpArgb(primary, onSurface, 0.62)),
+        argbToHex(lerpArgb(secondary, onSurface, 0.58)),
+        argbToHex(lerpArgb(tertiary, onSurface, 0.6)),
+        argbToHex(lerpArgb(primaryContainer, onSurface, 0.72)),
+      ],
+      capFill: argbToHex(lerpArgb(primaryContainer, onSurface, 0.7)),
+      capHighlight: argbToHex(lerpArgb(primary, onSurface, 0.9)),
+      capShade: argbToHex(primary),
+      capShadeAlpha: 0.3,
+    };
+  }
+  return {
+    flakes: [
+      argbToHex(lerpArgb(primary, surfaceLowest, 0.24)),
+      argbToHex(lerpArgb(secondary, surfaceLowest, 0.2)),
+      argbToHex(lerpArgb(tertiary, surfaceLowest, 0.24)),
+      argbToHex(lerpArgb(primaryContainer, primary, 0.35)),
+    ],
+    capFill: argbToHex(lerpArgb(primaryContainer, surfaceLowest, 0.64)),
+    capHighlight: argbToHex(surfaceLowest),
+    capShade: argbToHex(primary),
+    capShadeAlpha: 0.25,
+  };
+}
+
+export interface SnowSurface {
+  id: number;
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  inset: number;
+  maxDepth: number;
+  catchChance: number;
+  seed: number;
+  visible: boolean;
+  positionedOnce: boolean;
+  bins: Float32Array;
+  targetBins: Float32Array;
+  totalMass: number;
+}
+
+interface SinkPuff {
+  active: boolean;
+  surface: SnowSurface | null;
+  relX: number;
+  startOffsetY: number;
+  radius: number;
+  age: number;
+  colorSlot: number;
+}
+
+interface ShedParticle {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  alpha: number;
+  colorSlot: number;
+  ignoreSurfaceId: number;
+}
+
+/** Deterministic PRNG (Mulberry32) so tests and visual patterns remain crisp & fast. */
+function makeRng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Self-contained physics core matching Tempo Android's dialed-in M3 Expressive snow. */
+export class SnowSimulation {
+  readonly surfaces: SnowSurface[] = [];
+  readonly sinks: SinkPuff[];
+  readonly sheds: ShedParticle[];
+  readonly flakeCount: number;
+  readonly x: Float32Array;
+  readonly y: Float32Array;
+  readonly depth: Float32Array;
+  readonly radius: Float32Array;
+  readonly speedFrac: Float32Array;
+  readonly phase: Float32Array;
+  readonly swayAmp: Float32Array;
+  readonly swayFreq: Float32Array;
+  readonly rotation: Float32Array;
+  readonly rotSpeed: Float32Array;
+  readonly alpha: Float32Array;
+  readonly colorSlot: Uint8Array;
+  readonly kind: Uint8Array;
+
+  private nextId = 1;
+  private shedCursor = 0;
+  private sinkCursor = 0;
+  private relaxCounter = 0;
+  private rng = makeRng(20261225);
+  elapsed = 0;
+
+  constructor(flakeCount: number) {
+    this.flakeCount = flakeCount;
+    this.x = new Float32Array(flakeCount);
+    this.y = new Float32Array(flakeCount);
+    this.depth = new Float32Array(flakeCount);
+    this.radius = new Float32Array(flakeCount);
+    this.speedFrac = new Float32Array(flakeCount);
+    this.phase = new Float32Array(flakeCount);
+    this.swayAmp = new Float32Array(flakeCount);
+    this.swayFreq = new Float32Array(flakeCount);
+    this.rotation = new Float32Array(flakeCount);
+    this.rotSpeed = new Float32Array(flakeCount);
+    this.alpha = new Float32Array(flakeCount);
+    this.colorSlot = new Uint8Array(flakeCount);
+    this.kind = new Uint8Array(flakeCount);
+
+    for (let i = 0; i < flakeCount; i++) {
+      const z = this.rng();
+      this.depth[i] = z;
+      this.x[i] = this.rng();
+      this.y[i] = this.rng();
+      this.radius[i] = 1.0 + z * 1.85;
+      this.speedFrac[i] = 0.02 + z * 0.036;
+      this.phase[i] = this.rng() * Math.PI * 2;
+      this.swayAmp[i] = 4 + z * 10;
+      this.swayFreq[i] = 0.45 + this.rng() * 0.7;
+      this.rotation[i] = this.rng() * Math.PI * 2;
+      this.rotSpeed[i] = (this.rng() - 0.5) * (0.6 + z * 0.9);
+      this.alpha[i] = 0.24 + z * 0.46;
+      this.colorSlot[i] = i % 4;
+      this.kind[i] = z > 0.76 && i % 4 === 0 ? 2 : z > 0.42 && i % 3 === 0 ? 1 : 0;
+    }
+
+    this.sinks = Array.from({ length: MAX_SINKS }, () => ({
+      active: false,
+      surface: null,
+      relX: 0,
+      startOffsetY: 0,
+      radius: 0,
+      age: 0,
+      colorSlot: 0,
+    }));
+
+    this.sheds = Array.from({ length: MAX_SHED }, () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      radius: 0,
+      alpha: 0,
+      colorSlot: 0,
+      ignoreSurfaceId: 0,
+    }));
+  }
+
+  createSurface(inset: number, maxDepth: number, catchChance: number, seed: number, staticReduced = false): SnowSurface {
+    const s: SnowSurface = {
+      id: this.nextId++,
+      left: 0,
+      top: 0,
+      right: 0,
+      bottom: 0,
+      inset,
+      maxDepth,
+      catchChance,
+      seed,
+      visible: false,
+      positionedOnce: false,
+      bins: new Float32Array(SURFACE_BINS),
+      targetBins: new Float32Array(SURFACE_BINS),
+      totalMass: 0,
+    };
+    if (staticReduced) {
+      const localRng = makeRng(seed * 97 + 13);
+      for (let i = 0; i < SURFACE_BINS; i++) {
+        const edge = Math.sin(((i + 0.5) / SURFACE_BINS) * Math.PI);
+        const bump = 0.35 + 0.65 * Math.pow(Math.sin(i * 0.9 + seed), 2);
+        const v = maxDepth * 0.5 * edge * bump * (0.75 + localRng() * 0.35);
+        s.bins[i] = v;
+        s.targetBins[i] = v;
+      }
+      this.recalcMass(s);
+    }
+    this.surfaces.push(s);
+    return s;
+  }
+
+  removeSurface(surface: SnowSurface): void {
+    const idx = this.surfaces.indexOf(surface);
+    if (idx >= 0) this.surfaces.splice(idx, 1);
+  }
+
+  updateBounds(
+    s: SnowSurface,
+    left: number,
+    top: number,
+    right: number,
+    bottom: number,
+    visible: boolean,
+    reducedMotion: boolean,
+  ): void {
+    const wasPositioned = s.positionedOnce;
+    const prevLeft = s.left;
+    const prevTop = s.top;
+    s.left = left;
+    s.top = top;
+    s.right = right;
+    s.bottom = bottom;
+    s.visible = visible;
+    s.positionedOnce = true;
+
+    if (wasPositioned && visible && !reducedMotion && s.totalMass > 4) {
+      const dx = left - prevLeft;
+      const dy = top - prevTop;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 8.5 && dist < 420) {
+        const strength = Math.max(0.04, Math.min(0.28, (dist - 8.5) / 68));
+        this.shedFromSurface(
+          s,
+          strength,
+          Math.max(-75, Math.min(75, dx * 1.8)),
+          Math.max(-90, Math.min(100, dy * 1.2 - 14)),
+          3,
+        );
+      }
+    }
+  }
+
+  shakeSurface(s: SnowSurface, strength = 0.48): void {
+    if (s.totalMass <= 1.2) return;
+    this.shedFromSurface(s, strength, 0, -58, 8);
+  }
+
+  tryLandFlake(cx: number, prevY: number, curY: number, radiusPx: number, colorSlot: number): boolean {
+    for (let i = 0; i < this.surfaces.length; i++) {
+      const s = this.surfaces[i];
+      if (!s.visible) continue;
+      const w = s.right - s.left;
+      const inset = Math.min(s.inset, w * 0.2);
+      const uLeft = s.left + inset;
+      const uRight = s.right - inset;
+      if (cx < uLeft || cx > uRight || uRight - uLeft < 18) continue;
+
+      const frac = Math.max(0, Math.min(0.999, (cx - uLeft) / (uRight - uLeft)));
+      const bin = Math.min(SURFACE_BINS - 1, Math.floor(frac * SURFACE_BINS));
+      const moundTopY = s.top - s.bins[bin];
+
+      if (prevY <= moundTopY + 5 && curY >= moundTopY - 1.5) {
+        if (this.rng() > s.catchChance) continue;
+        this.deposit(s, bin, radiusPx * 0.36);
+        const slot = this.sinks[this.sinkCursor];
+        this.sinkCursor = (this.sinkCursor + 1) % MAX_SINKS;
+        slot.active = true;
+        slot.surface = s;
+        slot.relX = cx - s.left;
+        slot.startOffsetY = moundTopY - s.top;
+        slot.radius = radiusPx;
+        slot.age = 0;
+        slot.colorSlot = colorSlot;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  step(dtSec: number, width: number, height: number, calm: boolean): void {
+    const dt = Math.max(0, Math.min(0.05, dtSec));
+    const speedScale = calm ? 0.68 : 1;
+    this.elapsed += dt;
+    const gust = Math.sin(this.elapsed * 0.24) * 0.01;
+    const canCollide = width > 0 && height > 0;
+
+    for (let i = 0; i < this.flakeCount; i++) {
+      const z = this.depth[i];
+      const prevY = this.y[i] * height;
+      this.y[i] += this.speedFrac[i] * speedScale * dt;
+      this.x[i] += gust * (0.35 + z * 0.65) * speedScale * dt;
+      this.rotation[i] += this.rotSpeed[i] * speedScale * dt;
+
+      if (canCollide && z >= 0.24) {
+        const sway = Math.sin(this.elapsed * this.swayFreq[i] + this.phase[i]) * this.swayAmp[i];
+        const cx = this.x[i] * width + sway;
+        const curY = this.y[i] * height;
+        if (this.tryLandFlake(cx, prevY, curY, this.radius[i], this.colorSlot[i])) {
+          this.y[i] = -0.02 - (i % 7) * 0.015;
+          this.x[i] = (this.x[i] + 0.371 * (i + 1) + this.elapsed * 0.07) % 1;
+          if (this.x[i] < 0) this.x[i] += 1;
+          continue;
+        }
+      }
+
+      if (this.y[i] > 1.04) {
+        this.y[i] -= 1.08;
+        this.x[i] = (this.x[i] + 0.371 * (i + 1)) % 1;
+        if (this.x[i] < 0) this.x[i] += 1;
+      }
+      if (this.x[i] < -0.04) this.x[i] += 1.08;
+      else if (this.x[i] > 1.04) this.x[i] -= 1.08;
+    }
+
+    // Sinking puffs
+    for (let i = 0; i < MAX_SINKS; i++) {
+      const p = this.sinks[i];
+      if (!p.active) continue;
+      p.age += dt;
+      if (p.age >= 0.24) {
+        p.active = false;
+        p.surface = null;
+      }
+    }
+
+    // Smooth gradual buildup interpolation
+    const riseAlpha = Math.min(1, dt * 3.4);
+    const fallAlpha = Math.min(1, dt * 9.5);
+    for (let si = 0; si < this.surfaces.length; si++) {
+      const s = this.surfaces[si];
+      if (s.totalMass <= 0.01) continue;
+      for (let b = 0; b < SURFACE_BINS; b++) {
+        const diff = s.targetBins[b] - s.bins[b];
+        if (Math.abs(diff) > 0.01) {
+          s.bins[b] += diff * (diff > 0 ? riseAlpha : fallAlpha);
+        } else {
+          s.bins[b] = s.targetBins[b];
+        }
+      }
+    }
+
+    // Falling shed/avalanche clumps
+    const gravity = 310;
+    for (let i = 0; i < MAX_SHED; i++) {
+      const p = this.sheds[i];
+      if (!p.active) continue;
+      const prevY = p.y;
+      p.vy += gravity * dt;
+      p.vx *= Math.max(0.75, 1 - 1.3 * dt);
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.alpha -= 0.22 * dt;
+      if (p.y > height + 24 || p.x < -24 || p.x > width + 24 || p.alpha <= 0.04) {
+        p.active = false;
+        continue;
+      }
+      if (p.vy > 0) {
+        for (let si = 0; si < this.surfaces.length; si++) {
+          const s = this.surfaces[si];
+          if (!s.visible || s.id === p.ignoreSurfaceId) continue;
+          const w = s.right - s.left;
+          const inset = Math.min(s.inset, w * 0.2);
+          const uLeft = s.left + inset;
+          const uRight = s.right - inset;
+          if (p.x < uLeft || p.x > uRight) continue;
+          const frac = Math.max(0, Math.min(0.999, (p.x - uLeft) / (uRight - uLeft)));
+          const bin = Math.min(SURFACE_BINS - 1, Math.floor(frac * SURFACE_BINS));
+          const moundTopY = s.top - s.bins[bin];
+          if (prevY <= moundTopY + 6 && p.y >= moundTopY) {
+            this.deposit(s, bin, p.radius * 0.42);
+            p.active = false;
+            break;
+          }
+        }
+      }
+    }
+
+    // Bumpy relaxation + overflow avalanche
+    this.relaxCounter++;
+    if (this.relaxCounter >= 3) {
+      this.relaxCounter = 0;
+      const maxSlope = 1.9;
+      for (let si = 0; si < this.surfaces.length; si++) {
+        const s = this.surfaces[si];
+        if (!s.visible || s.totalMass <= 0.5) continue;
+        const bins = s.targetBins;
+        let changed = false;
+
+        for (let b = 0; b < SURFACE_BINS - 1; b++) {
+          const diff = bins[b] - bins[b + 1];
+          if (diff > maxSlope) {
+            const transfer = (diff - maxSlope) * 0.22;
+            bins[b] -= transfer;
+            bins[b + 1] += transfer;
+            changed = true;
+          } else if (diff < -maxSlope) {
+            const transfer = (-diff - maxSlope) * 0.22;
+            bins[b + 1] -= transfer;
+            bins[b] += transfer;
+            changed = true;
+          }
+        }
+
+        const w = s.right - s.left;
+        const inset = Math.min(s.inset, w * 0.2);
+        const uLeft = s.left + inset;
+        const uWidth = w - inset * 2;
+        if (uWidth > 16) {
+          for (let b = 0; b < SURFACE_BINS; b++) {
+            const isEdge = b === 0 || b === SURFACE_BINS - 1;
+            const cap = isEdge ? s.maxDepth * 0.72 : s.maxDepth;
+            if (bins[b] > cap) {
+              const drop = bins[b] * (0.36 + this.rng() * 0.14);
+              bins[b] = Math.max(0, bins[b] - drop);
+              if (b > 0) bins[b - 1] *= 0.88;
+              if (b < SURFACE_BINS - 1) bins[b + 1] *= 0.88;
+              changed = true;
+              const px = uLeft + ((b + 0.5) / SURFACE_BINS) * uWidth;
+              const py = s.top - s.bins[b];
+              const dirOut = b === 0 ? -1 : b === SURFACE_BINS - 1 ? 1 : this.rng() < 0.5 ? 1 : -1;
+              const clumps = 1 + (this.rng() < 0.5 ? 1 : 0);
+              for (let c = 0; c < clumps; c++) {
+                this.spawnShed(
+                  px + (this.rng() - 0.5) * 5,
+                  py,
+                  dirOut * (14 + this.rng() * 26),
+                  -10 + this.rng() * 18,
+                  1.2 + this.rng() * 1.2,
+                  s.id,
+                );
+              }
+            }
+          }
+        }
+        if (changed) this.recalcMass(s);
+      }
+    }
+  }
+
+  private deposit(s: SnowSurface, bin: number, mass: number): void {
+    const bins = s.targetBins;
+    bins[bin] += mass * 0.58;
+    if (bin > 0) bins[bin - 1] += mass * 0.24;
+    if (bin < SURFACE_BINS - 1) bins[bin + 1] += mass * 0.24;
+    if (bin > 1) bins[bin - 2] += mass * 0.08;
+    if (bin < SURFACE_BINS - 2) bins[bin + 2] += mass * 0.08;
+    const hardCap = s.maxDepth * 1.22 + 0.8;
+    for (let k = Math.max(0, bin - 2); k <= Math.min(SURFACE_BINS - 1, bin + 2); k++) {
+      if (bins[k] > hardCap) bins[k] = hardCap;
+    }
+    this.recalcMass(s);
+  }
+
+  private shedFromSurface(s: SnowSurface, strength: number, baseVx: number, baseVy: number, maxParticles: number): void {
+    const w = s.right - s.left;
+    const inset = Math.min(s.inset, w * 0.2);
+    const uLeft = s.left + inset;
+    const uWidth = w - inset * 2;
+    if (uWidth <= 12) return;
+    let spawned = 0;
+    for (let b = 0; b < SURFACE_BINS; b++) {
+      const h = s.targetBins[b];
+      if (h < 0.6) continue;
+      const factor = Math.max(0.08, Math.min(0.78, strength * (0.65 + this.rng() * 0.7)));
+      const removed = h * factor;
+      s.targetBins[b] = Math.max(0, h - removed);
+      if (spawned < maxParticles && removed > 0.45 && (this.rng() < 0.6 || spawned < 2)) {
+        const px = uLeft + ((b + 0.5) / SURFACE_BINS) * uWidth;
+        const py = s.top - s.bins[b];
+        this.spawnShed(
+          px + (this.rng() - 0.5) * 4,
+          py - 0.8,
+          baseVx + (this.rng() - 0.5) * 85,
+          baseVy + (this.rng() - 0.5) * 40,
+          1.1 + Math.min(1.4, removed * 0.55),
+          s.id,
+        );
+        spawned++;
+      }
+    }
+    this.recalcMass(s);
+  }
+
+  private spawnShed(x: number, y: number, vx: number, vy: number, radius: number, ignoreSurfaceId: number): void {
+    const p = this.sheds[this.shedCursor];
+    this.shedCursor = (this.shedCursor + 1) % MAX_SHED;
+    p.active = true;
+    p.x = x;
+    p.y = y;
+    p.vx = vx;
+    p.vy = vy;
+    p.radius = radius;
+    p.alpha = 0.9;
+    p.colorSlot = this.shedCursor % 4;
+    p.ignoreSurfaceId = ignoreSurfaceId;
+  }
+
+  private recalcMass(s: SnowSurface): void {
+    let sum = 0;
+    for (let i = 0; i < SURFACE_BINS; i++) sum += Math.max(s.bins[i], s.targetBins[i]);
+    s.totalMass = sum;
+  }
+}
+
+function drawClover(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number): void {
+  const po = r * 0.44;
+  const pr = r * 0.52;
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  ctx.beginPath();
+  ctx.arc(cx + c * po, cy + s * po, pr, 0, Math.PI * 2);
+  ctx.arc(cx - c * po, cy - s * po, pr, 0, Math.PI * 2);
+  ctx.arc(cx - s * po, cy + c * po, pr, 0, Math.PI * 2);
+  ctx.arc(cx + s * po, cy - c * po, pr, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawCrystal(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number): void {
+  const sw = Math.max(1.1, r * 0.34);
+  ctx.lineWidth = sw;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (let arm = 0; arm < 3; arm++) {
+    const a = angle + (arm * Math.PI) / 3;
+    const dx = Math.cos(a) * r;
+    const dy = Math.sin(a) * r;
+    ctx.moveTo(cx - dx, cy - dy);
+    ctx.lineTo(cx + dx, cy + dy);
+  }
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(cx, cy, sw * 0.72, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawFlake(
+  ctx: CanvasRenderingContext2D,
+  sim: SnowSimulation,
+  i: number,
+  w: number,
+  h: number,
+  palette: SnowPalette,
+  alphaScale: number,
+): void {
+  const sway = Math.sin(sim.elapsed * sim.swayFreq[i] + sim.phase[i]) * sim.swayAmp[i];
+  const cx = sim.x[i] * w + sway;
+  const cy = sim.y[i] * h;
+  const r = sim.radius[i];
+  if (cx < -r * 2 || cx > w + r * 2 || cy < -r * 2 || cy > h + r * 2) return;
+
+  ctx.globalAlpha = Math.max(0, Math.min(1, sim.alpha[i] * alphaScale));
+  const color = palette.flakes[sim.colorSlot[i]];
+  ctx.fillStyle = color;
+  ctx.strokeStyle = color;
+
+  const k = sim.kind[i];
+  if (k === 0) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (k === 1) {
+    drawClover(ctx, cx, cy, r * 1.15, sim.rotation[i]);
+  } else {
+    drawCrystal(ctx, cx, cy, r * 1.3, sim.rotation[i]);
+  }
+}
+
+function drawBumpySurface(ctx: CanvasRenderingContext2D, s: SnowSurface, palette: SnowPalette): void {
+  const w = s.right - s.left;
+  const inset = Math.min(s.inset, w * 0.2);
+  const uLeft = s.left + inset;
+  const uWidth = w - inset * 2;
+  if (uWidth < 14) return;
+
+  const binW = uWidth / SURFACE_BINS;
+  const bins = s.bins;
+  const minDraw = 0.35;
+  const maxDrape = 2.1;
+  const baseEdgeY = s.top + 0.5;
+
+  let b = 0;
+  while (b < SURFACE_BINS) {
+    while (b < SURFACE_BINS && bins[b] < minDraw) b++;
+    if (b >= SURFACE_BINS) break;
+    const start = b;
+    while (b < SURFACE_BINS && bins[b] >= minDraw) b++;
+    const end = b - 1;
+
+    const segLeftX = Math.max(uLeft, uLeft + start * binW - binW * 0.25);
+    const segRightX = Math.min(uLeft + uWidth, uLeft + (end + 1) * binW + binW * 0.25);
+
+    const buildBody = (yShift: number) => {
+      ctx.beginPath();
+      ctx.moveTo(segLeftX, baseEdgeY + yShift);
+      let prevX = segLeftX;
+      let prevY = baseEdgeY + yShift;
+      let maxSegH = 0;
+      for (let i = start; i <= end; i++) {
+        const h = bins[i];
+        if (h > maxSegH) maxSegH = h;
+        const bump = 0.88 + 0.24 * Math.sin(i * 2.15 + s.seed * 0.7);
+        const px = uLeft + (i + 0.5) * binW;
+        const py = s.top - h * bump + yShift;
+        ctx.quadraticCurveTo(prevX, prevY, (prevX + px) * 0.5, (prevY + py) * 0.5);
+        prevX = px;
+        prevY = py;
+      }
+      ctx.quadraticCurveTo(prevX, prevY, segRightX, baseEdgeY + yShift);
+
+      let backX = segRightX;
+      let backY = baseEdgeY + yShift;
+      for (let i = end; i >= start; i--) {
+        const drape = Math.min(maxDrape, bins[i] * 0.44) * (0.78 + 0.3 * Math.cos(i * 1.9 + s.seed));
+        const px = uLeft + (i + 0.5) * binW;
+        const py = s.top + drape + yShift;
+        ctx.quadraticCurveTo(backX, backY, (backX + px) * 0.5, (backY + py) * 0.5);
+        backX = px;
+        backY = py;
+      }
+      ctx.quadraticCurveTo(backX, backY, segLeftX, baseEdgeY + yShift);
+      ctx.closePath();
+      return maxSegH;
+    };
+
+    const maxSegH = buildBody(0.7);
+    const densityAlpha = Math.max(0.35, Math.min(1, maxSegH / 2.4));
+
+    ctx.globalAlpha = palette.capShadeAlpha * densityAlpha;
+    ctx.fillStyle = palette.capShade;
+    ctx.fill();
+
+    buildBody(0);
+    ctx.globalAlpha = 0.94 * densityAlpha;
+    ctx.fillStyle = palette.capFill;
+    ctx.fill();
+
+    // Crest highlight
+    ctx.beginPath();
+    let prevX = segLeftX;
+    let prevY = baseEdgeY;
+    for (let i = start; i <= end; i++) {
+      const bump = 0.88 + 0.24 * Math.sin(i * 2.15 + s.seed * 0.7);
+      const px = uLeft + (i + 0.5) * binW;
+      const py = s.top - bins[i] * bump;
+      const midX = (prevX + px) * 0.5;
+      const midY = (prevY + py) * 0.5;
+      if (i === start) ctx.moveTo(midX, midY);
+      else ctx.quadraticCurveTo(prevX, prevY, midX, midY);
+      prevX = px;
+      prevY = py;
+    }
+    ctx.quadraticCurveTo(prevX, prevY, (prevX + segRightX) * 0.5, (prevY + baseEdgeY) * 0.5);
+    ctx.globalAlpha = 0.68 * densityAlpha;
+    ctx.strokeStyle = palette.capHighlight;
+    ctx.lineWidth = Math.max(0.75, 1.15 * densityAlpha);
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
+}
+
+function surfaceSpecFor(el: Element): { inset: number; maxDepth: number; catchChance: number } {
+  const cls = el.classList;
+  if (cls.contains("tempo-bento-card") || cls.contains("tempo-dashed-card") || cls.contains("tempo-account-gate") || cls.contains("tempo-handle-qr-card") || cls.contains("tempo-ios-banner")) {
+    return { inset: 22, maxDepth: 4.8, catchChance: 0.46 };
+  }
+  if (cls.contains("tempo-block") || cls.contains("tempo-stat-card") || cls.contains("tempo-pin-banner")) {
+    return { inset: 16, maxDepth: 4.4, catchChance: 0.5 };
+  }
+  if (cls.contains("tempo-week-event")) {
+    return { inset: 8, maxDepth: 3.4, catchChance: 0.44 };
+  }
+  if (cls.contains("tempo-day-week-pill") || cls.contains("tempo-floating-nav")) {
+    return { inset: 24, maxDepth: 4.5, catchChance: 0.56 };
+  }
+  if (cls.contains("tempo-day-circle") || cls.contains("tempo-icon-pill")) {
+    return { inset: 8, maxDepth: 3.6, catchChance: 0.54 };
+  }
+  if (cls.contains("tempo-settings-row")) {
+    return { inset: 16, maxDepth: 4.0, catchChance: 0.42 };
+  }
+  if (cls.contains("tempo-ext-fab")) {
+    return { inset: 16, maxDepth: 4.6, catchChance: 0.58 };
+  }
+  return { inset: 14, maxDepth: 4.2, catchChance: 0.54 };
+}
+
+export function SeasonalSnowOverlay() {
+  const [enabled] = useSeasonalTouches();
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (!enabled || typeof window === "undefined") return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const reducedMq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    let reducedMotion = reducedMq.matches;
+    const isDesktop = window.innerWidth >= 840;
+    const sim = new SnowSimulation(isDesktop ? 42 : 34);
+    const tracked = new Map<Element, SnowSurface>();
+    let seedCounter = 1;
+    let palette = readMaterialSnowPalette();
+    let paletteTick = 0;
+    let domSyncTick = 0;
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let canvasLeft = 0;
+    let canvasTop = 0;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let backingW = 0;
+    let backingH = 0;
+
+    // Match the canvas backing buffer strictly to the canvas's own laid-out CSS rect
+    // (NOT 100vh vs window.innerHeight, which diverge on mobile browsers with dynamic
+    // URL bars and stretch snow caps downward relative to DOM element bounds).
+    const syncCanvasSize = (): boolean => {
+      const cRect = canvas.getBoundingClientRect();
+      const nextW = cRect.width > 0 ? cRect.width : window.innerWidth;
+      const nextH = cRect.height > 0 ? cRect.height : window.innerHeight;
+      canvasLeft = cRect.width > 0 ? cRect.left : 0;
+      canvasTop = cRect.height > 0 ? cRect.top : 0;
+      width = nextW;
+      height = nextH;
+      const nextDpr = Math.min(window.devicePixelRatio || 1, 2);
+      const nextBackingW = Math.max(1, Math.round(nextW * nextDpr));
+      const nextBackingH = Math.max(1, Math.round(nextH * nextDpr));
+      if (nextBackingW !== backingW || nextBackingH !== backingH || nextDpr !== dpr) {
+        dpr = nextDpr;
+        backingW = nextBackingW;
+        backingH = nextBackingH;
+        canvas.width = backingW;
+        canvas.height = backingH;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return true;
+      }
+      return false;
+    };
+    syncCanvasSize();
+
+    const measureOccluders = () => {
+      const topbar = document.querySelector(".tempo-topbar");
+      const nav = document.querySelector(".tempo-floating-nav");
+      let topbarBottom = 0;
+      if (topbar) {
+        const r = topbar.getBoundingClientRect();
+        if (r.height > 0) topbarBottom = r.bottom - canvasTop;
+      }
+      let navTop = 0;
+      if (nav) {
+        const r = nav.getBoundingClientRect();
+        if (r.height > 0) navTop = r.top - canvasTop;
+      }
+      return { topbarBottom, navTop };
+    };
+
+    const applyElementBounds = (
+      el: Element,
+      s: SnowSurface,
+      occluders: { topbarBottom: number; navTop: number },
+    ) => {
+      const rect = el.getBoundingClientRect();
+      const left = rect.left - canvasLeft;
+      const top = rect.top - canvasTop;
+      const right = rect.right - canvasLeft;
+      const bottom = rect.bottom - canvasTop;
+
+      const isChrome = Boolean(
+        el.closest(".tempo-topbar, .tempo-floating-nav, .tempo-fab-slot, .tempo-modal-backdrop"),
+      );
+      const hiddenUnderTopbar = !isChrome && occluders.topbarBottom > 0 && top < occluders.topbarBottom - 2;
+      const hiddenUnderNav = !isChrome && occluders.navTop > 0 && top > occluders.navTop - 4;
+
+      const visible =
+        !hiddenUnderTopbar &&
+        !hiddenUnderNav &&
+        rect.width >= 24 &&
+        rect.height >= 12 &&
+        top >= 4 &&
+        top <= height - 4 &&
+        right >= 8 &&
+        left <= width - 8;
+      sim.updateBounds(s, left, top, right, bottom, visible, reducedMotion);
+    };
+
+    const syncElements = () => {
+      const occluders = measureOccluders();
+      const nodes = document.querySelectorAll(SNOW_SURFACE_SELECTOR);
+      const present = new Set<Element>();
+      nodes.forEach((el) => {
+        // Ignore elements inside closed dialogs or off-tree nodes.
+        if (!el.isConnected) return;
+        present.add(el);
+        let s = tracked.get(el);
+        if (!s) {
+          const spec = surfaceSpecFor(el);
+          s = sim.createSurface(spec.inset, spec.maxDepth, spec.catchChance, seedCounter++, reducedMotion);
+          tracked.set(el, s);
+        }
+        applyElementBounds(el, s, occluders);
+      });
+
+      for (const [el, s] of tracked.entries()) {
+        if (!present.has(el)) {
+          sim.removeSurface(s);
+          tracked.delete(el);
+        }
+      }
+    };
+
+    const updateExistingRects = () => {
+      const occluders = measureOccluders();
+      for (const [el, s] of tracked.entries()) {
+        if (!el.isConnected) {
+          sim.removeSurface(s);
+          tracked.delete(el);
+          continue;
+        }
+        applyElementBounds(el, s, occluders);
+      }
+    };
+
+    const render = () => {
+      ctx.clearRect(0, 0, width, height);
+      const calm = document.documentElement.dataset.tempoFeel === "calm";
+      const alphaScale = (calm ? 0.76 : 1) * (reducedMotion ? 0.58 : 1);
+
+      for (let i = 0; i < sim.flakeCount; i++) {
+        if (sim.depth[i] >= 0.45) continue;
+        drawFlake(ctx, sim, i, width, height, palette, alphaScale);
+      }
+
+      for (let i = 0; i < sim.surfaces.length; i++) {
+        const s = sim.surfaces[i];
+        if (!s.visible || s.totalMass <= 0.4) continue;
+        drawBumpySurface(ctx, s, palette);
+      }
+
+      for (let i = 0; i < MAX_SINKS; i++) {
+        const p = sim.sinks[i];
+        if (!p.active || !p.surface || !p.surface.visible) continue;
+        const frac = Math.min(1, p.age / 0.24);
+        ctx.globalAlpha = (1 - frac) * 0.82;
+        ctx.fillStyle = palette.flakes[p.colorSlot];
+        ctx.beginPath();
+        ctx.arc(p.surface.left + p.relX, p.surface.top + p.startOffsetY + frac * 3.0, p.radius * (1 - frac * 0.5), 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let i = 0; i < MAX_SHED; i++) {
+        const p = sim.sheds[i];
+        if (!p.active) continue;
+        ctx.globalAlpha = Math.max(0, Math.min(1, p.alpha));
+        ctx.fillStyle = palette.capFill;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      for (let i = 0; i < sim.flakeCount; i++) {
+        if (sim.depth[i] < 0.45) continue;
+        drawFlake(ctx, sim, i, width, height, palette, alphaScale);
+      }
+      ctx.globalAlpha = 1;
+    };
+
+    syncElements();
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (reducedMotion) return;
+      const target = e.target as Element | null;
+      const hit = target?.closest?.(SNOW_SURFACE_SELECTOR);
+      if (hit) {
+        const s = tracked.get(hit);
+        if (s) sim.shakeSurface(s, 0.5);
+      }
+    };
+
+    const onScroll = () => {
+      syncCanvasSize();
+      updateExistingRects();
+    };
+    const onResize = () => {
+      syncCanvasSize();
+      syncElements();
+      if (reducedMotion) render();
+    };
+    const onReducedChange = (e: MediaQueryListEvent) => {
+      reducedMotion = e.matches;
+      if (reducedMotion) render();
+    };
+
+    const vv = window.visualViewport;
+    window.addEventListener("resize", onResize, { passive: true });
+    vv?.addEventListener("resize", onResize, { passive: true });
+    vv?.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
+    document.addEventListener("pointerdown", onPointerDown, { passive: true, capture: true });
+    reducedMq.addEventListener("change", onReducedChange);
+
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const tick = (now: number) => {
+      rafId = window.requestAnimationFrame(tick);
+      if (document.visibilityState === "hidden" || reducedMotion) {
+        lastTs = now;
+        return;
+      }
+      const dt = (now - lastTs) / 1000;
+      lastTs = now;
+
+      syncCanvasSize();
+
+      domSyncTick++;
+      if (domSyncTick >= 10) {
+        domSyncTick = 0;
+        syncElements();
+      } else {
+        updateExistingRects();
+      }
+
+      paletteTick++;
+      if (paletteTick >= 20) {
+        paletteTick = 0;
+        palette = readMaterialSnowPalette();
+      }
+
+      const calm = document.documentElement.dataset.tempoFeel === "calm";
+      sim.step(dt, width, height, calm);
+      render();
+    };
+
+    if (reducedMotion) {
+      render();
+    } else {
+      rafId = window.requestAnimationFrame(tick);
+    }
+
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", onResize);
+      vv?.removeEventListener("resize", onResize);
+      vv?.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll, true);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      reducedMq.removeEventListener("change", onReducedChange);
+    };
+  }, [enabled]);
+
+  if (!enabled) return null;
+
+  const canvasEl = (
+    <canvas
+      ref={canvasRef}
+      aria-hidden="true"
+      data-testid="seasonal-snow-canvas"
+      style={{
+        position: "fixed",
+        inset: 0,
+        width: "100%",
+        height: "100%",
+        pointerEvents: "none",
+        zIndex: 40,
+      }}
+    />
+  );
+
+  return typeof document !== "undefined" ? createPortal(canvasEl, document.body) : canvasEl;
+}
