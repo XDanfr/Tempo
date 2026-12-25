@@ -26,6 +26,7 @@ import { formatPresetLabel } from "../themeTokens";
 import { LiveSharedFreesCard, LiveTempoWebScreen } from "./LiveTempoWebScreens";
 import { MorphingMeetupCard } from "./MorphingMeetupCard";
 import { MorphingNowCard } from "./MorphingNowCard";
+import { WidgetAllDoneShowcase } from "./WidgetAllDoneShowcase";
 import type { LiveWebView, ResolvedFloatingLayer, ResolvedReelScene, TempoReelProps } from "./types";
 
 const TRANSITION_OVERLAP_FRAMES = 14;
@@ -171,14 +172,35 @@ const SceneDeviceFrame: React.FC<{
     return (
       <div
         style={{
-          borderRadius: shapes.lg,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          maxWidth: 840,
+          maxHeight: 740,
+          padding: 20,
+          borderRadius: 32,
           overflow: "hidden",
+          background: roles.surfaceContainerHigh,
           border: `1.5px solid ${roles.outlineVariant}`,
           boxShadow: deviceShadow,
           ...style,
         }}
       >
-        {imageUrl ? <Img src={imageUrl} style={{ width: "100%", height: "auto", display: "block" }} /> : null}
+        {imageUrl ? (
+          <Img
+            src={imageUrl}
+            style={{
+              maxWidth: 796,
+              maxHeight: 696,
+              minWidth: 520,
+              width: "auto",
+              height: "auto",
+              objectFit: "contain",
+              borderRadius: 20,
+              display: "block",
+            }}
+          />
+        ) : null}
       </div>
     );
   }
@@ -744,6 +766,130 @@ const ReelSceneLayer: React.FC<{
               height={hasMorphCard ? 740 : 790}
               desktopWidth={900}
             />
+          </div>
+        ) : scene.widgetShowcase === "all-done" ? (
+          <WidgetAllDoneShowcase
+            localFrame={Math.max(0, localFrame + enterOffset)}
+            fps={fps}
+            pulse={pulse}
+          />
+        ) : scene.quote ? (
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 820,
+              padding: "44px 44px 40px",
+              borderRadius: 36,
+              background: roles.surfaceContainerHigh,
+              border: `1.5px solid ${roles.outlineVariant}`,
+              boxShadow: dark
+                ? "0 32px 72px rgba(0, 0, 0, 0.52), 0 6px 20px rgba(0, 0, 0, 0.28)"
+                : "0 24px 56px rgba(15, 24, 18, 0.18), 0 6px 18px rgba(15, 24, 18, 0.08)",
+              display: "flex",
+              flexDirection: "column",
+              gap: 24,
+              transform: `scale(${1 + pulse * 0.018})`,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+              <div
+                style={{
+                  width: 56,
+                  height: 56,
+                  borderRadius: 999,
+                  background: roles.primaryContainer,
+                  color: roles.onPrimaryContainer,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  fontSize: 24,
+                  fontWeight: 800,
+                }}
+              >
+                {scene.quote.author.replace(/^@/, "").slice(0, 1).toUpperCase()}
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                <span style={{ fontSize: 24, fontWeight: 700, color: roles.onSurface }}>
+                  {scene.quote.author}
+                </span>
+                {scene.quote.context ? (
+                  <span style={{ fontSize: 18, fontWeight: 500, color: roles.onSurfaceVariant }}>
+                    {scene.quote.context}
+                  </span>
+                ) : null}
+              </div>
+            </div>
+            <div
+              style={{
+                fontSize: 48,
+                lineHeight: 1.16,
+                fontWeight: 700,
+                letterSpacing: "-0.025em",
+                color: roles.onSurface,
+              }}
+            >
+              “{scene.quote.text}”
+            </div>
+          </div>
+        ) : scene.cta ? (
+          <div
+            style={{
+              width: "100%",
+              maxWidth: 820,
+              padding: "48px 44px",
+              borderRadius: 40,
+              background: roles.surfaceContainerHigh,
+              border: `1.5px solid ${roles.outlineVariant}`,
+              boxShadow: dark
+                ? "0 32px 72px rgba(0, 0, 0, 0.52), 0 6px 20px rgba(0, 0, 0, 0.28)"
+                : "0 24px 56px rgba(15, 24, 18, 0.18), 0 6px 18px rgba(15, 24, 18, 0.08)",
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "center",
+              gap: 30,
+              textAlign: "center",
+            }}
+          >
+            <svg width="164" height="164" viewBox="0 0 108 108" style={{ transform: `scale(${1 + pulse * 0.04})` }}>
+              <path fill="#1A2E1A" d="M24 0h60q24 0 24 24v60q0 24-24 24H24Q0 108 0 84V24Q0 0 24 0Z" />
+              <path fill="#B7F397" d="M35 30h4q5 0 5 5v38q0 5-5 5h-4q-5 0-5-5V35q0-5 5-5Z" />
+              <path fill="#B7F397" d="M52 30h4q5 0 5 5v11q0 5-5 5h-4q-5 0-5-5V35q0-5 5-5Z" />
+              <path fill="#B7F397" d="M69 30h4q5 0 5 5v24q0 5-5 5h-4q-5 0-5-5V35q0-5 5-5Z" />
+              <path fill="#79B89D" d="M52 55h4q5 0 5 5v13q0 5-5 5h-4q-5 0-5-5V60q0-5 5-5Z" />
+              <path fill="#79B89D" d="M69 68h4q5 0 5 5v0q0 5-5 5h-4q-5 0-5-5v0q0-5 5-5Z" />
+            </svg>
+            <div
+              style={{
+                padding: "16px 34px",
+                borderRadius: shapes.pill,
+                background: roles.primary,
+                color: roles.onPrimary,
+                fontSize: 34,
+                fontWeight: 800,
+                letterSpacing: "-0.02em",
+              }}
+            >
+              {scene.cta.label}
+            </div>
+            {scene.cta.platforms && scene.cta.platforms.length > 0 ? (
+              <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 12 }}>
+                {scene.cta.platforms.map((platform) => (
+                  <span
+                    key={platform}
+                    style={{
+                      padding: "12px 24px",
+                      borderRadius: shapes.pill,
+                      background: roles.secondaryContainer,
+                      color: roles.onSecondaryContainer,
+                      fontSize: 22,
+                      fontWeight: 600,
+                    }}
+                  >
+                    {platform}
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : scene.layers.length === 0 && !hasMorphCard ? (
           <div style={{ display: "flex", flexWrap: "wrap", gap: 14, justifyContent: "center", maxWidth: 820 }}>

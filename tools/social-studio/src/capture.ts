@@ -9,12 +9,14 @@ import {
   type AndroidShowcaseCaptureSpec,
   type CampaignManifest,
   type CaptureSpec,
+  type StaticFileCaptureSpec,
   VIEWPORT_DIMENSIONS,
   type WebCaptureSpec,
 } from "./manifest";
 import {
   ANDROID_COMPOSE_PREVIEW_DIR,
   ANDROID_SHOWCASE_SCRIPT,
+  REPO_ROOT,
   WEB_DIST_DIR,
 } from "./paths";
 
@@ -175,23 +177,37 @@ export async function captureWebSpecs(
     for (const spec of specs) {
       const dims = VIEWPORT_DIMENSIONS[spec.viewport];
       const mode = (spec.mode ?? defaults.mode).toLowerCase() as "dark" | "light";
+      const showIosHint = Boolean(spec.showIosInstallHint);
       const context = await browser.newContext({
         viewport: dims,
         deviceScaleFactor: 2,
         colorScheme: mode,
         reducedMotion: "reduce",
+        ...(showIosHint
+          ? {
+              userAgent:
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1",
+              hasTouch: true,
+              isMobile: true,
+            }
+          : {}),
       });
       const page = await context.newPage();
 
       // Suppress service worker registration & install banners during deterministic capture
-      await page.addInitScript(() => {
+      // unless showIosInstallHint is explicitly enabled for iOS Safari showcase frames.
+      await page.addInitScript((keepIosHint: boolean) => {
         try {
-          localStorage.setItem("tempo-ios-hint-dismissed", "1");
+          if (keepIosHint) {
+            localStorage.removeItem("tempo-ios-hint-dismissed");
+          } else {
+            localStorage.setItem("tempo-ios-hint-dismissed", "1");
+          }
           localStorage.setItem("tempo-install-banner-dismissed", "1");
         } catch {
           // ignore storage errors
         }
-      });
+      }, showIosHint);
 
       const targetUrl = buildDemoUrl(server.url, spec, defaults);
       await page.goto(targetUrl, { waitUntil: "networkidle" });
@@ -355,6 +371,37 @@ export function ingestAndroidPreviewSpecs(
   return results;
 }
 
+export function ingestStaticFileSpecs(
+  specs: StaticFileCaptureSpec[],
+  outputDir: string,
+  repoRoot: string = REPO_ROOT,
+): Map<string, CapturedAsset> {
+  const results = new Map<string, CapturedAsset>();
+  if (specs.length === 0) return results;
+
+  fs.mkdirSync(outputDir, { recursive: true });
+
+  for (const spec of specs) {
+    const srcFile = path.isAbsolute(spec.filePath)
+      ? spec.filePath
+      : path.resolve(repoRoot, spec.filePath);
+    if (!fs.existsSync(srcFile)) {
+      throw new Error(`Static capture asset not found at ${srcFile} (spec "${spec.id}")`);
+    }
+    const ext = path.extname(srcFile) || ".png";
+    const destFile = path.join(outputDir, `${spec.id}${ext}`);
+    fs.copyFileSync(srcFile, destFile);
+    results.set(spec.id, {
+      id: spec.id,
+      source: "static",
+      filePath: destFile,
+      viewport: spec.viewport,
+    });
+  }
+
+  return results;
+}
+
 export async function captureManifestAssets(
   manifest: CampaignManifest,
   outputDir: string,
@@ -376,6 +423,9 @@ export async function captureManifestAssets(
   const androidPreviewSpecs = manifest.captures.filter(
     (c): c is AndroidPreviewCaptureSpec => c.source === "android-preview",
   );
+  const staticFileSpecs = manifest.captures.filter(
+    (c): c is StaticFileCaptureSpec => c.source === "static",
+  );
 
   const merged = new Map<string, CapturedAsset>();
   const webMap = await captureWebSpecs(webSpecs, defaults, outputDir, opts.webDistDir);
@@ -386,6 +436,9 @@ export async function captureManifestAssets(
 
   const previewMap = ingestAndroidPreviewSpecs(androidPreviewSpecs, outputDir);
   for (const [k, v] of previewMap) merged.set(k, v);
+
+  const staticMap = ingestStaticFileSpecs(staticFileSpecs, outputDir);
+  for (const [k, v] of staticMap) merged.set(k, v);
 
   return merged;
 }

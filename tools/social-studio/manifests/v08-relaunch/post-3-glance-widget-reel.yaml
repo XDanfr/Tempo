@@ -1,0 +1,120 @@
+id: v08-relaunch-post3-glance-widget-reel
+title: Glance Widget 2.0
+version: "0.8.2"
+brandHandle: "@axis.eco"
+theme: OCEAN
+mode: DARK
+feel: EXPRESSIVE
+blockStyle: FILLED
+demoVariant: university
+fixedTime: "2026-10-14T10:25:00"
+
+captures:
+  - id: widget-compact
+    source: static
+    filePath: docs/screenshots/widget-2.0-compact-split.png
+  - id: widget-square
+    source: static
+    filePath: docs/screenshots/widget-2.0-rewrite-square.png
+  - id: widget-wide
+    source: static
+    filePath: docs/screenshots/widget-2.0-rewrite-wide.png
+  - id: widget-agenda
+    source: static
+    filePath: docs/screenshots/widget-2.0-rewrite-agenda.png
+
+reel:
+  enabled: true
+  bpm: 120
+  fps: 30
+  beatsPerScene: 6
+  safeMargins:
+    horizontal: 84
+    vertical: 116
+  scenes:
+    - id: widget-hook
+      kind: intro
+      eyebrow: Glance Widget 2.0
+      headline: One widget that grows with your home screen.
+      subtitle: Resize freely to reveal more context — built with Jetpack Glance and Outfit typography.
+      badge: Ocean & Forest
+      captureId: widget-wide
+      deviceFrame: none
+      beats: 5
+      theme: OCEAN
+      mode: DARK
+
+    - id: widget-compact-2x1
+      kind: showcase
+      eyebrow: Compact 2×1
+      headline: Live countdown at a glance.
+      subtitle: Connected Material 3 Expressive segments keep your current class and timer readable.
+      badge: 2×1 compact
+      captureId: widget-compact
+      deviceFrame: none
+      beats: 6
+      theme: FOREST
+      mode: DARK
+
+    - id: widget-square-2x2
+      kind: showcase
+      eyebrow: Square 2×2
+      headline: Expressive shapes that fit your grid.
+      subtitle: Clear hierarchy with subject colours, tabular countdowns, and mirrored corners.
+      badge: 2×2 square
+      captureId: widget-square
+      deviceFrame: none
+      beats: 6
+      theme: OCEAN
+      mode: DARK
+
+    - id: widget-wide-4x2
+      kind: showcase
+      eyebrow: Wide 4×2 & agenda
+      headline: Split hero plus what's up next.
+      subtitle: Expand to reveal your next session and a mini agenda without opening the app.
+      badge: 4×2 split & agenda
+      captureId: widget-wide
+      deviceFrame: none
+      beats: 6
+      theme: FOREST
+      mode: DARK
+      layers:
+        - captureId: widget-agenda
+          position: bottom-right
+          width: 380
+          offsetX: 0
+          offsetY: -20
+          rotation: -2
+          label: Mini agenda
+          elevation: high
+          style: card
+
+    - id: widget-all-done-outro
+      kind: outro
+      eyebrow: All done state
+      headline: Calm finish when your day wraps up.
+      subtitle: Theme-matched completion cards on Android, plus Tempo Web at tempo.xdan.cc for iOS & PC.
+      badge: tempo.xdan.cc
+      widgetShowcase: all-done
+      deviceFrame: none
+      beats: 7
+      theme: FOREST
+      mode: DARK
+
+caption:
+  headline: One widget that grows with your home screen.
+  summary: Glance Widget 2.0 is rebuilt from the ground up with Jetpack Glance, Outfit typography, and responsive Material 3 Expressive layouts that adapt as you resize.
+  highlights:
+    - Compact 2×1 live countdown with mirrored connected segments
+    - Square 2×2 expressive shape with subject-colour hierarchy
+    - Wide 4×2 split hero and expanded mini agenda
+    - Themed All done state once your last session wraps up
+  cta: Update Tempo on Android via GitHub Releases, or open Tempo Web on iOS and PC at tempo.xdan.cc.
+  hashtags:
+    - "#TempoApp"
+    - "#AndroidWidgets"
+    - "#JetpackGlance"
+    - "#Material3Expressive"
+    - "#HomeScreenSetup"
+    - "#TimetableApp"
