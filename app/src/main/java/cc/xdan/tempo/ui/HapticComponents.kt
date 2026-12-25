@@ -25,9 +25,12 @@ import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.semantics.Role
@@ -70,7 +73,8 @@ fun Button(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean 
     border: BorderStroke? = null, contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource? = null, content: @Composable RowScope.() -> Unit) {
     val haptics = rememberTempoHaptics()
-    M3Button({ haptics.press(); onClick() }, modifier, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+    var shed by remember { mutableIntStateOf(0) }
+    M3Button({ shed++; haptics.press(); onClick() }, modifier.seasonalSnowCap(shedVersion = shed, seedBias = 1), enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
 }
 
 @Composable
@@ -79,7 +83,8 @@ fun FilledTonalButton(onClick: () -> Unit, modifier: Modifier = Modifier, enable
     border: BorderStroke? = null, contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource? = null, content: @Composable RowScope.() -> Unit) {
     val haptics = rememberTempoHaptics()
-    M3FilledTonalButton({ haptics.press(); onClick() }, modifier, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+    var shed by remember { mutableIntStateOf(0) }
+    M3FilledTonalButton({ shed++; haptics.press(); onClick() }, modifier.seasonalSnowCap(shedVersion = shed, seedBias = 2), enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
 }
 
 @Composable
@@ -88,7 +93,8 @@ fun OutlinedButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: 
     border: BorderStroke? = ButtonDefaults.outlinedButtonBorder(enabled), contentPadding: PaddingValues = ButtonDefaults.ContentPadding,
     interactionSource: MutableInteractionSource? = null, content: @Composable RowScope.() -> Unit) {
     val haptics = rememberTempoHaptics()
-    M3OutlinedButton({ haptics.press(); onClick() }, modifier, enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
+    var shed by remember { mutableIntStateOf(0) }
+    M3OutlinedButton({ shed++; haptics.press(); onClick() }, modifier.seasonalSnowCap(shedVersion = shed, seedBias = 3), enabled, shape, colors, elevation, border, contentPadding, interactionSource, content)
 }
 
 @Composable
@@ -140,7 +146,8 @@ fun FilterChip(selected: Boolean, onClick: () -> Unit, label: @Composable () -> 
     elevation: SelectableChipElevationOrNull = FilterChipDefaults.filterChipElevation(),
     border: BorderStroke? = FilterChipDefaults.filterChipBorder(enabled, selected), interactionSource: MutableInteractionSource? = null) {
     val haptics = rememberTempoHaptics()
-    M3FilterChip(selected, { haptics.tick(); onClick() }, label, modifier, enabled, leadingIcon, trailingIcon, shape, colors, elevation, border, interactionSource = interactionSource)
+    var shed by remember { mutableIntStateOf(0) }
+    M3FilterChip(selected, { shed++; haptics.tick(); onClick() }, label, modifier.seasonalSnowCap(cornerInset = 8.dp, maxHeight = 3.6.dp, shedVersion = shed, seedBias = 5), enabled, leadingIcon, trailingIcon, shape, colors, elevation, border, interactionSource = interactionSource)
 }
 
 private typealias SelectableChipElevationOrNull = androidx.compose.material3.SelectableChipElevation?
@@ -159,7 +166,8 @@ fun Card(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = 
     colors: CardColors = CardDefaults.cardColors(), elevation: CardElevation = CardDefaults.cardElevation(), border: BorderStroke? = null,
     interactionSource: MutableInteractionSource? = null, content: @Composable ColumnScope.() -> Unit) {
     val haptics = rememberTempoHaptics()
-    M3Card({ haptics.press(); onClick() }, modifier, enabled, shape, colors, elevation, border, interactionSource, content)
+    var shed by remember { mutableIntStateOf(0) }
+    M3Card({ shed++; haptics.press(); onClick() }, modifier.seasonalSnowCap(cornerInset = 16.dp, maxHeight = 6.2.dp, shedVersion = shed, seedBias = 7, catchChance = 0.56f), enabled, shape, colors, elevation, border, interactionSource, content)
 }
 
 @Composable
@@ -167,7 +175,8 @@ fun ElevatedCard(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Bo
     colors: CardColors = CardDefaults.elevatedCardColors(), elevation: CardElevation = CardDefaults.elevatedCardElevation(),
     interactionSource: MutableInteractionSource? = null, content: @Composable ColumnScope.() -> Unit) {
     val haptics = rememberTempoHaptics()
-    M3ElevatedCard({ haptics.press(); onClick() }, modifier, enabled, shape, colors, elevation, interactionSource, content)
+    var shed by remember { mutableIntStateOf(0) }
+    M3ElevatedCard({ shed++; haptics.press(); onClick() }, modifier.seasonalSnowCap(cornerInset = 16.dp, maxHeight = 6.2.dp, shedVersion = shed, seedBias = 8, catchChance = 0.56f), enabled, shape, colors, elevation, interactionSource, content)
 }
 
 /** Clickable Surface. Non-clickable Surfaces still resolve to Material's own overload. */
@@ -177,7 +186,13 @@ fun Surface(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean
     shadowElevation: Dp = 0.dp, border: BorderStroke? = null, interactionSource: MutableInteractionSource? = null,
     content: @Composable () -> Unit) {
     val haptics = rememberTempoHaptics()
-    M3Surface({ haptics.press(); onClick() }, modifier, enabled, shape, color, contentColor, tonalElevation, shadowElevation, border, interactionSource, content)
+    var shed by remember { mutableIntStateOf(0) }
+    val catchSnow = color != Color.Transparent
+    M3Surface(
+        { shed++; haptics.press(); onClick() },
+        modifier.then(if (catchSnow) Modifier.seasonalSnowCap(cornerInset = 16.dp, maxHeight = 6.dp, shedVersion = shed, seedBias = 9, catchChance = 0.58f) else Modifier),
+        enabled, shape, color, contentColor, tonalElevation, shadowElevation, border, interactionSource, content,
+    )
 }
 
 /** A whole row that acts like a button, with the press haptic. */

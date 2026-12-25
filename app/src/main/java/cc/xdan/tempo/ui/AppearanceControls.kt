@@ -47,6 +47,27 @@ fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
             { change(appearance.copy(breakStyle = it)) })
         Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.appearance_show_icons), Modifier.weight(1f)); Switch(appearance.showIcons, { change(appearance.copy(showIcons = it)) }) }
         Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.appearance_show_locations), Modifier.weight(1f)); Switch(appearance.showLocations, { change(appearance.copy(showLocations = it)) }) }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        val seasonalTouches = rememberSeasonalTouchesEnabled()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .hapticToggleable(seasonalTouches, role = androidx.compose.ui.semantics.Role.Switch) {
+                    SeasonalPrefs.setEnabled(context, it)
+                }
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.appearance_seasonal_touches), style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    stringResource(R.string.appearance_seasonal_touches_desc),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = seasonalTouches, onCheckedChange = null)
+        }
     }
 }
 

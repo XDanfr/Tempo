@@ -13,7 +13,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -102,9 +105,21 @@ fun ExpressiveSurface(
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    var shed by remember { mutableIntStateOf(0) }
+    val catchSnow = color != Color.Transparent
     Surface(
-        onClick = onClick,
-        modifier = modifier.pressScale(interaction),
+        onClick = { shed++; onClick() },
+        modifier = modifier
+            .pressScale(interaction)
+            .then(
+                if (catchSnow) Modifier.seasonalSnowCap(
+                    cornerInset = 18.dp,
+                    maxHeight = 6.dp,
+                    shedVersion = shed,
+                    seedBias = shape.hashCode(),
+                    catchChance = 0.62f,
+                ) else Modifier
+            ),
         enabled = enabled,
         shape = shape,
         color = color,

@@ -80,7 +80,7 @@ fun TimetableHubScreen(
             Surface(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).seasonalSnowCap(cornerInset = 20.dp, maxHeight = 4.dp, seedBias = 31),
             ) {
                 Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     val dayBg by animateColorAsState(
@@ -131,7 +131,7 @@ fun TimetableHubScreen(
                 onClick = openSubjects,
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.size(42.dp),
+                modifier = Modifier.size(42.dp).seasonalSnowCap(cornerInset = 10.dp, maxHeight = 3.8.dp, seedBias = 37),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.CollectionsBookmark, stringResource(R.string.library_subjects), Modifier.size(18.dp))

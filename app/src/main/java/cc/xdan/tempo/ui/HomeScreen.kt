@@ -51,18 +51,17 @@ import androidx.compose.material.icons.outlined.Share
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -215,6 +214,7 @@ fun HomeScreen(
                             onClick = openProfile,
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.seasonalSnowCap(cornerInset = 14.dp, maxHeight = 4.6.dp, seedBias = 51, catchChance = 0.72f),
                         ) {
                             Row(
                                 Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -415,11 +415,13 @@ fun HomeScreen(
                                 }
                             }
                             items(favGroups, key = { "g:${it.id}" }) { group ->
+                                var favShed by remember { mutableIntStateOf(0) }
                                 Surface(
-                                    onClick = { openThread(group.id) },
+                                    onClick = { favShed++; openThread(group.id) },
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                                    modifier = Modifier.seasonalSnowCap(cornerInset = 14.dp, maxHeight = 5.dp, shedVersion = favShed, seedBias = group.id.hashCode(), catchChance = 0.72f),
                                 ) {
                                     Row(
                                         Modifier.padding(start = 6.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
@@ -702,9 +704,10 @@ private fun BentoNowHeroCard(
         ((seconds - current.time.start * 60f) / (current.time.minutes * 60f)).coerceIn(0f, 1f)
     } else 0f
 
+    var nowShed by remember { mutableIntStateOf(0) }
     Surface(
-        onClick = onClick,
-        modifier = modifier,
+        onClick = { nowShed++; onClick() },
+        modifier = modifier.seasonalSnowCap(cornerInset = 24.dp, maxHeight = 7.5.dp, shedVersion = nowShed, seedBias = 67, catchChance = 0.56f),
         shape = RoundedCornerShape(28.dp),
         color = container,
         contentColor = content,
@@ -808,12 +811,15 @@ private fun DoneForTodayHeroCard(
 ) {
     val confettiColours = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.secondary) +
         blocks.filterIsInstance<ScheduleBlock.Lesson>().map { Color(it.subject.colour) }.distinct()
+    var doneShed by remember { mutableIntStateOf(0) }
     Surface(
-        onClick = onClick,
+        onClick = { doneShed++; onClick() },
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .seasonalSnowCap(cornerInset = 24.dp, maxHeight = 7.5.dp, shedVersion = doneShed, seedBias = 71, catchChance = 0.56f),
     ) {
         Box {
             if (timetable.progress != ProgressMode.OFF) {
@@ -864,9 +870,10 @@ private fun BentoPulseCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    var pulseShed by remember { mutableIntStateOf(0) }
     Surface(
-        onClick = onClick,
-        modifier = modifier,
+        onClick = { pulseShed++; onClick() },
+        modifier = modifier.seasonalSnowCap(cornerInset = 24.dp, maxHeight = 7.dp, shedVersion = pulseShed, seedBias = 73, catchChance = 0.60f),
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,

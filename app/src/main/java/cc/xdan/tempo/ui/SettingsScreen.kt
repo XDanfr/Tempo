@@ -142,13 +142,18 @@ fun SettingsHeader(text: String) {
 @Composable
 fun SettingsRow(icon: ImageVector?, title: String, value: String? = null, enabled: Boolean = true, chevron: Boolean = true,
     trailing: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
+    var shed by remember { mutableIntStateOf(0) }
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = value?.let { { Text(it) } },
         leadingContent = icon?.let { { Icon(it, null) } },
         trailingContent = trailing ?: if (chevron) ({ Icon(Icons.Outlined.ChevronRight, null) }) else null,
         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
-        modifier = Modifier.alpha(if (enabled) 1f else .5f).hapticClickable(enabled, Role.Button, onClick).padding(horizontal = 4.dp))
+        modifier = Modifier
+            .alpha(if (enabled) 1f else .5f)
+            .seasonalSnowCap(cornerInset = 18.dp, maxHeight = 4.6.dp, shedVersion = shed, seedBias = title.hashCode(), catchChance = 0.45f)
+            .hapticClickable(enabled, Role.Button) { shed++; onClick() }
+            .padding(horizontal = 4.dp))
 }
 
 @OptIn(ExperimentalLayoutApi::class)

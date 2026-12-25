@@ -202,6 +202,8 @@ fun TempoApp(
         val feedbackHost: @Composable (Modifier) -> Unit = { modifier ->
             FeedbackHost(state.feedback, { model.undo(it) }, { model.redo(it) }, model::dismissFeedback, modifier)
         }
+        val seasonalTouches = rememberSeasonalTouchesEnabled() && !showcaseActive
+        ProvideSeasonalSnow(enabled = seasonalTouches) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize()) {
             key(state.collection?.activeId, state.contentEpoch) {
@@ -380,11 +382,19 @@ fun TempoApp(
                     snackbarHost = { feedbackHost(Modifier.navigationBarsPadding().padding(bottom = 86.dp)) },
                     floatingActionButton = {
                         // Shrinks to an icon while scrolling so it never hides the timeline.
-                        if (destination == Destination.TIMETABLE && !timetableIsWeek && !readOnly) ExtendedFloatingActionButton(
-                            onClick = { navHaptics.press(); beginEdit(); editingSessionId = null; initialStart = null; initialEnd = null; showEditor = true },
-                            expanded = fabExpanded,
-                            modifier = Modifier.navigationBarsPadding().padding(bottom = 86.dp),
-                            icon = { Icon(Icons.Outlined.Add, "Add ${timetable.sessionWord}") }, text = { Text("Add ${timetable.sessionWord}") })
+                        if (destination == Destination.TIMETABLE && !timetableIsWeek && !readOnly) {
+                            var fabShed by remember { mutableIntStateOf(0) }
+                            ExtendedFloatingActionButton(
+                                onClick = { fabShed++; navHaptics.press(); beginEdit(); editingSessionId = null; initialStart = null; initialEnd = null; showEditor = true },
+                                expanded = fabExpanded,
+                                modifier = Modifier
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 86.dp)
+                                    .seasonalSnowCap(cornerInset = 16.dp, maxHeight = 5.dp, shedVersion = fabShed, seedBias = 11),
+                                icon = { Icon(Icons.Outlined.Add, "Add ${timetable.sessionWord}") },
+                                text = { Text("Add ${timetable.sessionWord}") },
+                            )
+                        }
                     },
                 ) { padding ->
                     Box(Modifier.padding(padding).fillMaxSize()) {
@@ -668,7 +678,9 @@ fun TempoApp(
             if (state.error != null && timetable != null) AlertDialog(onDismissRequest = model::dismissError,
                 title = { Text("Something needs attention") }, text = { Text(state.error!!) },
                 confirmButton = { TextButton(onClick = model::dismissError) { Text("Close") } })
+            SeasonalSnowOverlay()
             }
+        }
         }
     }
 }
@@ -681,9 +693,10 @@ private fun sessionLabel(verb: String, subjectId: String?, table: Timetable): St
 @Composable
 internal fun TimetableChip(name: String, open: () -> Unit) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    Surface(onClick = open, shape = androidx.compose.foundation.shape.CircleShape,
+    var shed by remember { mutableIntStateOf(0) }
+    Surface(onClick = { shed++; open() }, shape = androidx.compose.foundation.shape.CircleShape,
         color = MaterialTheme.colorScheme.surfaceContainerHigh, interactionSource = interaction,
-        modifier = Modifier.pressScale(interaction).semantics { contentDescription = "Timetable: $name. Switch or manage timetables" }) {
+        modifier = Modifier.pressScale(interaction).seasonalSnowCap(cornerInset = 18.dp, maxHeight = 4.2.dp, shedVersion = shed, seedBias = 19).semantics { contentDescription = "Timetable: $name. Switch or manage timetables" }) {
         Row(Modifier.padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
@@ -744,7 +757,7 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
             shadowElevation = 6.dp,
             tonalElevation = 2.dp,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().seasonalSnowCap(cornerInset = 28.dp, maxHeight = 4.8.dp, seedBias = 23),
         ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),

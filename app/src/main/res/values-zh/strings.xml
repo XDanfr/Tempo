@@ -94,6 +94,8 @@
     <string name="appearance_outlined">描边</string>
     <string name="appearance_show_icons">显示课程图标</string>
     <string name="appearance_show_locations">显示地点</string>
+    <string name="appearance_seasonal_touches">季节点缀</string>
+    <string name="appearance_seasonal_touches_desc">Material 雪花与按钮积雪效果</string>
     <string name="appearance_feel">动效风格</string>
     <string name="feel_expressive">灵动</string>
     <string name="feel_calm">沉静</string>

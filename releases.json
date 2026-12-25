@@ -48,6 +48,12 @@
           "title": "Sync, editor & crash fixes",
           "detail": "Added cloud sync tombstones, multi-tab storage and recovery-vault guards, strict CBOR bounds, session split/overlap fixes, map fixes, and fixed a crash when two favourite friends share the same name.",
           "platforms": "all"
+        },
+        {
+          "icon": "new_releases",
+          "title": "Seasonal Touches",
+          "detail": "Added optional Material 3 Expressive snowfall tinted with your active theme colours and gradual snow buildup across buttons, toggleable anytime under Appearance.",
+          "platforms": "android"
         }
       ]
     },

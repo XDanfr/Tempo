@@ -94,6 +94,8 @@
     <string name="appearance_outlined">Outlined</string>
     <string name="appearance_show_icons">Show subject icons</string>
     <string name="appearance_show_locations">Show locations</string>
+    <string name="appearance_seasonal_touches">Seasonal Touches</string>
+    <string name="appearance_seasonal_touches_desc">Material snow and frosted button accents</string>
     <string name="appearance_feel">Motion feel</string>
     <string name="feel_expressive">Expressive</string>
     <string name="feel_calm">Calm</string>
