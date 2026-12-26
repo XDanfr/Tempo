@@ -39,7 +39,11 @@
 </p>
 
 <a id="whats-new"></a>
-## <img src="docs/readme/icons/h-new.svg" width="36" height="36" align="absmiddle" alt="" /> What's new in v0.8.2 &amp; Tempo Web
+## <img src="docs/readme/icons/h-new.svg" width="36" height="36" align="absmiddle" alt="" /> What's new in v0.8.3 &amp; Tempo Web
+
+<img src="docs/readme/icons/b-layout.svg" width="24" height="24" align="absmiddle" alt="" /> **Scrubbable floating nav (v0.8.3)**: a floating navigation bar you can scrub through, ported from Aperture Companion
+
+<img src="docs/readme/icons/b-themes.svg" width="24" height="24" align="absmiddle" alt="" /> **Seasonal snow**: Material 3 Expressive Seasonal Touches snow with dynamic buildup on Android and Tempo Web
 
 <img src="docs/readme/icons/b-continue.svg" width="24" height="24" align="absmiddle" alt="" /> **Tempo Web for iOS &amp; PC**: open [tempo.xdan.cc](https://tempo.xdan.cc) in any desktop or mobile browser with passkey sync, friends, groups and offline support
 

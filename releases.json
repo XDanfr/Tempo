@@ -1,6 +1,27 @@
 {
   "releases": [
     {
+      "versionName": "0.8.3",
+      "androidVersionCode": 16,
+      "date": "2026-12-25",
+      "headline": "Scrubbable floating nav & Seasonal Touches snow everywhere",
+      "compatibility": "Tempo requires Android 8.0 or newer and works offline on Android and Tempo Web. Existing timetables, accounts, and shared links stay compatible.",
+      "highlights": [
+        {
+          "icon": "home",
+          "title": "Scrubbable floating nav bar",
+          "detail": "A floating navigation bar you can scrub through, ported from Aperture Companion.",
+          "platforms": "all"
+        },
+        {
+          "icon": "new_releases",
+          "title": "Seasonal Touches snow",
+          "detail": "Material 3 Expressive snowfall with dynamic buildup, now on Tempo Web as well as Android.",
+          "platforms": "all"
+        }
+      ]
+    },
+    {
       "versionName": "0.8.2",
       "androidVersionCode": 15,
       "date": "2026-12-23",
