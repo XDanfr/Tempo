@@ -25,7 +25,7 @@ class RemoteComposeLabActivity : Activity() {
     private enum class LabSize(val label: String, val w: Int, val h: Int) {
         COMPACT("Compact 280×88", 280, 88),
         SQUARE("Square 210×210", 210, 210),
-        WIDE("Wide 360×184", 360, 184),
+        WIDE("Wide 328×176", 328, 176),
     }
 
     private var phase = DemoPhase.ONGOING
@@ -39,7 +39,8 @@ class RemoteComposeLabActivity : Activity() {
         super.onCreate(savedInstanceState)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 48, 24, 24)
+            fitsSystemWindows = true
+            setPadding(24, 140, 24, 24)
             setBackgroundColor(0xFF0E140E.toInt())
         }
         setContentView(root)

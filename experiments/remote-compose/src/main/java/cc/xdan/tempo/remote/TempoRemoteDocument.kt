@@ -69,15 +69,15 @@ internal object TempoRemoteDocument {
         val tSec = RemoteContext.FLOAT_CONTINUOUS_SEC
         val var1 = AnimatedFloatExpression.VAR1
 
-        val surfaceBg = 0xFF141D14.toInt()
-        val heroBg = 0xFF1E2B1D.toInt()
-        val darkTonal = 0xFF182217.toInt()
+        val surfaceBg = 0xFF0A100A.toInt()
+        val heroBg = 0xFF172215.toInt()
+        val darkTonal = 0xFF121B11.toInt()
         val skyAccent = 0xFFA2DFFF.toInt()
         val forestAccent = 0xFFB7F397.toInt()
         val tealAccent = 0xFF7DD3DB.toInt()
         val inkLight = 0xFFFAFDF8.toInt()
-        val inkSubtle = 0xFFC2CCC0.toInt()
-        val inkDark = 0xFF141D14.toInt()
+        val inkSubtle = 0xFFD2DDD0.toInt()
+        val inkDark = 0xFF0E160E.toInt()
         val trackColor = 0x44FAFDF8
 
         // Smooth enter scale transition (0.94 -> 1.0 over 0.45s). RPN CLAMP order: (val, max, min, CLAMP).
@@ -145,19 +145,32 @@ internal object TempoRemoteDocument {
         val gap = WidgetShapeRules.GAP
         val var1 = AnimatedFloatExpression.VAR1
 
-        // Left Bento Hero tile.
+        // Left Bento Hero tile with subtle slowly-rotating sculpted corner watermark.
+        val heroRight = (spec.widthDp - pad * 2f - gap) * 0.58f + pad
+        val heroBottom = spec.heightDp - pad - 38f
         val heroPath = Path().apply {
             addRoundRect(
                 pad,
                 pad,
-                (spec.widthDp - pad * 2f - gap) * 0.58f + pad,
-                spec.heightDp - pad - 38f,
+                heroRight,
+                heroBottom,
                 WidgetShapeRules.nestedMember(0, 2).radii(),
                 Path.Direction.CW,
             )
         }
         writer.rcPaint.setStyle(PaintBundle.STYLE_FILL).setColor(heroBg).commit()
         writer.drawPath(heroPath)
+
+        writer.save()
+        writer.clipRect(pad, pad, heroRight, heroBottom)
+        val wmSize = 86f
+        val wmAngle = writer.floatExpression(tSec, 4f, AnimatedFloatExpression.MUL)
+        val wmPath = buildCookie9SidedPath(-wmSize * 0.5f, -wmSize * 0.5f, wmSize, isCircle = false)
+        writer.translate(heroRight - 14f, pad + 18f)
+        writer.rotate(wmAngle)
+        writer.rcPaint.setStyle(PaintBundle.STYLE_FILL).setColor(0x18B7F397).commit()
+        writer.drawPath(wmPath)
+        writer.restore()
 
         // Animated wavy circular progress ring in top-left of hero.
         val ringCx = pad + 32f
@@ -251,14 +264,14 @@ internal object TempoRemoteDocument {
             DemoPhase.DONE_TODAY -> "Tomorrow · 09:00"
         }
 
-        writer.rcPaint.setStyle(PaintBundle.STYLE_FILL).setColor(inkSubtle).setTextSize(12f).commit()
-        writer.drawTextRun(status, 0, status.length, 0, status.length, pad + 60f, pad + 32f, false)
+        writer.rcPaint.setStyle(PaintBundle.STYLE_FILL).setColor(inkSubtle).setTextSize(11f).commit()
+        writer.drawTextRun(status, 0, status.length, 0, status.length, pad + 56f, pad + 32f, false)
 
-        writer.rcPaint.setColor(inkLight).setTextSize(16f).commit()
-        writer.drawTextRun(title, 0, title.length, 0, title.length, pad + 60f, pad + 52f, false)
+        writer.rcPaint.setColor(inkLight).setTextSize(13.5f).commit()
+        writer.drawTextRun(title, 0, title.length, 0, title.length, pad + 56f, pad + 50f, false)
 
-        writer.rcPaint.setColor(inkSubtle).setTextSize(12f).commit()
-        writer.drawTextRun(meta, 0, meta.length, 0, meta.length, pad + 16f, pad + 94f, false)
+        writer.rcPaint.setColor(inkSubtle).setTextSize(11.5f).commit()
+        writer.drawTextRun(meta, 0, meta.length, 0, meta.length, pad + 16f, pad + 92f, false)
 
         // Right Countdown tile: Solid when ONGOING, Outlined darker tonal when UPCOMING/FREE_PERIOD.
         val rightRadii = WidgetShapeRules.nestedMember(1, 2).radii()

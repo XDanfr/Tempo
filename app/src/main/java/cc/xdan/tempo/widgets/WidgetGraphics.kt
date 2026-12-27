@@ -42,6 +42,116 @@ internal object WidgetGraphics {
     private val cookieCache = LruCache<String, Bitmap>(24)
     private val iconCache = LruCache<String, Bitmap>(32)
     private val waveCache = LruCache<String, Bitmap>(32)
+    private val medallionCache = LruCache<String, Bitmap>(48)
+
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    private fun polygonForSeed(seed: String) = when (Math.floorMod(seed.lowercase().hashCode(), 10)) {
+        0 -> MaterialShapes.Clover4Leaf
+        1 -> MaterialShapes.Cookie6Sided
+        2 -> MaterialShapes.Cookie9Sided
+        3 -> MaterialShapes.Sunny
+        4 -> MaterialShapes.SoftBurst
+        5 -> MaterialShapes.Flower
+        6 -> MaterialShapes.Gem
+        7 -> MaterialShapes.Arch
+        8 -> MaterialShapes.Puffy
+        else -> MaterialShapes.Cookie12Sided
+    }
+
+    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+    private fun polygonPath(seed: String, sizePx: Float, insetPx: Float): Path {
+        val polygon = polygonForSeed(seed)
+        val path = Path()
+        polygon.cubics.forEachIndexed { index, cubic ->
+            if (index == 0) path.moveTo(cubic.anchor0X, cubic.anchor0Y)
+            path.cubicTo(
+                cubic.control0X,
+                cubic.control0Y,
+                cubic.control1X,
+                cubic.control1Y,
+                cubic.anchor1X,
+                cubic.anchor1Y,
+            )
+        }
+        path.close()
+        val scale = (sizePx - insetPx * 2f).coerceAtLeast(1f)
+        path.transform(Matrix().apply {
+            setScale(scale, scale)
+            postTranslate(insetPx, insetPx)
+        })
+        return path
+    }
+
+    /** Rasterizes a deterministic M3 Expressive sculpted medallion for subjects/agenda rows. */
+    fun subjectMedallionBitmap(
+        sizePx: Int,
+        seed: String,
+        fill: Color,
+        stroke: Color? = null,
+        strokeWidthPx: Float = 0f,
+    ): Bitmap {
+        val clamped = sizePx.coerceIn(16, 192)
+        val fillArgb = fill.toArgb()
+        val strokeArgb = stroke?.toArgb() ?: 0
+        val sw = if (stroke != null) strokeWidthPx.coerceIn(1f, clamped * 0.1f) else 0f
+        val shapeBucket = Math.floorMod(seed.lowercase().hashCode(), 10)
+        val key = "med:$shapeBucket:$clamped:$fillArgb:$strokeArgb:${sw.roundToInt()}"
+        medallionCache.get(key)?.let { return it }
+
+        val path = polygonPath(seed, clamped.toFloat(), insetPx = sw / 2f + 1f)
+        return Bitmap.createBitmap(clamped, clamped, Bitmap.Config.ARGB_8888).also { bitmap ->
+            val canvas = Canvas(bitmap)
+            canvas.drawPath(
+                path,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = fillArgb
+                },
+            )
+            if (stroke != null && sw > 0f) {
+                canvas.drawPath(
+                    path,
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        style = Paint.Style.STROKE
+                        color = strokeArgb
+                        strokeWidth = sw
+                        strokeCap = Paint.Cap.ROUND
+                        strokeJoin = Paint.Join.ROUND
+                    },
+                )
+            }
+            medallionCache.put(key, bitmap)
+        }
+    }
+
+    /** Rasterizes a low-opacity rotated M3 Expressive watermark silhouette for hero corners. */
+    fun watermarkShapeBitmap(
+        sizePx: Int,
+        seed: String,
+        tint: Color,
+        rotationDeg: Float = 16f,
+    ): Bitmap {
+        val clamped = sizePx.coerceIn(48, 256)
+        val tintArgb = tint.toArgb()
+        val shapeBucket = Math.floorMod(seed.lowercase().hashCode(), 10)
+        val key = "wm:$shapeBucket:$clamped:$tintArgb:${rotationDeg.roundToInt()}"
+        medallionCache.get(key)?.let { return it }
+
+        val path = polygonPath(seed, clamped.toFloat(), insetPx = 4f)
+        path.transform(Matrix().apply {
+            postRotate(rotationDeg, clamped / 2f, clamped / 2f)
+        })
+        return Bitmap.createBitmap(clamped, clamped, Bitmap.Config.ARGB_8888).also { bitmap ->
+            Canvas(bitmap).drawPath(
+                path,
+                Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    style = Paint.Style.FILL
+                    color = tintArgb
+                },
+            )
+            medallionCache.put(key, bitmap)
+        }
+    }
 
     @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     private fun cookiePath(sizePx: Float, insetPx: Float): Path {

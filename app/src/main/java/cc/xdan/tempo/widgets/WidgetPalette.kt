@@ -112,7 +112,7 @@ internal fun resolveWidgetPalette(
     useSubjectAccents: Boolean,
     isTerminal: Boolean,
 ): WidgetResolvedPalette {
-    val outerSurface = scheme.surfaceContainer
+    val outerSurface = if (dark) scheme.surfaceContainerLowest else scheme.surfaceContainer
     val heroContainer = if (isTerminal) scheme.surfaceContainerHigh else scheme.primaryContainer
     val onHero = if (isTerminal) {
         if (colourContrast(scheme.onSurface, heroContainer) >= 4.5f) scheme.onSurface else widgetInkOn(heroContainer)
@@ -120,7 +120,7 @@ internal fun resolveWidgetPalette(
         widgetInkOn(heroContainer)
     }
     val heroSubtle = subtleInkOn(onHero, heroContainer)
-    val pillChipFill = lerp(heroContainer, onHero, 0.12f)
+    val pillChipFill = lerp(heroContainer, onHero, 0.14f)
     val onPillChip = widgetInkOn(pillChipFill)
 
     val countdownContainer = when {

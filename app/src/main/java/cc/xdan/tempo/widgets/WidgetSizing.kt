@@ -112,14 +112,14 @@ internal data class WidgetSizeSpec(
     val showWideFooter: Boolean = effectiveHeight >= 164
 
     val heroHeightDp: Int = when (sizeClass) {
-        WidgetSizeClass.EXPANDED -> if (stackedHero) 144 else 124
+        WidgetSizeClass.EXPANDED -> if (stackedHero) 144 else 142
         else -> effectiveHeight
     }
 
     val maxAgendaRows: Int = if (sizeClass != WidgetSizeClass.EXPANDED) {
         0
     } else {
-        ((effectiveHeight - heroHeightDp - 44) / 56).coerceIn(1, 5)
+        ((effectiveHeight - heroHeightDp - 40) / 50).coerceIn(1, 5)
     }
 
     private val wideHeroBudgetHeight: Int = effectiveHeight - if (showWideFooter) 52 else 16

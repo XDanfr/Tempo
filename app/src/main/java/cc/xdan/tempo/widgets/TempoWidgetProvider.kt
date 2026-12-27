@@ -157,6 +157,7 @@ object WidgetRefresh {
         val manager = AppWidgetManager.getInstance(context)
         return listOf(
             AdaptiveTempoWidget::class.java,
+            FriendsWidget::class.java,
             PillWidget::class.java,
             SquareWidget::class.java,
             WideWidget::class.java,
@@ -230,6 +231,29 @@ internal suspend fun refreshWidgets(
                 collection.timetables.firstOrNull { it.id == config.timetableId }?.timetable
             }
             val provider = manager.getAppWidgetInfo(id)?.provider?.className
+            if (provider == FriendsWidget::class.java.name) {
+                val appearance = collection.active?.appearance ?: Appearance()
+                val (scheme, dark) = resolveColorScheme(context, config, appearance)
+                val friendsSnap = buildFriendsWidgetSnapshot(collection, now, config)
+                friendsSnap.nextRefreshEpochMillis?.let { nextRefresh = minOf(nextRefresh, it) }
+                val options = manager.getAppWidgetOptions(id)
+                val sizes = resolveWidgetSizes(options, defaultCompact = false)
+                suspend fun renderFriendsSize(size: SizeF): RemoteViews = renderFriendsWidgetRemoteViews(
+                    context = context,
+                    snapshot = friendsSnap,
+                    sizeSpec = WidgetSizeSpec(size.width, size.height, fontScale),
+                    scheme = scheme,
+                    dark = dark,
+                )
+                val views = if (Build.VERSION.SDK_INT >= 31) {
+                    RemoteViews(sizes.associateWith { renderFriendsSize(it) })
+                } else {
+                    RemoteViews(renderFriendsSize(sizes.last()), renderFriendsSize(sizes.first()))
+                }
+                ensureActive()
+                manager.updateAppWidget(id, views)
+                return@withRenderLock
+            }
             val defaultCompact = provider == PillWidget::class.java.name
             val appearance = timetable?.appearance ?: Appearance()
             val (scheme, dark) = resolveColorScheme(context, config, appearance)

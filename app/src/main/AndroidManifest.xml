@@ -46,6 +46,10 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_adaptive"/>
         </receiver>
+        <receiver android:name=".widgets.FriendsWidget" android:label="Tempo · Friends" android:exported="false">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_friends"/>
+        </receiver>
         <receiver android:name=".widgets.PillWidget" android:label="Tempo · 2×1" android:exported="false">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_pill"/>

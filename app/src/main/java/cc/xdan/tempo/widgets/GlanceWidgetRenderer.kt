@@ -294,6 +294,7 @@ private class TempoGlanceSnapshotWidget(
     private fun WavyCircularBadge(
         context: Context,
         accent: WidgetAccent,
+        seed: String,
         progress: Float?,
         sizeDp: Int,
         a11yLabel: String?,
@@ -325,12 +326,15 @@ private class TempoGlanceSnapshotWidget(
                     modifier = GlanceModifier.fillMaxSize(),
                 )
             } else {
+                val medallion = WidgetGraphics.subjectMedallionBitmap(
+                    sizePx = sizePx,
+                    seed = seed,
+                    fill = palette.pillChipFill,
+                )
                 Image(
-                    provider = ImageProvider(R.drawable.widget_shape_pill),
+                    provider = ImageProvider(medallion),
                     contentDescription = null,
                     modifier = GlanceModifier.fillMaxSize(),
-                    contentScale = ContentScale.FillBounds,
-                    colorFilter = ColorFilter.tint(ColorProvider(palette.pillChipFill)),
                 )
             }
             SymbolIcon(accent, palette.onHeroContainer, (sizeDp * 0.45f).toInt().coerceAtLeast(16))
@@ -699,7 +703,7 @@ private class TempoGlanceSnapshotWidget(
         SurfaceBox(
             context = context,
             slot = SurfaceSlot.OUTER_SHELL,
-            fill = palette.outerSurface,
+            fill = palette.heroContainer,
             modifier = modifier,
         ) {
             Column(
@@ -860,6 +864,23 @@ private class TempoGlanceSnapshotWidget(
                 fill = palette.heroContainer,
                 modifier = GlanceModifier.defaultWeight().fillMaxHeight(),
             ) {
+                val density = context.resources.displayMetrics.density
+                val watermark = WidgetGraphics.watermarkShapeBitmap(
+                    sizePx = (92f * density).roundToInt(),
+                    seed = snapshot.title,
+                    tint = palette.onHeroContainer.copy(alpha = 0.08f),
+                    rotationDeg = 16f,
+                )
+                Box(
+                    modifier = GlanceModifier.fillMaxSize().padding(end = 4.dp, top = 4.dp),
+                    contentAlignment = Alignment.TopEnd,
+                ) {
+                    Image(
+                        provider = ImageProvider(watermark),
+                        contentDescription = null,
+                        modifier = GlanceModifier.size(72.dp),
+                    )
+                }
                 Column(
                     modifier = GlanceModifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.Vertical.CenterVertically,
@@ -872,6 +893,7 @@ private class TempoGlanceSnapshotWidget(
                             WavyCircularBadge(
                                 context = context,
                                 accent = snapshot.accent,
+                                seed = snapshot.title,
                                 progress = if (showProgress) countdown?.progress else null,
                                 sizeDp = 38,
                                 a11yLabel = snapshot.progressAccessibilityLabel,
@@ -1023,12 +1045,16 @@ private class TempoGlanceSnapshotWidget(
                                 if (isFree) {
                                     VectorImg(Icons.Outlined.EventAvailable, rowColors.accentBar, 16)
                                 } else {
+                                    val density = context.resources.displayMetrics.density
+                                    val badge = WidgetGraphics.subjectMedallionBitmap(
+                                        sizePx = (18f * density).roundToInt(),
+                                        seed = footer.item.title,
+                                        fill = rowColors.accentBar,
+                                    )
                                     Image(
-                                        provider = ImageProvider(R.drawable.widget_accent_bar),
+                                        provider = ImageProvider(badge),
                                         contentDescription = null,
-                                        modifier = GlanceModifier.width(4.dp).height(18.dp),
-                                        contentScale = ContentScale.FillBounds,
-                                        colorFilter = ColorFilter.tint(ColorProvider(rowColors.accentBar)),
+                                        modifier = GlanceModifier.size(16.dp),
                                     )
                                 }
                                 Spacer(GlanceModifier.width(8.dp))
@@ -1089,7 +1115,7 @@ private class TempoGlanceSnapshotWidget(
         val reservedAgendaDp = if (isTerminalEmpty) {
             0f
         } else if (rows.isNotEmpty()) {
-            34f + rows.size * 52f + (rows.size - 1) * WidgetShapeRules.GAP
+            34f + rows.size * 46f + (rows.size - 1) * WidgetShapeRules.GAP
         } else {
             34f + 50f
         }
@@ -1250,7 +1276,7 @@ private class TempoGlanceSnapshotWidget(
                                 dashedStroke = rowColors.isDashed,
                                 modifier = GlanceModifier
                                     .fillMaxWidth()
-                                    .height(52.dp)
+                                    .height(46.dp)
                                     .semantics {
                                         contentDescription = "${item.startLabel}, ${item.title}" +
                                             (item.location?.let { ", $it" } ?: "")
@@ -1264,12 +1290,16 @@ private class TempoGlanceSnapshotWidget(
                                     if (isFree) {
                                         VectorImg(Icons.Outlined.EventAvailable, rowColors.accentBar, 18)
                                     } else {
+                                        val density = context.resources.displayMetrics.density
+                                        val badge = WidgetGraphics.subjectMedallionBitmap(
+                                            sizePx = (24f * density).roundToInt(),
+                                            seed = item.title,
+                                            fill = rowColors.accentBar,
+                                        )
                                         Image(
-                                            provider = ImageProvider(R.drawable.widget_accent_bar),
+                                            provider = ImageProvider(badge),
                                             contentDescription = null,
-                                            modifier = GlanceModifier.width(4.dp).height(24.dp),
-                                            contentScale = ContentScale.FillBounds,
-                                            colorFilter = ColorFilter.tint(ColorProvider(rowColors.accentBar)),
+                                            modifier = GlanceModifier.size(20.dp),
                                         )
                                     }
                                     Spacer(GlanceModifier.width(10.dp))

@@ -112,7 +112,15 @@ class GlanceWidgetRendererTest {
             View.MeasureSpec.makeMeasureSpec(heightDp, View.MeasureSpec.EXACTLY),
         )
         root.layout(0, 0, widthDp, heightDp)
-        root.draw(Canvas(Bitmap.createBitmap(widthDp, heightDp, Bitmap.Config.ARGB_8888)))
+        val bmp = Bitmap.createBitmap(widthDp, heightDp, Bitmap.Config.ARGB_8888)
+        root.draw(Canvas(bmp))
+        System.getenv("TEMPO_DUMP_WIDGET_DIR")?.takeIf { it.isNotBlank() }?.let { dirPath ->
+            val dir = java.io.File(dirPath).apply { mkdirs() }
+            val tag = "${widthDp}x${heightDp}_${if (dark) "dark" else "light"}"
+            java.io.FileOutputStream(java.io.File(dir, "widget_$tag.png")).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
         return flattenViews(root)
     }
 
@@ -130,6 +138,10 @@ class GlanceWidgetRendererTest {
         val snapshot = buildWidgetSnapshot(table, config, now, appWidgetId = 1, timetableId = "local", streaksEnabled = true)
 
         val sizes = listOf(140 to 56, 280 to 84, 200 to 210, 360 to 184, 360 to 340, 180 to 420)
+        for ((w, h) in sizes) {
+            val views = inflateAndMeasure(snapshot, w, h, dark = true)
+            views.isNotEmpty()
+        }
         for ((w, h) in sizes) {
             val views = inflateAndMeasure(snapshot, w, h)
             val textViews = views.filterIsInstance<TextView>().filter { it.text.isNotEmpty() }
