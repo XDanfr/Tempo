@@ -1,12 +1,18 @@
 {
   "releases": [
     {
-      "versionName": "0.8.3",
-      "androidVersionCode": 16,
-      "date": "2026-12-25",
-      "headline": "Scrubbable floating nav & Seasonal Touches snow everywhere",
+      "versionName": "0.9.0",
+      "androidVersionCode": 17,
+      "date": "2026-12-27",
+      "headline": "Material 3 Expressive makeover, scrubbable floating nav, Friends widgets & Seasonal Touches",
       "compatibility": "Tempo requires Android 8.0 or newer and works offline on Android and Tempo Web. Existing timetables, accounts, and shared links stay compatible.",
       "highlights": [
+        {
+          "icon": "new_releases",
+          "title": "Material 3 Expressive makeover",
+          "detail": "Living morphing shapes across Now, Timetable, Library, Profile, Friends, DMs, Groups, and Settings, with progressive blur headers, expressive snackbars, and a brand-morph launch animation.",
+          "platforms": "android"
+        },
         {
           "icon": "home",
           "title": "Scrubbable floating nav bar",
@@ -14,10 +20,22 @@
           "platforms": "all"
         },
         {
+          "icon": "group",
+          "title": "Tempo · Friends home screen widgets",
+          "detail": "A dedicated Glance widget suite showing who's free or in a lesson now with theme sync and filtering options, plus refined Compact, Square, Wide, and Expanded timetable widgets.",
+          "platforms": "android"
+        },
+        {
           "icon": "new_releases",
           "title": "Seasonal Touches snow",
-          "detail": "Material 3 Expressive snowfall with dynamic buildup, now on Tempo Web as well as Android.",
+          "detail": "Material 3 Expressive snowfall with dynamic buildup on Android and Tempo Web, active through December and toggleable anytime under Appearance.",
           "platforms": "all"
+        },
+        {
+          "icon": "shield",
+          "title": "Readability, compact layout & Back navigation fixes",
+          "detail": "Untruncated titles on compact screens, tighter Profile and Timetable layouts, and fixed system Back navigation from a friend's timetable back to their profile.",
+          "platforms": "android"
         }
       ]
     },
