@@ -1,6 +1,7 @@
 package cc.xdan.tempo.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -40,12 +41,14 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,7 +75,10 @@ import cc.xdan.tempo.account.FriendStore
 import cc.xdan.tempo.account.MeetupPin
 import cc.xdan.tempo.account.SignedIn
 import cc.xdan.tempo.account.SocialSnapshot
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.design.TempoMotion
+import cc.xdan.tempo.model.ExpressiveFeel
 import cc.xdan.tempo.model.TimeSpan
 import cc.xdan.tempo.model.Timetable
 import cc.xdan.tempo.model.minuteLabel
@@ -310,40 +316,15 @@ fun DropPinDialog(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item(key = "kind") {
-                    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            listOf(
-                                "spot" to stringResource(R.string.as_broadcast_spot),
-                                "meetup" to stringResource(R.string.as_meetup_request),
-                            ).forEach { (kindKey, label) ->
-                                val picked = pinKind == kindKey
-                                val bg by animateColorAsState(
-                                    if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerLow,
-                                    TempoMotion.effects(),
-                                    label = "kindBg",
-                                )
-                                val fg by animateColorAsState(
-                                    if (picked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    TempoMotion.effects(),
-                                    label = "kindFg",
-                                )
-                                ExpressiveSurface(
-                                    onClick = { pinKind = kindKey },
-                                    modifier = Modifier.weight(1f),
-                                    shape = CircleShape,
-                                    color = bg,
-                                    contentColor = fg,
-                                ) {
-                                    Box(Modifier.fillMaxWidth().padding(vertical = 11.dp), contentAlignment = Alignment.Center) {
-                                        Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    val spotLabel = stringResource(R.string.as_broadcast_spot)
+                    val meetupLabel = stringResource(R.string.as_meetup_request)
+                    ExpressiveConnectedGroup(
+                        options = listOf("spot", "meetup"),
+                        selectedOption = pinKind,
+                        onSelect = { pinKind = it },
+                        label = { if (it == "spot") spotLabel else meetupLabel },
+                        minHeight = 46.dp,
+                    )
                 }
 
                 item(key = "where") {
@@ -450,7 +431,7 @@ fun DropPinDialog(
                                         val selected = chosenPlace?.id == spot.id
                                         val icon = SpotIcon.fromKey(spot.iconKey)
                                         val tint = spotIconTint(icon)
-                                        Surface(
+                                        ExpressiveSurface(
                                             onClick = {
                                                 chosenPlace = spot
                                                 locationText = spot.name
@@ -464,13 +445,15 @@ fun DropPinDialog(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
-                                                Box(
-                                                    Modifier.size(28.dp).background(tint.copy(alpha = 0.2f), CircleShape),
-                                                    contentAlignment = Alignment.Center,
+                                                ExpressiveShapeMedallion(
+                                                    shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Arch.toShape() else CircleShape,
+                                                    containerColor = tint.copy(alpha = 0.22f),
+                                                    contentColor = tint,
+                                                    size = 30.dp,
                                                 ) {
-                                                    Icon(icon.vector, null, Modifier.size(16.dp), tint = tint)
+                                                    Icon(icon.vector, null, Modifier.size(16.dp))
                                                 }
-                                                Text(spot.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                                Text(spot.name, style = TempoEmphasizedType.labelEmphasized, maxLines = 1)
                                             }
                                         }
                                     }
@@ -497,14 +480,30 @@ fun DropPinDialog(
                             }
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
                                 timerChoices.forEach { (mins, label) ->
-                                    FilterChip(
-                                        selected = expiryMinutes == mins,
-                                        onClick = { expiryMinutes = mins },
-                                        label = { Text(label) },
+                                    val picked = expiryMinutes == mins
+                                    val corner by animateDpAsState(if (picked && expressive) 12.dp else 20.dp, TempoMotion.fastSpatial(), label = "timerCorner")
+                                    val bg by animateColorAsState(
+                                        if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        TempoMotion.effects(),
+                                        label = "timerBg",
                                     )
+                                    val fg by animateColorAsState(
+                                        if (picked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        TempoMotion.effects(),
+                                        label = "timerFg",
+                                    )
+                                    ExpressiveSurface(
+                                        onClick = { expiryMinutes = mins },
+                                        shape = RoundedCornerShape(corner),
+                                        color = bg,
+                                        contentColor = fg,
+                                    ) {
+                                        Text(label, style = TempoEmphasizedType.labelEmphasized, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
+                                    }
                                 }
                             }
                         }
@@ -559,11 +558,13 @@ fun DropPinDialog(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
                                                 if (target.isGroup) {
-                                                    Box(
-                                                        Modifier.size(24.dp).background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), CircleShape),
-                                                        contentAlignment = Alignment.Center,
+                                                    ExpressiveShapeMedallion(
+                                                        shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Cookie6Sided.toShape() else CircleShape,
+                                                        containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
+                                                        contentColor = MaterialTheme.colorScheme.primary,
+                                                        size = 26.dp,
                                                     ) {
-                                                        Icon(Icons.Outlined.Group, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                                                        Icon(Icons.Outlined.Group, null, Modifier.size(14.dp))
                                                     }
                                                 } else {
                                                     ScallopedInitial(target.label, size = 24.dp)

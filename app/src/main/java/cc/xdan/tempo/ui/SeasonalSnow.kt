@@ -4,9 +4,29 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.provider.Settings
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AcUnit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -36,10 +56,15 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.R
 import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.model.ExpressiveFeel
+import java.time.LocalDate
+import java.time.Month
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -53,15 +78,67 @@ import kotlin.random.Random
 object SeasonalPrefs {
     private const val PREFS_NAME = "tempo_ui"
     private const val KEY_SEASONAL_TOUCHES = "seasonal_touches"
+    private const val KEY_USED_DECEMBER_YEAR = "seasonal_used_december_year"
+    private const val KEY_JAN_ROLLOVER_YEAR = "seasonal_jan_rollover_year"
+    private const val KEY_PENDING_JAN_NOTICE_YEAR = "seasonal_pending_jan_notice_year"
 
-    fun isEnabled(context: Context): Boolean =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_SEASONAL_TOUCHES, true)
+    /**
+     * Synchronizes December usage tracking and post-December automatic disablement.
+     *
+     * - In December: marks this year as used in December; leaves snow enabled by default.
+     * - Outside December: once per year, disables snow for everyone (including users who had
+     *   it enabled in the previous update) and queues a one-time notice if the app was used
+     *   in the preceding December.
+     */
+    fun syncForLaunch(context: Context, today: LocalDate = LocalDate.now()) {
+        val p = prefs(context)
+        val editor = p.edit()
+        var changed = false
+        if (today.month == Month.DECEMBER) {
+            if (p.getInt(KEY_USED_DECEMBER_YEAR, 0) != today.year) {
+                editor.putInt(KEY_USED_DECEMBER_YEAR, today.year)
+                changed = true
+            }
+        } else {
+            val rolloverYear = p.getInt(KEY_JAN_ROLLOVER_YEAR, 0)
+            if (rolloverYear < today.year) {
+                editor.putInt(KEY_JAN_ROLLOVER_YEAR, today.year)
+                editor.putBoolean(KEY_SEASONAL_TOUCHES, false)
+                val usedDecemberYear = p.getInt(KEY_USED_DECEMBER_YEAR, 0)
+                if (usedDecemberYear == today.year - 1) {
+                    editor.putInt(KEY_PENDING_JAN_NOTICE_YEAR, today.year)
+                }
+                changed = true
+            }
+        }
+        if (changed) editor.apply()
+    }
+
+    fun isEnabled(context: Context, today: LocalDate = LocalDate.now()): Boolean {
+        val p = prefs(context)
+        return if (p.contains(KEY_SEASONAL_TOUCHES)) {
+            p.getBoolean(KEY_SEASONAL_TOUCHES, false)
+        } else {
+            today.month == Month.DECEMBER
+        }
+    }
 
     fun setEnabled(context: Context, enabled: Boolean) {
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs(context)
             .edit()
             .putBoolean(KEY_SEASONAL_TOUCHES, enabled)
+            .apply()
+    }
+
+    fun shouldShowPostDecemberNotice(context: Context, today: LocalDate = LocalDate.now()): Boolean {
+        if (today.month == Month.DECEMBER) return false
+        return prefs(context).getInt(KEY_PENDING_JAN_NOTICE_YEAR, 0) == today.year
+    }
+
+    fun dismissPostDecemberNotice(context: Context) {
+        prefs(context)
+            .edit()
+            .remove(KEY_PENDING_JAN_NOTICE_YEAR)
             .apply()
     }
 
@@ -69,6 +146,52 @@ object SeasonalPrefs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     internal const val KEY = KEY_SEASONAL_TOUCHES
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun SeasonalTouchesEndedDialog(
+    onOpenSettings: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(28.dp),
+        icon = {
+            ExpressiveShapeMedallion(
+                shape = if (expressive) MaterialShapes.Cookie6Sided.toShape() else CircleShape,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                size = 52.dp,
+            ) {
+                Icon(Icons.Outlined.AcUnit, contentDescription = null, modifier = Modifier.size(26.dp))
+            }
+        },
+        title = {
+            Text(
+                stringResource(R.string.seasonal_ended_title),
+                style = TempoEmphasizedType.headlineEmphasized,
+            )
+        },
+        text = {
+            Text(
+                stringResource(R.string.seasonal_ended_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            Button(onClick = onDismiss, shape = CircleShape) {
+                Text(stringResource(R.string.as_got_it), style = TempoEmphasizedType.labelEmphasized)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onOpenSettings, shape = CircleShape) {
+                Text(stringResource(R.string.seasonal_ended_settings), style = TempoEmphasizedType.labelEmphasized)
+            }
+        },
+    )
 }
 
 @Composable

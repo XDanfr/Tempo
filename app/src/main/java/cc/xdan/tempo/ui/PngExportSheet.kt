@@ -5,9 +5,13 @@ import android.graphics.Bitmap
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Share
@@ -23,6 +27,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import cc.xdan.tempo.R
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
+import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.presetColorScheme
 import cc.xdan.tempo.model.*
 import cc.xdan.tempo.schedule.*
@@ -130,41 +137,41 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
 
         val dayLabel = stringResource(R.string.action_day)
         val weekLabel = stringResource(R.string.action_week)
-        ChoiceField(
-            "View",
-            week,
-            listOf(false, true),
-            { if (it) weekLabel else dayLabel },
-            { nextWeek ->
+        ExpressiveConnectedGroup(
+            options = listOf(false, true),
+            selectedOption = week,
+            onSelect = { nextWeek ->
                 week = nextWeek
                 if (!layoutTouched) {
-                    val nextLayout = if (nextWeek) ExportLayoutStyle.GRID else ExportLayoutStyle.LIST
-                    layoutStyle = nextLayout
+                    layoutStyle = if (nextWeek) ExportLayoutStyle.GRID else ExportLayoutStyle.LIST
                 }
             },
+            label = { if (it) weekLabel else dayLabel },
+            minHeight = 44.dp,
         )
         DateField("Date", dateText) { dateText = it }
 
         if (week) {
             val listLabel = stringResource(R.string.png_layout_list)
             val gridLabel = stringResource(R.string.png_layout_grid)
-            ChoiceField(
-                stringResource(R.string.png_layout),
-                layoutStyle,
-                listOf(ExportLayoutStyle.GRID, ExportLayoutStyle.LIST),
-                { if (it == ExportLayoutStyle.GRID) gridLabel else listLabel },
-                { nextLayout ->
+            ExpressiveConnectedGroup(
+                options = listOf(ExportLayoutStyle.GRID, ExportLayoutStyle.LIST),
+                selectedOption = layoutStyle,
+                onSelect = { nextLayout ->
                     layoutTouched = true
                     layoutStyle = nextLayout
                 },
+                label = { if (it == ExportLayoutStyle.GRID) gridLabel else listLabel },
+                minHeight = 42.dp,
             )
         }
 
-        Text(stringResource(R.string.png_format), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.png_format), style = TempoEmphasizedType.titleEmphasized)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
             val presets = listOf(
                 ExportAspectPreset.AUTO to stringResource(R.string.png_format_auto),
                 ExportAspectPreset.POST_4_5 to stringResource(R.string.png_format_post_4_5),
@@ -172,13 +179,26 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                 ExportAspectPreset.STORY_9_16 to stringResource(R.string.png_format_story_9_16),
             )
             presets.forEach { (option, label) ->
-                FilterChip(
-                    selected = aspectPreset == option,
-                    onClick = {
-                        aspectPreset = option
-                    },
-                    label = { Text(label) },
+                val picked = aspectPreset == option
+                val corner by animateDpAsState(if (picked && expressive) 12.dp else 20.dp, TempoMotion.fastSpatial(), label = "exportFmtCorner")
+                val bg by animateColorAsState(
+                    if (picked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    TempoMotion.effects(),
+                    label = "exportFmtBg",
                 )
+                val fg by animateColorAsState(
+                    if (picked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    TempoMotion.effects(),
+                    label = "exportFmtFg",
+                )
+                ExpressiveSurface(
+                    onClick = { aspectPreset = option },
+                    shape = RoundedCornerShape(corner),
+                    color = bg,
+                    contentColor = fg,
+                ) {
+                    Text(label, style = TempoEmphasizedType.labelEmphasized, modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp))
+                }
             }
         }
 
@@ -189,46 +209,64 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                 label = { Text(stringResource(R.string.export_width)) },
                 supportingText = { Text(stringResource(R.string.png_width_hint)) },
                 singleLine = true,
+                shape = RoundedCornerShape(18.dp),
                 isError = parsedWidth == null || parsedWidth !in 480..2048,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
 
-        Text(stringResource(R.string.png_image_theme), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.png_image_theme), style = TempoEmphasizedType.titleEmphasized)
         ThemeSelector(appearance) { preset = it.selectedPreset; mode = it.mode }
 
-        Text(stringResource(R.string.png_include_in_image), style = MaterialTheme.typography.titleMedium)
-        PrivacyToggle(stringResource(R.string.png_timetable_name), title) { title = it }
-        PrivacyToggle(stringResource(R.string.export_subject_names), subjects) { subjects = it }
-        PrivacyToggle(stringResource(R.string.png_icons), showIcons) { showIcons = it }
-        PrivacyToggle(stringResource(R.string.export_locations), locations) { locations = it }
-        PrivacyToggle(stringResource(R.string.png_notes), notes) { notes = it }
-        Text(stringResource(R.string.export_privacy_note), style = MaterialTheme.typography.bodySmall)
+        Text(stringResource(R.string.png_include_in_image), style = TempoEmphasizedType.titleEmphasized)
+        val toggles = listOf(
+            Triple(stringResource(R.string.png_timetable_name), title) { v: Boolean -> title = v },
+            Triple(stringResource(R.string.export_subject_names), subjects) { v: Boolean -> subjects = v },
+            Triple(stringResource(R.string.png_icons), showIcons) { v: Boolean -> showIcons = v },
+            Triple(stringResource(R.string.export_locations), locations) { v: Boolean -> locations = v },
+            Triple(stringResource(R.string.png_notes), notes) { v: Boolean -> notes = v },
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            toggles.forEachIndexed { idx, (lbl, checked, onChange) ->
+                ExpressiveSegmentedRow(idx, toggles.size, onClick = { onChange(!checked) }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Text(lbl, style = TempoEmphasizedType.titleEmphasized, modifier = Modifier.weight(1f))
+                    Switch(checked, null)
+                }
+            }
+        }
+        Text(stringResource(R.string.export_privacy_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
         if (plan != null) {
             Text(
                 bitmap?.let { stringResource(R.string.png_preview_dims, it.width, it.height) }
                     ?: stringResource(R.string.png_preview),
-                style = MaterialTheme.typography.labelLarge,
+                style = TempoEmphasizedType.eyebrow,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Box(Modifier.fillMaxWidth().height(320.dp), contentAlignment = Alignment.Center) {
-                if (bitmap != null) {
-                    Image(
-                        bitmap = bitmap.asImageBitmap(),
-                        contentDescription = stringResource(R.string.export_preview_alt),
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Fit,
-                    )
-                } else if (rendering == null) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        LoadingIndicator(Modifier.size(32.dp))
-                        Text(stringResource(R.string.png_rendering))
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Box(Modifier.fillMaxWidth().height(320.dp).padding(12.dp), contentAlignment = Alignment.Center) {
+                    if (bitmap != null) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = stringResource(R.string.export_preview_alt),
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Fit,
+                        )
+                    } else if (rendering == null) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            LoadingIndicator(Modifier.size(32.dp))
+                            Text(stringResource(R.string.png_rendering))
+                        }
+                    } else {
+                        Text(
+                            rendering.exceptionOrNull()?.message ?: stringResource(R.string.png_render_error),
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     }
-                } else {
-                    Text(
-                        rendering.exceptionOrNull()?.message ?: stringResource(R.string.png_render_error),
-                        color = MaterialTheme.colorScheme.error,
-                    )
                 }
             }
         }
@@ -249,11 +287,12 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                     }
                 },
                 enabled = bitmap != null && !busy && !sharing && pending == null,
-                modifier = Modifier.weight(1f),
+                shape = CircleShape,
+                modifier = Modifier.weight(1f).height(50.dp),
             ) {
                 Icon(Icons.Outlined.Download, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (busy) stringResource(R.string.png_saving) else stringResource(R.string.export_save_png))
+                Text(if (busy) stringResource(R.string.png_saving) else stringResource(R.string.export_save_png), style = TempoEmphasizedType.labelEmphasized)
             }
             Button(
                 onClick = {
@@ -279,11 +318,12 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                     }
                 },
                 enabled = bitmap != null && !busy && !sharing && pending == null,
-                modifier = Modifier.weight(1f),
+                shape = CircleShape,
+                modifier = Modifier.weight(1f).height(50.dp),
             ) {
                 Icon(Icons.Outlined.Share, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(if (sharing) stringResource(R.string.png_sharing) else stringResource(R.string.png_share))
+                Text(if (sharing) stringResource(R.string.png_sharing) else stringResource(R.string.png_share), style = TempoEmphasizedType.labelEmphasized)
             }
         }
     }

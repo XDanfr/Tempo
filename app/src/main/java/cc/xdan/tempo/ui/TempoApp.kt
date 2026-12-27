@@ -9,6 +9,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
@@ -215,6 +217,15 @@ fun TempoApp(
         val feedbackHost: @Composable (Modifier) -> Unit = { modifier ->
             FeedbackHost(state.feedback, { model.undo(it) }, { model.redo(it) }, model::dismissFeedback, modifier)
         }
+        val seasonalContext = androidx.compose.ui.platform.LocalContext.current
+        var showSeasonalEndedNotice by remember { mutableStateOf(false) }
+        LaunchedEffect(showcaseActive, timetable?.onboarded, TempoClock.revision) {
+            if (!showcaseActive && timetable?.onboarded == true) {
+                val today = TempoClock.localDate()
+                SeasonalPrefs.syncForLaunch(seasonalContext, today)
+                showSeasonalEndedNotice = SeasonalPrefs.shouldShowPostDecemberNotice(seasonalContext, today)
+            }
+        }
         val seasonalTouches = rememberSeasonalTouchesEnabled() && !showcaseActive
         ProvideSeasonalSnow(enabled = seasonalTouches) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -351,10 +362,6 @@ fun TempoApp(
                             Destination.TIMETABLE -> TopAppBar(
                                 title = { TimetableChip(timetable.name) { showTimetables = true } },
                                 actions = {
-                                    if (timetable.progress == ProgressMode.STREAKS) {
-                                        val summary = remember(timetable, now.toLocalDate()) { cc.xdan.tempo.schedule.Progress.summary(timetable, now.toLocalDate()) }
-                                        StreakChip(summary) { showProgress = true }
-                                    }
                                     AppOverflowMenu(
                                         state.undoLabel, state.redoLabel, state.canUndo, state.canRedo,
                                         undo = { model.undo() }, redo = { model.redo() },
@@ -397,25 +404,36 @@ fun TempoApp(
                             else -> Unit
                         }
                     },
-                    snackbarHost = { feedbackHost(Modifier.navigationBarsPadding().padding(bottom = 86.dp)) },
                     floatingActionButton = {
-                        // Shrinks to an icon while scrolling so it never hides the timeline.
-                        if (destination == Destination.TIMETABLE && !timetableIsWeek && !readOnly) {
+                        // Shrinks to an icon while scrolling so it never hides the timeline,
+                        // and yields smoothly while a floating snackbar pill is showing above the nav bar.
+                        AnimatedVisibility(
+                            visible = destination == Destination.TIMETABLE && !timetableIsWeek && !readOnly && state.feedback == null,
+                            enter = scaleIn(TempoMotion.fastSpatial(), initialScale = 0.72f) + fadeIn(TempoMotion.effects()),
+                            exit = scaleOut(tween(140), targetScale = 0.72f) + fadeOut(tween(120)),
+                        ) {
                             var fabShed by remember { mutableIntStateOf(0) }
+                            val expressive = cc.xdan.tempo.design.LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
                             ExtendedFloatingActionButton(
                                 onClick = { fabShed++; navHaptics.press(); beginEdit(); editingSessionId = null; initialStart = null; initialEnd = null; showEditor = true },
                                 expanded = fabExpanded,
+                                shape = if (expressive) RoundedCornerShape(22.dp) else FloatingActionButtonDefaults.extendedFabShape,
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
                                 modifier = Modifier
                                     .navigationBarsPadding()
                                     .padding(bottom = 86.dp)
                                     .seasonalSnowCap(cornerInset = 16.dp, maxHeight = 5.dp, shedVersion = fabShed, seedBias = 11),
                                 icon = { Icon(Icons.Outlined.Add, "Add ${timetable.sessionWord}") },
-                                text = { Text("Add ${timetable.sessionWord}") },
+                                text = { Text("Add ${timetable.sessionWord}", style = cc.xdan.tempo.design.TempoEmphasizedType.labelEmphasized) },
                             )
                         }
                     },
                 ) { padding ->
+                    val showNavBar = destination.inBar && !childOverlayOpen && viewingFriendTimetableId == null && !showComparison
                     Box(Modifier.padding(padding).fillMaxSize()) {
+                        Box(Modifier.fillMaxSize().expressiveBottomProgressiveBlur(enabled = showNavBar)) {
                         TempoRefreshBox(enabled = canRefresh, refreshing = refreshing, onRefresh = ::triggerRefresh) {
                             PredictiveRouteHost(
                                 route = destination,
@@ -458,6 +476,7 @@ fun TempoApp(
                                         mode = SocialTabMode.MEETUPS,
                                         onOpenPeopleTab = { destination = Destination.FRIENDS },
                                         onOverlayOpenChanged = { childOverlayOpen = it },
+                                        parentOverlayOpen = viewingFriendTimetableId != null || showComparison,
                                         openThreadIdRequest = pendingThreadId,
                                         onOpenedThreadRequest = { pendingThreadId = null },
                                         openDropPinRequest = pendingDropPin,
@@ -479,6 +498,7 @@ fun TempoApp(
                                         mode = SocialTabMode.FRIENDS,
                                         onOpenPeopleTab = { destination = Destination.FRIENDS },
                                         onOverlayOpenChanged = { childOverlayOpen = it },
+                                        parentOverlayOpen = viewingFriendTimetableId != null || showComparison,
                                         openThreadIdRequest = pendingThreadId,
                                         onOpenedThreadRequest = { pendingThreadId = null },
                                         openDropPinRequest = pendingDropPin,
@@ -526,8 +546,17 @@ fun TempoApp(
                             }
                             }
                         }
+                        }
                         AnimatedVisibility(
-                            visible = destination.inBar && !childOverlayOpen && viewingFriendTimetableId == null && !showComparison,
+                            visible = showNavBar,
+                            modifier = Modifier.align(Alignment.BottomCenter),
+                            enter = fadeIn(TempoMotion.effects()),
+                            exit = fadeOut(tween(120)),
+                        ) {
+                            BottomChromeScrim()
+                        }
+                        AnimatedVisibility(
+                            visible = showNavBar,
                             modifier = Modifier.align(Alignment.BottomCenter),
                             enter = slideInVertically(TempoMotion.fastSpatial()) { it } + fadeIn(TempoMotion.effects()),
                             exit = slideOutVertically(tween(160)) { it } + fadeOut(tween(120)),
@@ -537,6 +566,13 @@ fun TempoApp(
                                 onSelect = { item -> if (destination != item) destination = item },
                             )
                         }
+                        feedbackHost(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .padding(bottom = if (showNavBar) 78.dp else 4.dp),
+                        )
                     }
                 }
                 if (showEditor) SessionEditor(editorTable, editingSession, datedTarget?.dayOfWeek?.value ?: if (initialStart != null) slotDay else visibleDate.dayOfWeek.value,
@@ -573,6 +609,19 @@ fun TempoApp(
                 onDismiss = { showComparison = false },
             ) { col ->
                 ComparisonScreen(col, asDialog = false) { showComparison = false }
+            }
+            if (showSeasonalEndedNotice && !showcaseActive) {
+                SeasonalTouchesEndedDialog(
+                    onOpenSettings = {
+                        SeasonalPrefs.dismissPostDecemberNotice(seasonalContext)
+                        showSeasonalEndedNotice = false
+                        destination = Destination.SETTINGS
+                    },
+                    onDismiss = {
+                        SeasonalPrefs.dismissPostDecemberNotice(seasonalContext)
+                        showSeasonalEndedNotice = false
+                    },
+                )
             }
             if (!showcaseActive || forceWhatsNew) {
                 WhatsNewOnUpdate(
@@ -698,6 +747,7 @@ fun TempoApp(
                 title = { Text("Something needs attention") }, text = { Text(state.error!!) },
                 confirmButton = { TextButton(onClick = model::dismissError) { Text("Close") } })
             SeasonalSnowOverlay()
+            TempoLaunchOverlay(enabled = !showcaseActive)
             }
         }
         }
@@ -709,18 +759,45 @@ private fun sessionLabel(verb: String, subjectId: String?, table: Timetable): St
     "$verb ${table.subjects.firstOrNull { it.id == subjectId }?.name?.let { "$it session" } ?: "session"}"
 
 /** The single entry point to switching and managing timetables. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun TimetableChip(name: String, open: () -> Unit) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val expressive = cc.xdan.tempo.design.LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     var shed by remember { mutableIntStateOf(0) }
-    Surface(onClick = { shed++; open() }, shape = androidx.compose.foundation.shape.CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh, interactionSource = interaction,
-        modifier = Modifier.pressScale(interaction).seasonalSnowCap(cornerInset = 18.dp, maxHeight = 4.2.dp, shedVersion = shed, seedBias = 19).semantics { contentDescription = "Timetable: $name. Switch or manage timetables" }) {
-        Row(Modifier.padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 220.dp))
-            Icon(Icons.Outlined.ExpandMore, null, Modifier.size(20.dp))
+    Surface(
+        onClick = { shed++; open() },
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+        interactionSource = interaction,
+        modifier = Modifier
+            .pressScale(interaction)
+            .seasonalSnowCap(cornerInset = 18.dp, maxHeight = 4.2.dp, shedVersion = shed, seedBias = 19)
+            .semantics { contentDescription = "Timetable: $name. Switch or manage timetables" },
+    ) {
+        Row(
+            Modifier.padding(start = 5.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(26.dp)
+                    .clip(if (expressive) MaterialShapes.Cookie6Sided.toShape() else CircleShape)
+                    .background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.CalendarToday, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Text(
+                name,
+                style = cc.xdan.tempo.design.TempoEmphasizedType.labelEmphasized,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 200.dp),
+            )
+            Icon(Icons.Outlined.ExpandMore, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -730,17 +807,34 @@ internal fun TimetableChip(name: String, open: () -> Unit) {
 private fun AppOverflowMenu(undoLabel: String?, redoLabel: String?, canUndo: Boolean, canRedo: Boolean,
     undo: () -> Unit, redo: () -> Unit, openSubjects: () -> Unit, shareImage: () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, stringResource(R.string.action_more_options)) }
-        DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.medium) {
+    val expressive = cc.xdan.tempo.design.LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    Box(Modifier.padding(end = 6.dp)) {
+        ExpressiveSurface(
+            onClick = { open = true },
+            shape = if (expressive) RoundedCornerShape(14.dp) else CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+            modifier = Modifier.size(38.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.MoreVert, stringResource(R.string.action_more_options), Modifier.size(20.dp))
+            }
+        }
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = RoundedCornerShape(if (expressive) 24.dp else 16.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 6.dp,
+        ) {
             DropdownMenuItem(text = { MenuLabel(stringResource(R.string.action_undo), undoLabel) }, enabled = canUndo, onClick = { open = false; undo() },
                 leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Undo, null) })
             DropdownMenuItem(text = { MenuLabel(stringResource(R.string.action_redo), redoLabel) }, enabled = canRedo, onClick = { open = false; redo() },
                 leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Redo, null) })
-            HorizontalDivider()
-            DropdownMenuItem(text = { Text(stringResource(R.string.library_subjects)) }, onClick = { open = false; openSubjects() },
+            HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+            DropdownMenuItem(text = { Text(stringResource(R.string.library_subjects), style = cc.xdan.tempo.design.TempoEmphasizedType.labelEmphasized) }, onClick = { open = false; openSubjects() },
                 leadingIcon = { Icon(Icons.Outlined.CollectionsBookmark, null) })
-            DropdownMenuItem(text = { Text(stringResource(R.string.export_title)) }, onClick = { open = false; shareImage() },
+            DropdownMenuItem(text = { Text(stringResource(R.string.export_title), style = cc.xdan.tempo.design.TempoEmphasizedType.labelEmphasized) }, onClick = { open = false; shareImage() },
                 leadingIcon = { Icon(Icons.Outlined.Image, null) })
         }
     }
@@ -749,7 +843,7 @@ private fun AppOverflowMenu(undoLabel: String?, redoLabel: String?, canUndo: Boo
 @Composable
 private fun MenuLabel(action: String, detail: String?) {
     Column {
-        Text(action)
+        Text(action, style = cc.xdan.tempo.design.TempoEmphasizedType.labelEmphasized)
         if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 200.dp))
     }
@@ -759,9 +853,12 @@ private fun MenuLabel(action: String, detail: String?) {
  * Floating pill navigation bar matching Aperture Companion: scrubbable, magnetically snapping
  * active indicator with squash-and-stretch + corner-radius morph and haptic feedback.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) -> Unit, modifier: Modifier = Modifier) {
     val tabs = remember { Destination.entries.filter { it.inBar } }
+    val feel = cc.xdan.tempo.design.LocalExpressiveFeel.current
+    val expressive = feel == ExpressiveFeel.EXPRESSIVE
     val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val touchSlop = LocalViewConfiguration.current.touchSlop
@@ -792,35 +889,35 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
             snapPulse.snapTo(1f)
             snapPulse.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(dampingRatio = 0.70f, stiffness = 440f),
+                animationSpec = spring(dampingRatio = 0.65f, stiffness = 440f),
             )
         }
     }
 
     val pillColor by animateColorAsState(
-        targetValue = if (isScrubbing) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,
+        targetValue = if (isScrubbing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
         animationSpec = TempoMotion.effects(),
         label = "pillColor",
     )
     val baseScaleX by animateFloatAsState(
         targetValue = if (isScrubbing) 1.03f else 1f,
-        animationSpec = TempoMotion.fastSpatial(),
+        animationSpec = TempoMotion.fastSpatial(feel),
         label = "pillBaseScaleX",
     )
     val baseScaleY by animateFloatAsState(
         targetValue = if (isScrubbing) 1.10f else 1f,
-        animationSpec = TempoMotion.fastSpatial(),
+        animationSpec = TempoMotion.fastSpatial(feel),
         label = "pillBaseScaleY",
     )
     val pillElevation by animateDpAsState(
         targetValue = if (isScrubbing) 8.dp else 0.dp,
-        animationSpec = TempoMotion.fastSpatial(),
+        animationSpec = TempoMotion.fastSpatial(feel),
         label = "pillElevation",
     )
 
     val pulse = snapPulse.value
     val morph = (abs(pulse) + if (isScrubbing) 0.4f else 0f).coerceIn(0f, 1f)
-    val pillCorner = (27f - 8f * morph).dp
+    val pillCorner = (29f - 9f * morph).dp
     val pillScaleX = (baseScaleX + 0.08f * pulse).coerceIn(0.92f, 1.14f)
     val pillScaleY = (baseScaleY - 0.09f * pulse).coerceIn(0.88f, 1.16f)
 
@@ -833,9 +930,9 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
     ) {
         Surface(
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            shadowElevation = 6.dp,
-            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            shadowElevation = 8.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.48f)),
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth()
@@ -885,7 +982,7 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                     modifier = Modifier
                         .offset { IntOffset(x = animatedOffsetPx.roundToInt(), y = 0) }
                         .width(slotWidth)
-                        .height(54.dp)
+                        .height(58.dp)
                         .graphicsLayer {
                             scaleX = pillScaleX
                             scaleY = pillScaleY
@@ -895,7 +992,7 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .height(58.dp)
                         .pointerInput(count) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -965,9 +1062,9 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                     tabs.forEachIndexed { index, item ->
                         val isSelected = index == selectedIndex
                         val activeContent = if (isScrubbing) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
+                            MaterialTheme.colorScheme.onPrimary
                         } else {
-                            MaterialTheme.colorScheme.onSecondaryContainer
+                            MaterialTheme.colorScheme.onPrimaryContainer
                         }
                         val contentColor by animateColorAsState(
                             targetValue = if (isSelected) activeContent else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -976,20 +1073,37 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                         )
                         val iconScale by animateFloatAsState(
                             targetValue = when {
-                                isSelected && isScrubbing -> 1.16f
-                                isSelected -> 1.08f
+                                isSelected && isScrubbing -> 1.15f
+                                isSelected -> 1.06f
                                 else -> 1f
                             },
-                            animationSpec = TempoMotion.fastSpatial(),
+                            animationSpec = TempoMotion.fastSpatial(feel),
                             label = "navIconScale",
                         )
+                        val bloomScale by animateFloatAsState(
+                            targetValue = if (isSelected) 1f else 0.4f,
+                            animationSpec = TempoMotion.fastSpatial(feel),
+                            label = "navBloom",
+                        )
+                        val bloomShape = when (item) {
+                            Destination.NOW -> MaterialShapes.Sunny.toShape()
+                            Destination.TIMETABLE -> MaterialShapes.Cookie7Sided.toShape()
+                            Destination.MEETUPS -> MaterialShapes.SoftBurst.toShape()
+                            Destination.FRIENDS -> MaterialShapes.Clover4Leaf.toShape()
+                            else -> CircleShape
+                        }
+                        val bloomColor = if (isScrubbing) {
+                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.22f)
+                        } else {
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                        }
                         CompositionLocalProvider(LocalContentColor provides contentColor) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(54.dp)
+                                    .height(58.dp)
                                     .padding(horizontal = 4.dp)
                                     .semantics(mergeDescendants = true) {
                                         selected = isSelected
@@ -1000,27 +1114,41 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                                         }
                                     },
                             ) {
-                                Icon(
-                                    imageVector = when (item) {
-                                        Destination.NOW -> if (isSelected) Icons.Filled.Explore else Icons.Outlined.Explore
-                                        Destination.TIMETABLE -> if (isSelected) Icons.Filled.CalendarToday else Icons.Outlined.CalendarToday
-                                        Destination.MEETUPS -> if (isSelected) Icons.Filled.LocationOn else Icons.Outlined.LocationOn
-                                        Destination.FRIENDS -> if (isSelected) Icons.Filled.Group else Icons.Outlined.Group
-                                        Destination.YOU -> if (isSelected) Icons.Filled.Person else Icons.Outlined.Person
-                                        else -> Icons.Outlined.Settings
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .graphicsLayer {
-                                            scaleX = iconScale
-                                            scaleY = iconScale
+                                Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+                                    if (isSelected && expressive) {
+                                        Box(
+                                            Modifier
+                                                .size(30.dp)
+                                                .graphicsLayer {
+                                                    scaleX = bloomScale
+                                                    scaleY = bloomScale
+                                                    rotationZ = pulse * 24f
+                                                }
+                                                .clip(bloomShape)
+                                                .background(bloomColor),
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = when (item) {
+                                            Destination.NOW -> if (isSelected) Icons.Filled.Explore else Icons.Outlined.Explore
+                                            Destination.TIMETABLE -> if (isSelected) Icons.Filled.CalendarToday else Icons.Outlined.CalendarToday
+                                            Destination.MEETUPS -> if (isSelected) Icons.Filled.LocationOn else Icons.Outlined.LocationOn
+                                            Destination.FRIENDS -> if (isSelected) Icons.Filled.Group else Icons.Outlined.Group
+                                            Destination.YOU -> if (isSelected) Icons.Filled.Person else Icons.Outlined.Person
+                                            else -> Icons.Outlined.Settings
                                         },
-                                )
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .graphicsLayer {
+                                                scaleX = iconScale
+                                                scaleY = iconScale
+                                            },
+                                    )
+                                }
                                 Text(
                                     stringResource(item.labelRes()),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                                    style = if (isSelected) cc.xdan.tempo.design.TempoEmphasizedType.labelEmphasized.copy(fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp), lineHeight = androidx.compose.ui.unit.TextUnit(14f, androidx.compose.ui.unit.TextUnitType.Sp)) else MaterialTheme.typography.labelSmall,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

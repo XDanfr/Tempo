@@ -5,14 +5,18 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.model.*
 import cc.xdan.tempo.design.presetColorScheme
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -88,17 +92,16 @@ fun ThemeSelector(appearance: Appearance, change: (Appearance) -> Unit) {
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ThemeMode.entries.forEach { mode ->
-                val press = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                FilterChip(appearance.mode == mode, { change(appearance.copy(mode = mode)) },
-                    label = { Text(stringResource(mode.labelRes()), Modifier.fillMaxWidth(), textAlign = androidx.compose.ui.text.style.TextAlign.Center) },
-                    modifier = squishWeight(press), interactionSource = press)
-            }
-        }
+        ExpressiveConnectedGroup(
+            options = ThemeMode.entries,
+            selectedOption = appearance.mode,
+            onSelect = { change(appearance.copy(mode = it)) },
+            label = { stringResource(it.labelRes()) },
+        )
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun FeelSelector(feel: ExpressiveFeel, onSelect: (ExpressiveFeel) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -114,11 +117,17 @@ private fun FeelSelector(feel: ExpressiveFeel, onSelect: (ExpressiveFeel) -> Uni
                     modifier = Modifier.weight(1f).fillMaxHeight().semantics { selected = active },
                     color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                    shape = MaterialTheme.shapes.large,
+                    shape = RoundedCornerShape(28.dp),
                     border = if (active) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                 ) {
-                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(title, style = MaterialTheme.typography.titleSmall)
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .clip(if (option == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Cookie9Sided.toShape() else CircleShape)
+                                .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
+                        )
+                        Text(title, style = TempoEmphasizedType.titleEmphasized)
                         Text(
                             subtitle,
                             style = MaterialTheme.typography.bodySmall,
@@ -131,6 +140,7 @@ private fun FeelSelector(feel: ExpressiveFeel, onSelect: (ExpressiveFeel) -> Uni
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ThemePresetCard(preset: ThemePreset, dark: Boolean, active: Boolean, modifier: Modifier, choose: () -> Unit) {
     val enabled = preset != ThemePreset.MATERIAL_YOU || Build.VERSION.SDK_INT >= 31
@@ -138,15 +148,26 @@ private fun ThemePresetCard(preset: ThemePreset, dark: Boolean, active: Boolean,
         val context = androidx.compose.ui.platform.LocalContext.current
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else presetColorScheme(preset, dark)
-    val swatches = listOf(preview.primary, preview.tertiary, preview.surfaceContainerHigh)
-    Surface(onClick = choose, enabled = enabled, modifier = modifier.semantics { selected = active },
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    val swatches = listOf(preview.primary, preview.tertiary, preview.primaryContainer)
+    val swatchShapes = if (expressive) {
+        listOf(MaterialShapes.Cookie6Sided.toShape(), CircleShape, MaterialShapes.Arch.toShape())
+    } else listOf(CircleShape, CircleShape, CircleShape)
+    Surface(
+        onClick = choose,
+        enabled = enabled,
+        modifier = modifier.semantics { selected = active },
         color = if (active) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        shape = MaterialTheme.shapes.large, border = if (active) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null) {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                swatches.forEach { colour -> Box(Modifier.size(26.dp).background(colour, CircleShape)) }
+        shape = RoundedCornerShape(if (expressive) 28.dp else 20.dp),
+        border = if (active) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                swatches.forEachIndexed { idx, colour ->
+                    Box(Modifier.size(28.dp).clip(swatchShapes[idx]).background(colour))
+                }
             }
-            Text(stringResource(preset.labelRes()), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(preset.labelRes()), style = TempoEmphasizedType.titleEmphasized)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Icon(if (active) Icons.Outlined.CheckCircleOutline else Icons.Outlined.Palette, null, Modifier.size(16.dp))
                 Text(if (!enabled) "Android 12+" else if (active) "Selected" else if (preset == ThemePreset.MATERIAL_YOU) "Wallpaper" else "Preset", style = MaterialTheme.typography.labelSmall)

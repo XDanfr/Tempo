@@ -54,10 +54,12 @@ import androidx.compose.material3.CircularWavyProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,14 +68,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
+import cc.xdan.tempo.design.TempoShapes
+import cc.xdan.tempo.model.ExpressiveFeel
 import cc.xdan.tempo.account.AccountStore
 import cc.xdan.tempo.account.ActivePin
 import cc.xdan.tempo.account.ChatClient
@@ -142,7 +151,7 @@ fun HomeScreen(
         threadMap.values
             .flatMap { ChatClient.activePins(it) }
             .sortedByDescending { it.createdAt }
-            .distinctBy { it.threadId to it.pin.id }
+            .distinctBy { Triple(it.creatorId, it.pin.name.trim().lowercase(), it.pin.note.trim()) }
     }
     val memberNames = remember(snapshot, profileName) {
         buildMap {
@@ -198,7 +207,8 @@ fun HomeScreen(
             val compactDate = remember(today, locale) {
                 java.time.format.DateTimeFormatter.ofPattern("EEE, d MMM", locale).format(today)
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+            Column(Modifier.fillMaxWidth().padding(horizontal = 2.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -206,47 +216,68 @@ fun HomeScreen(
                 ) {
                     Text(
                         stringResource(greetingShortRes(now)) + if (profileName.isNotBlank()) ", ${profileName.substringBefore(' ')}" else "",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f).semantics { heading() },
                     )
                     if (timetable.progress == ProgressMode.STREAKS) {
                         val summary = remember(timetable, today) { Progress.summary(timetable, today) }
-                        Surface(
+                        ExpressiveSurface(
                             onClick = openProfile,
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                             modifier = Modifier.seasonalSnowCap(cornerInset = 14.dp, maxHeight = 4.6.dp, seedBias = 51, catchChance = 0.72f),
                         ) {
                             Row(
-                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                Modifier.padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                             ) {
-                                Icon(Icons.Outlined.LocalFireDepartment, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                                Text(summary.streak.toString(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                                Box(
+                                    Modifier
+                                        .size(24.dp)
+                                        .clip(if (expressive) MaterialShapes.Sunny.toShape() else CircleShape)
+                                        .background(MaterialTheme.colorScheme.tertiary),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(Icons.Outlined.LocalFireDepartment, null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onTertiary)
+                                }
+                                Text(
+                                    summary.streak.toString(),
+                                    style = TempoEmphasizedType.labelEmphasized,
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }
                     ExpressiveSurface(onClick = openProfile, shape = CircleShape, color = Color.Transparent) {
-                        ProfileAvatar(profileName, 36.dp)
+                        ProfileAvatar(profileName, 40.dp)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        compactDate,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                    )
-                    Text("·", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.outline)
-                    ExpressiveSurface(onClick = openTimetableSwitcher, shape = CircleShape, color = Color.Transparent) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ExpressiveSurface(
+                        onClick = openTimetableSwitcher,
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    ) {
+                        Row(
+                            Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                compactDate,
+                                style = TempoEmphasizedType.tabularLabel,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                            Text("·", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.outline)
                             Text(
                                 timetable.name,
-                                style = MaterialTheme.typography.labelLarge,
+                                style = TempoEmphasizedType.labelEmphasized,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -367,21 +398,28 @@ fun HomeScreen(
                     if (favPeople.isEmpty() && favGroups.isEmpty()) {
                         ExpressiveSurface(
                             onClick = openPeopleTab,
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(22.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            modifier = Modifier.fillMaxWidth().dashedBorder(MaterialTheme.colorScheme.outlineVariant, 24.dp),
+                            modifier = Modifier.fillMaxWidth().dashedBorder(MaterialTheme.colorScheme.outlineVariant, 22.dp),
                         ) {
                             Row(
-                                Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                                Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(Icons.Outlined.StarOutline, null, tint = MaterialTheme.colorScheme.primary)
-                                Column(Modifier.weight(1f)) {
-                                    Text(stringResource(R.string.ah_no_favourites_yet), style = MaterialTheme.typography.titleSmall)
+                                ExpressiveShapeMedallion(
+                                    shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Clover4Leaf.toShape() else CircleShape,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    size = 34.dp,
+                                ) {
+                                    Icon(Icons.Outlined.StarOutline, null, Modifier.size(18.dp))
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(stringResource(R.string.ah_no_favourites_yet), style = TempoEmphasizedType.titleEmphasized, fontSize = 14.sp, lineHeight = 18.sp)
                                     Text(
                                         stringResource(R.string.ah_star_friends_hint),
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
@@ -404,13 +442,14 @@ fun HomeScreen(
                                     null -> if (endedForPerson) stringResource(R.string.ah_done_today) else ov.next?.let { minuteLabel(it.lesson.time.start) } ?: stringResource(R.string.action_off)
                                 }
                                 val isFree = cur is ScheduleBlock.Free
+                                val teal = meetupTeal()
                                 ExpressiveSurface(
                                     onClick = { openDropPin(null) },
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                    color = if (isFree) teal.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerLow,
                                     border = BorderStroke(
                                         1.dp,
-                                        if (isFree) meetupTeal().copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                        if (isFree) teal.copy(alpha = 0.65f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                                     ),
                                 ) {
                                     Row(
@@ -418,13 +457,13 @@ fun HomeScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        PersonAvatar(personName)
-                                        Text(personName, style = MaterialTheme.typography.labelLarge)
+                                        ScallopedInitial(personName, size = 28.dp)
+                                        Text(personName, style = TempoEmphasizedType.labelEmphasized)
                                         Text("·", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.outlineVariant)
                                         Text(
                                             status,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (isFree) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = TempoEmphasizedType.tabularLabel,
+                                            color = if (isFree) teal else MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
                                 }
@@ -443,8 +482,8 @@ fun HomeScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        PersonAvatar(group.name)
-                                        Text(group.name, style = MaterialTheme.typography.labelLarge)
+                                        ScallopedInitial(group.name, size = 28.dp)
+                                        Text(group.name, style = TempoEmphasizedType.labelEmphasized)
                                     }
                                 }
                             }
@@ -473,21 +512,28 @@ fun HomeScreen(
                 if (allActivePins.isEmpty()) {
                     ExpressiveSurface(
                         onClick = { openDropPin(null) },
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(22.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth().dashedBorder(MaterialTheme.colorScheme.outlineVariant, 24.dp),
+                        modifier = Modifier.fillMaxWidth().dashedBorder(MaterialTheme.colorScheme.outlineVariant, 22.dp),
                     ) {
                         Row(
-                            Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            Icon(Icons.Outlined.NearMe, null, tint = meetupTeal())
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.ah_no_pins_live), style = MaterialTheme.typography.titleSmall)
+                            ExpressiveShapeMedallion(
+                                shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Arch.toShape() else CircleShape,
+                                containerColor = meetupTeal().copy(alpha = 0.18f),
+                                contentColor = meetupTeal(),
+                                size = 34.dp,
+                            ) {
+                                Icon(Icons.Outlined.NearMe, null, Modifier.size(18.dp))
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(stringResource(R.string.ah_no_pins_live), style = TempoEmphasizedType.titleEmphasized, fontSize = 14.sp, lineHeight = 18.sp)
                                 Text(
                                     stringResource(R.string.ah_drop_pin_hint),
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 16.sp),
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
@@ -719,101 +765,156 @@ private fun BentoNowHeroCard(
         ((seconds - current.time.start * 60f) / (current.time.minutes * 60f)).coerceIn(0f, 1f)
     } else 0f
 
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    val cardShape = RoundedCornerShape(if (expressive) 36.dp else 24.dp)
+    val morphPair = when (current) {
+        is ScheduleBlock.Lesson -> subjectMorphPair(current.subject.name, current.subject.icon)
+        is ScheduleBlock.Break -> MaterialShapes.Bun to MaterialShapes.Cookie4Sided
+        else -> next?.let { subjectMorphPair(it.subject.name, it.subject.icon) }
+            ?: (MaterialShapes.SoftBurst to MaterialShapes.Cookie9Sided)
+    }
+    val activeSubjectShape = rememberAmbientMorphShape(morphPair.first, morphPair.second, enabled = expressive)
     var nowShed by remember { mutableIntStateOf(0) }
     Surface(
         onClick = { nowShed++; onClick() },
         modifier = modifier.seasonalSnowCap(cornerInset = 24.dp, maxHeight = 7.5.dp, shedVersion = nowShed, seedBias = 67, catchChance = 0.56f),
-        shape = RoundedCornerShape(28.dp),
+        shape = cardShape,
         color = container,
         contentColor = content,
     ) {
         val confettiColours = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.secondary) +
             blocks.filterIsInstance<ScheduleBlock.Lesson>().map { Color(it.subject.colour) }.distinct()
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxWidth()) {
+            ExpressiveWatermarkShape(
+                shape = activeSubjectShape,
+                tint = content.copy(alpha = 0.08f),
+                size = 132.dp,
+                rotationDegrees = 18f,
+                ambientSway = true,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = 34.dp, y = (-28).dp),
+            )
             if (isDayDone && timetable.progress != ProgressMode.OFF) {
                 DayCompleteConfetti(today, confettiColours, Modifier.matchParentSize())
             }
             Column(
-                Modifier.fillMaxSize().padding(16.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
-                if (isDayDone) {
-                    DoneBadge(content)
-                } else {
-                    Box(Modifier.size(64.dp), contentAlignment = Alignment.Center) {
-                        if (current != null) {
-                            CircularWavyProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier.fillMaxSize(),
-                                color = content,
-                                trackColor = content.copy(alpha = 0.22f),
-                            )
-                        }
-                        val icon = (current as? ScheduleBlock.Lesson ?: next)?.subject?.icon?.vector() ?: Icons.Outlined.EventNote
-                        Icon(icon, null, Modifier.size(26.dp), tint = content)
-                    }
-                }
-                leftText?.let { lt ->
-                    Surface(shape = CircleShape, color = content.copy(alpha = 0.14f), contentColor = content) {
-                        Row(
-                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                    if (isDayDone) {
+                        DoneBadge(content)
+                    } else if (current != null) {
+                        val icon = (current as? ScheduleBlock.Lesson)?.subject?.icon?.vector()
+                            ?: (current as? ScheduleBlock.Break)?.let { it.symbol() }
+                            ?: Icons.Outlined.EventNote
+                        ExpressiveShapeMedallion(
+                            shape = if (expressive) activeSubjectShape else CircleShape,
+                            containerColor = content.copy(alpha = 0.16f),
+                            contentColor = content,
+                            size = 48.dp,
+                            ambientSway = true,
                         ) {
-                            Icon(Icons.Outlined.HourglassTop, null, Modifier.size(12.dp))
-                            Text(lt, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, maxLines = 1)
+                            Icon(icon, null, Modifier.size(23.dp))
+                        }
+                    } else {
+                        val icon = next?.subject?.icon?.vector() ?: Icons.Outlined.EventNote
+                        ExpressiveShapeMedallion(
+                            shape = if (expressive) activeSubjectShape else CircleShape,
+                            containerColor = content.copy(alpha = 0.16f),
+                            contentColor = content,
+                            size = 52.dp,
+                            spinSlowly = next == null,
+                            ambientSway = next != null,
+                        ) {
+                            Icon(icon, null, Modifier.size(25.dp))
                         }
                     }
-                }
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    timePill?.let { tp ->
-                        Surface(shape = CircleShape, color = content.copy(alpha = 0.12f), contentColor = content) {
+                    leftText?.let { lt ->
+                        Surface(shape = CircleShape, color = content.copy(alpha = 0.16f), contentColor = content) {
                             Row(
-                                Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(Icons.Outlined.Schedule, null, Modifier.size(12.dp))
-                                Text(tp, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                    roomPill?.let { rp ->
-                        Surface(shape = CircleShape, color = content.copy(alpha = 0.12f), contentColor = content) {
-                            Row(
-                                Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                             ) {
-                                Icon(Icons.Outlined.MeetingRoom, null, Modifier.size(12.dp))
-                                Text(rp, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Icon(Icons.Outlined.HourglassTop, null, Modifier.size(12.dp))
+                                Text(lt, style = TempoEmphasizedType.tabularLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                         }
                     }
-                    if (current is ScheduleBlock.Free && friendsFreeCount > 0) {
-                        Surface(shape = CircleShape, color = content.copy(alpha = 0.12f), contentColor = content) {
-                            Text(
-                                stringResource(R.string.ah_count_free_too, friendsFreeCount),
-                                style = MaterialTheme.typography.labelSmall,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                maxLines = 1,
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        title,
+                        style = if (expressive) TempoEmphasizedType.headlineEmphasized.copy(fontSize = 20.sp, lineHeight = 24.sp) else MaterialTheme.typography.headlineSmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val isNarrowCover = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 440
+                    val metaPills: @Composable () -> Unit = {
+                        timePill?.let { tp ->
+                            Surface(shape = RoundedCornerShape(TempoShapes.nestedRadius(36.dp, 22.dp)), color = content.copy(alpha = 0.14f), contentColor = content) {
+                                Row(
+                                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(Icons.Outlined.Schedule, null, Modifier.size(13.dp))
+                                    Text(tp, style = TempoEmphasizedType.tabularLabel, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        roomPill?.let { rp ->
+                            Surface(shape = RoundedCornerShape(TempoShapes.nestedRadius(36.dp, 22.dp)), color = content.copy(alpha = 0.14f), contentColor = content) {
+                                Row(
+                                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Icon(Icons.Outlined.MeetingRoom, null, Modifier.size(13.dp))
+                                    Text(rp, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                        if (current is ScheduleBlock.Free && friendsFreeCount > 0) {
+                            Surface(shape = CircleShape, color = content.copy(alpha = 0.14f), contentColor = content) {
+                                Text(
+                                    stringResource(R.string.ah_count_free_too, friendsFreeCount),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                    if (isNarrowCover) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) { metaPills() }
+                    } else {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) { metaPills() }
+                    }
+                    if (current != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
+                            LinearWavyProgressIndicator(
+                                progress = { progress },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = content,
+                                trackColor = content.copy(alpha = 0.22f),
                             )
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(minuteLabel(current.time.start), style = TempoEmphasizedType.tabularLabel, fontSize = 11.sp, color = content.copy(alpha = 0.8f))
+                                Text(minuteLabel(current.time.end), style = TempoEmphasizedType.tabularLabel, fontSize = 11.sp, color = content.copy(alpha = 0.8f))
+                            }
                         }
                     }
                 }
             }
-        }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DoneForTodayHeroCard(
     timetable: Timetable,
@@ -824,12 +925,13 @@ private fun DoneForTodayHeroCard(
     onClick: () -> Unit,
     onOpenMeetups: () -> Unit,
 ) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     val confettiColours = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.secondary) +
         blocks.filterIsInstance<ScheduleBlock.Lesson>().map { Color(it.subject.colour) }.distinct()
     var doneShed by remember { mutableIntStateOf(0) }
     Surface(
         onClick = { doneShed++; onClick() },
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(if (expressive) 36.dp else 24.dp),
         color = MaterialTheme.colorScheme.primaryContainer,
         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         modifier = Modifier
@@ -837,16 +939,26 @@ private fun DoneForTodayHeroCard(
             .seasonalSnowCap(cornerInset = 24.dp, maxHeight = 7.5.dp, shedVersion = doneShed, seedBias = 71, catchChance = 0.56f),
     ) {
         Box {
+            ExpressiveWatermarkShape(
+                shape = MaterialShapes.Cookie12Sided.toShape(),
+                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.08f),
+                size = 150.dp,
+                rotationDegrees = -14f,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = 36.dp, y = (-32).dp),
+            )
             if (timetable.progress != ProgressMode.OFF) {
                 DayCompleteConfetti(today, confettiColours, Modifier.matchParentSize())
             }
             Row(
-                Modifier.fillMaxWidth().padding(20.dp),
+                Modifier.fillMaxWidth().padding(22.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(stringResource(R.string.ah_done_for_today), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        stringResource(R.string.ah_done_for_today),
+                        style = MaterialTheme.typography.headlineMedium,
+                    )
                     val subtitle = next?.let { (lesson, starts) ->
                         val whenWord = if (starts.toLocalDate() == today.plusDays(1)) stringResource(R.string.ah_tomorrow_lower) else stringResource(weekdayNameRes(starts.dayOfWeek.value))
                         stringResource(R.string.ah_next_session_when, lesson.subject.name, whenWord, minuteLabel(lesson.time.start))
@@ -855,18 +967,18 @@ private fun DoneForTodayHeroCard(
                     if (hasAccount) {
                         Surface(
                             onClick = onOpenMeetups,
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.14f),
                             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(top = 4.dp),
+                            modifier = Modifier.padding(top = 6.dp),
                         ) {
                             Row(
-                                Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text(stringResource(R.string.ah_meetups_and_chat), style = MaterialTheme.typography.labelMedium)
-                                Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(14.dp))
+                                Text(stringResource(R.string.ah_meetups_and_chat), style = TempoEmphasizedType.labelEmphasized)
+                                Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(16.dp))
                             }
                         }
                     }
@@ -877,6 +989,7 @@ private fun DoneForTodayHeroCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BentoPulseCard(
     freeNames: List<String>,
@@ -885,35 +998,77 @@ private fun BentoPulseCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     var pulseShed by remember { mutableIntStateOf(0) }
     Surface(
         onClick = { pulseShed++; onClick() },
         modifier = modifier.seasonalSnowCap(cornerInset = 24.dp, maxHeight = 7.dp, shedVersion = pulseShed, seedBias = 73, catchChance = 0.60f),
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.primaryContainer,
-        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        shape = RoundedCornerShape(if (expressive) 36.dp else 24.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.18f)),
     ) {
-        Column(
-            Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            if (freeNames.isNotEmpty()) {
-                PeopleFree(freeNames, showText = false)
-            } else {
-                Icon(Icons.Outlined.Explore, null, Modifier.size(26.dp))
-            }
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    when {
-                        freeNames.isNotEmpty() -> stringResource(R.string.ah_count_free, freeNames.size)
-                        hasAccount -> stringResource(R.string.meetups_title)
-                        else -> stringResource(R.string.friends_title)
-                    },
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.fillMaxSize()) {
+            ExpressiveWatermarkShape(
+                shape = MaterialShapes.SoftBurst.toShape(),
+                tint = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.10f),
+                size = 112.dp,
+                rotationDegrees = -16f,
+                ambientSway = true,
+                modifier = Modifier.align(Alignment.BottomEnd).offset(x = 28.dp, y = 26.dp),
+            )
+            Column(
+                Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Top) {
+                    if (freeNames.isNotEmpty()) {
+                        Box {
+                            freeNames.take(2).forEachIndexed { idx, name ->
+                                Box(Modifier.padding(start = (idx * 18).dp)) {
+                                    ScallopedInitial(name, size = 30.dp)
+                                }
+                            }
+                        }
+                    } else {
+                        ExpressiveShapeMedallion(
+                            shape = if (expressive) MaterialShapes.SoftBurst.toShape() else CircleShape,
+                            containerColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.14f),
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                            size = 42.dp,
+                        ) {
+                            Icon(Icons.Outlined.Explore, null, Modifier.size(22.dp))
+                        }
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.14f),
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(16.dp))
+                        }
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (freeNames.isNotEmpty()) {
+                        Text(
+                            freeNames.size.toString(),
+                            style = TempoEmphasizedType.heroStat,
+                            maxLines = 1,
+                        )
+                    }
+                    Text(
+                        when {
+                            freeNames.isNotEmpty() -> stringResource(R.string.ah_free_now)
+                            hasAccount -> stringResource(R.string.meetups_title)
+                            else -> stringResource(R.string.friends_title)
+                        },
+                        style = TempoEmphasizedType.titleEmphasized,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         when {
                             livePinsCount == 1 -> stringResource(R.string.ah_one_pin_live)
@@ -922,30 +1077,41 @@ private fun BentoPulseCard(
                             hasAccount -> stringResource(R.string.ah_pins_and_chat)
                             else -> stringResource(R.string.ah_set_up)
                         },
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.90f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(14.dp))
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LiveSpotCard(activePin: ActivePin, creatorName: String, onClick: () -> Unit) {
     val teal = meetupTeal()
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, teal.copy(alpha = 0.6f)),
+        border = BorderStroke(1.5.dp, teal.copy(alpha = 0.55f)),
         modifier = Modifier.widthIn(min = 248.dp, max = 290.dp),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PersonAvatar(creatorName)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ExpressiveShapeMedallion(
+                    shape = if (expressive) MaterialShapes.Arch.toShape() else CircleShape,
+                    containerColor = teal.copy(alpha = 0.2f),
+                    contentColor = teal,
+                    size = 38.dp,
+                ) {
+                    Icon(SpotIcon.fromKey(activePin.pin.iconKey).vector, null, Modifier.size(18.dp))
+                }
                 Column(Modifier.weight(1f)) {
-                    Text(creatorName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(creatorName, style = TempoEmphasizedType.titleEmphasized, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         Icon(Icons.Outlined.LocationOn, null, Modifier.size(14.dp), tint = teal)
                         Text(activePin.pin.name, style = MaterialTheme.typography.labelSmall, color = teal, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -954,20 +1120,24 @@ private fun LiveSpotCard(activePin: ActivePin, creatorName: String, onClick: () 
                 Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Text(
                         remainingLabel(activePin.pin.untilEpochMs),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = TempoEmphasizedType.tabularLabel,
+                        fontSize = 11.sp,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                     )
                 }
             }
             if (activePin.pin.note.isNotBlank()) {
-                Text(
-                    "\"${activePin.pin.note}\"",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Surface(shape = RoundedCornerShape(TempoShapes.nestedRadius(28.dp, 14.dp)), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                    Text(
+                        "\"${activePin.pin.note}\"",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                    )
+                }
             }
         }
     }
@@ -989,12 +1159,12 @@ private fun TodayRhythmCard(
         if (upcoming.isEmpty()) {
             Surface(
                 onClick = openSchedule,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(20.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                modifier = Modifier.fillMaxWidth().dashedBorder(MaterialTheme.colorScheme.outlineVariant, 14.dp),
+                modifier = Modifier.fillMaxWidth().dashedBorder(MaterialTheme.colorScheme.outlineVariant, 20.dp),
             ) {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -1003,75 +1173,105 @@ private fun TodayRhythmCard(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Text(stringResource(R.string.ah_plan_day), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    Text(stringResource(R.string.ah_plan_day), style = TempoEmphasizedType.labelEmphasized, color = MaterialTheme.colorScheme.primary)
                 }
             }
         } else {
-            upcoming.forEach { block ->
-                when (block) {
-                    is ScheduleBlock.Lesson -> {
-                        val fill = Color(block.subject.colour).compositeOver(MaterialTheme.colorScheme.surface)
-                        Surface(onClick = openSchedule, shape = RoundedCornerShape(14.dp), color = fill, contentColor = subjectForeground(fill)) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                if (timetable.appearance.showIcons) block.subject.icon.vector()?.let { Icon(it, null, Modifier.size(18.dp)) }
-                                Text(
-                                    listOfNotNull(
-                                        block.subject.name,
-                                        block.location.takeIf { timetable.appearance.showLocations && it.isNotBlank() },
-                                    ).joinToString(" · "),
-                                    Modifier.weight(1f),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text("${minuteLabel(block.time.start)}–${minuteLabel(block.time.end)}", style = MaterialTheme.typography.labelMedium)
-                            }
-                        }
-                    }
-                    is ScheduleBlock.Free -> {
-                        val overlap = shared.filter { it.time.start < block.time.end && it.time.end > block.time.start }
-                            .flatMap { it.people }.distinct()
-                        val teal = meetupTeal()
-                        Surface(
-                            onClick = { onPinFree?.invoke(block.time) ?: openSchedule() },
-                            shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.fillMaxWidth().dashedBorder(
-                                if (overlap.isNotEmpty()) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant,
-                                14.dp,
-                            ),
-                        ) {
-                            Row(
-                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            ) {
-                                if (onPinFree != null) {
-                                    Icon(Icons.Outlined.NearMe, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                                }
-                                Column(Modifier.weight(1f)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(stringResource(R.string.ah_duration_free, durationLabel(block.time.minutes)), style = MaterialTheme.typography.titleSmall)
-                                        if (overlap.isNotEmpty()) {
-                                            Text(stringResource(R.string.ah_people_too_dot, localizedPeopleList(overlap)), style = MaterialTheme.typography.labelMedium, color = teal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                upcoming.forEachIndexed { index, block ->
+                    val segShape = TempoShapes.segmentedItemShape(index, upcoming.size, outer = 20.dp, inner = 6.dp)
+                    when (block) {
+                        is ScheduleBlock.Lesson -> {
+                            val fill = Color(block.subject.colour).compositeOver(MaterialTheme.colorScheme.surface)
+                            val fg = subjectForeground(fill)
+                            Surface(onClick = openSchedule, shape = segShape, color = fill, contentColor = fg) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    if (timetable.appearance.showIcons) {
+                                        ExpressiveShapeMedallion(
+                                            shape = subjectExpressiveShape(block.subject.name, block.subject.icon),
+                                            containerColor = fg.copy(alpha = 0.14f),
+                                            contentColor = fg,
+                                            size = 34.dp,
+                                        ) {
+                                            Icon(block.subject.icon.vector() ?: Icons.Outlined.EventNote, null, Modifier.size(18.dp))
                                         }
                                     }
-                                    Text(
-                                        if (onPinFree != null) stringResource(R.string.ah_time_tap_to_pin, minuteLabel(block.time.start), minuteLabel(block.time.end))
-                                        else "${minuteLabel(block.time.start)}–${minuteLabel(block.time.end)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            block.subject.name,
+                                            style = TempoEmphasizedType.titleEmphasized,
+                                            fontSize = 15.sp,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (timetable.appearance.showLocations && block.location.isNotBlank()) {
+                                            Text(block.location, style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.90f), maxLines = 1)
+                                        }
+                                    }
+                                    Surface(shape = CircleShape, color = fg.copy(alpha = 0.14f), contentColor = fg) {
+                                        Text(
+                                            "${minuteLabel(block.time.start)}–${minuteLabel(block.time.end)}",
+                                            style = TempoEmphasizedType.tabularLabel,
+                                            fontSize = 11.sp,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                        )
+                                    }
                                 }
-                                if (overlap.isNotEmpty()) PeopleFree(overlap, showText = false)
                             }
                         }
+                        is ScheduleBlock.Free -> {
+                            val overlap = shared.filter { it.time.start < block.time.end && it.time.end > block.time.start }
+                                .flatMap { it.people }.distinct()
+                            val teal = meetupTeal()
+                            Surface(
+                                onClick = { onPinFree?.invoke(block.time) ?: openSchedule() },
+                                shape = segShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.fillMaxWidth().dashedBorder(
+                                    if (overlap.isNotEmpty()) teal.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant,
+                                    if (index == 0 || index == upcoming.lastIndex) 14.dp else 6.dp,
+                                ),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (overlap.isNotEmpty()) teal.copy(alpha = 0.2f) else MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = if (overlap.isNotEmpty()) teal else MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(Icons.Outlined.NearMe, null, Modifier.size(16.dp))
+                                        }
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(stringResource(R.string.ah_duration_free, durationLabel(block.time.minutes)), style = TempoEmphasizedType.titleEmphasized, fontSize = 14.sp)
+                                            if (overlap.isNotEmpty()) {
+                                                Text(stringResource(R.string.ah_people_too_dot, localizedPeopleList(overlap)), style = MaterialTheme.typography.labelMedium, color = teal, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            }
+                                        }
+                                        Text(
+                                            if (onPinFree != null) stringResource(R.string.ah_time_tap_to_pin, minuteLabel(block.time.start), minuteLabel(block.time.end))
+                                            else "${minuteLabel(block.time.start)}–${minuteLabel(block.time.end)}",
+                                            style = TempoEmphasizedType.tabularLabel,
+                                            fontSize = 11.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (overlap.isNotEmpty()) PeopleFree(overlap, showText = false)
+                                }
+                            }
+                        }
+                        is ScheduleBlock.Break -> Unit
                     }
-                    is ScheduleBlock.Break -> Unit
                 }
             }
         }
@@ -1167,12 +1367,13 @@ internal fun WeekRecapCard(timetable: Timetable, today: LocalDate) {
 
 @Composable
 private fun HomeCard(title: String, action: String?, onAction: (() -> Unit)?, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    Surface(shape = RoundedCornerShape(if (expressive) 32.dp else 24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(title, style = TempoEmphasizedType.titleEmphasized, modifier = Modifier.weight(1f))
                 if (action != null && onAction != null) TextButton(onClick = onAction) {
-                    Text(action); Spacer(Modifier.width(4.dp)); Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp))
+                    Text(action, style = TempoEmphasizedType.labelEmphasized); Spacer(Modifier.width(4.dp)); Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp))
                 }
             }
             content()
@@ -1184,22 +1385,36 @@ private fun HomeCard(title: String, action: String?, onAction: (() -> Unit)?, co
 @Composable
 private fun ProgressCard(timetable: Timetable, today: LocalDate, openProfile: () -> Unit) {
     val summary = remember(timetable, today) { Progress.summary(timetable, today) }
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     HomeCard(stringResource(R.string.ah_your_progress), stringResource(R.string.profile_title), openProfile) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                Icons.Outlined.LocalFireDepartment to stringResource(R.string.ah_day_streak, summary.streak),
-                Icons.Outlined.NearMe to stringResource(R.string.profile_level, summary.level),
-                Icons.Outlined.Schedule to stringResource(R.string.ah_xp_today_plus, summary.xpToday),
-            ).forEach { (icon, label) ->
+            val tiles = listOf(
+                Triple(Icons.Outlined.LocalFireDepartment, stringResource(R.string.ah_day_streak, summary.streak), MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer),
+                Triple(Icons.Outlined.NearMe, stringResource(R.string.profile_level, summary.level), MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.onTertiaryContainer),
+                Triple(Icons.Outlined.Schedule, stringResource(R.string.ah_xp_today_plus, summary.xpToday), MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer),
+            )
+            tiles.forEachIndexed { idx, (icon, label, colors) ->
+                val badgeShape = if (expressive) when (idx) {
+                    0 -> MaterialShapes.Sunny.toShape()
+                    1 -> MaterialShapes.Cookie6Sided.toShape()
+                    else -> MaterialShapes.Clover4Leaf.toShape()
+                } else CircleShape
                 Surface(
                     Modifier.weight(1f),
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.tertiaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    shape = RoundedCornerShape(TempoShapes.nestedRadius(32.dp, 12.dp)),
+                    color = colors.first,
+                    contentColor = colors.second,
                 ) {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(icon, null, Modifier.size(20.dp))
-                        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 2, minLines = 2)
+                    Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ExpressiveShapeMedallion(
+                            shape = badgeShape,
+                            containerColor = colors.second.copy(alpha = 0.14f),
+                            contentColor = colors.second,
+                            size = 32.dp,
+                        ) {
+                            Icon(icon, null, Modifier.size(16.dp))
+                        }
+                        Text(label, style = TempoEmphasizedType.labelEmphasized, fontSize = 12.sp, lineHeight = 16.sp, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -1226,7 +1441,7 @@ private fun AchievementsHomeCard(unlocked: Map<Achievement, Long>, openProfile: 
                     Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AchievementBadge(achievement, done, size = 44.dp)
                         Text(if (done) stringResource(R.string.ah_latest) else stringResource(R.string.home_up_next), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(stringResource(achievement.titleRes), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(stringResource(achievement.titleRes), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         if (!done) Text(stringResource(achievement.detailRes), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
                     }
                 }

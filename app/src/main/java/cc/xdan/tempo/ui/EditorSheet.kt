@@ -3,6 +3,8 @@ package cc.xdan.tempo.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
@@ -19,6 +21,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cc.xdan.tempo.R
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
+import cc.xdan.tempo.model.ExpressiveFeel
 import kotlinx.coroutines.launch
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -59,7 +64,9 @@ fun EditorSheet(title: String, dismiss: () -> Unit, confirm: (() -> Unit)? = nul
     val scope = rememberCoroutineScope()
     val close = { focus.clearFocus(); keyboard?.hide(); scope.launch { state.hide() }.invokeOnCompletion { dismiss() }; Unit }
     val requestClose = { if (latestDirty) askToSave = true else close() }
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     ModalBottomSheet(onDismissRequest = { if (latestDirty) askToSave = true else dismiss() }, sheetState = state,
+        shape = RoundedCornerShape(topStart = if (expressive) 36.dp else 28.dp, topEnd = if (expressive) 36.dp else 28.dp),
         dragHandle = { BottomSheetDefaults.DragHandle() }) {
         val maxHeight = (LocalConfiguration.current.screenHeightDp * .88f).dp
         Column(Modifier.fillMaxWidth().heightIn(max = maxHeight).imePadding().testTag("editor-panel")) {
@@ -81,8 +88,8 @@ fun EditorSheet(title: String, dismiss: () -> Unit, confirm: (() -> Unit)? = nul
 private fun EditorHeader(title: String, close: () -> Unit, confirm: (() -> Unit)?, enabled: Boolean, confirmLabel: String) {
     Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (confirm != null) Button(onClick = confirm, enabled = enabled) { Text(confirmLabel) }
+        Text(title, Modifier.weight(1f), style = TempoEmphasizedType.headlineEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (confirm != null) Button(onClick = confirm, enabled = enabled, shape = CircleShape) { Text(confirmLabel, style = TempoEmphasizedType.labelEmphasized) }
     }
 }
 

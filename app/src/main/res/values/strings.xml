@@ -96,6 +96,9 @@
     <string name="appearance_show_locations">Show locations</string>
     <string name="appearance_seasonal_touches">Seasonal Touches</string>
     <string name="appearance_seasonal_touches_desc">Material snow and frosted button accents</string>
+    <string name="seasonal_ended_title">Seasonal Touches paused</string>
+    <string name="seasonal_ended_body">December is over, so snowfall has been turned off automatically. Seasonal Touches are still available anytime in Appearance settings.</string>
+    <string name="seasonal_ended_settings">Open Settings</string>
     <string name="appearance_feel">Motion feel</string>
     <string name="feel_expressive">Expressive</string>
     <string name="feel_calm">Calm</string>
@@ -478,7 +481,7 @@
     <string name="ap_session_first_title">Your first session</string>
     <string name="ap_session_first_body">Add a subject or work activity, then schedule it here.</string>
     <string name="ap_session_add_subject_activity">Add subject / activity</string>
-    <string name="ap_session_quick_title">Add a %1$s on %2$s</string>
+    <string name="ap_session_quick_title">Add %1$s · %2$s</string>
     <string name="ap_session_quick_body">Pick what it is. It goes in the next free slot, and you can tap it to change the time or room.</string>
     <string name="ap_session_set_time_details">Set time and details instead</string>
     <string name="ap_session_add_word">Add %1$s</string>
@@ -687,6 +690,7 @@
     <string name="ap_profile_current_streak">Current streak</string>
     <string name="ap_profile_of_count">%1$d of %2$d</string>
     <string name="ap_profile_scheduled_week">Scheduled this week</string>
+    <string name="ap_profile_total_xp">Total XP</string>
     <string name="ap_profile_total_checkins">Total check-ins</string>
     <string name="ap_profile_view_all">View all %1$d →</string>
     <string name="ap_profile_latest">Latest</string>

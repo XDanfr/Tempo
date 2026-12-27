@@ -7,7 +7,9 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
@@ -18,6 +20,8 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -32,6 +36,9 @@ import cc.xdan.tempo.R
 import cc.xdan.tempo.core.designsystem.R as DesignR
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.PI
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Shared Material 3 Expressive export palette used by both timetable PNG exports
@@ -81,11 +88,21 @@ fun imagePalette(scheme: ColorScheme): ImagePalette = ImagePalette(
 class ExportTypography(
     val medium: Typeface,
     val semibold: Typeface,
+    val bold: Typeface = semibold,
 ) {
     fun forWeight(weight: Int): Typeface = if (Build.VERSION.SDK_INT >= 28) {
-        Typeface.create(if (weight >= 600) semibold else medium, weight, false)
+        val base = when {
+            weight >= 700 -> bold
+            weight >= 600 -> semibold
+            else -> medium
+        }
+        Typeface.create(base, weight, false)
     } else {
-        if (weight >= 600) semibold else medium
+        when {
+            weight >= 700 -> bold
+            weight >= 600 -> semibold
+            else -> medium
+        }
     }
 }
 
@@ -94,7 +111,9 @@ fun loadExportTypography(context: Context): ExportTypography {
         ?: Typeface.SANS_SERIF
     val semibold = runCatching { ResourcesCompat.getFont(context, DesignR.font.outfit_semibold) }.getOrNull()
         ?: Typeface.create(medium, Typeface.BOLD)
-    return ExportTypography(medium = medium, semibold = semibold)
+    val bold = runCatching { ResourcesCompat.getFont(context, DesignR.font.outfit_bold) }.getOrNull()
+        ?: semibold
+    return ExportTypography(medium = medium, semibold = semibold, bold = bold)
 }
 
 /** WCAG 2.1 contrast ratio between opaque foreground and background ARGB colors. */
@@ -159,7 +178,7 @@ fun buildStaticLayout(
         .build()
 }
 
-/** Material 3 Expressive 24 px rounded card primitive. */
+/** Material 3 Expressive rounded card primitive. */
 fun drawExpressiveCard(
     canvas: Canvas,
     rect: RectF,
@@ -179,6 +198,115 @@ fun drawExpressiveCard(
         paint.color = strokeArgb
         paint.strokeWidth = strokeWidthPx
         canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, paint)
+    }
+}
+
+/** Deterministic curated Material 3 Expressive polygon silhouette for exported cards/medallions. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+fun drawExpressivePolygon(
+    canvas: Canvas,
+    seed: String,
+    bounds: RectF,
+    fillArgb: Int,
+    rotationDeg: Float = 0f,
+) {
+    val polygon = when (Math.floorMod(seed.lowercase().hashCode(), 10)) {
+        0 -> MaterialShapes.Clover4Leaf
+        1 -> MaterialShapes.Cookie6Sided
+        2 -> MaterialShapes.Cookie9Sided
+        3 -> MaterialShapes.Sunny
+        4 -> MaterialShapes.SoftBurst
+        5 -> MaterialShapes.Flower
+        6 -> MaterialShapes.Gem
+        7 -> MaterialShapes.Arch
+        8 -> MaterialShapes.Puffy
+        else -> MaterialShapes.Cookie12Sided
+    }
+    val path = Path()
+    polygon.cubics.forEachIndexed { index, cubic ->
+        if (index == 0) path.moveTo(cubic.anchor0X, cubic.anchor0Y)
+        path.cubicTo(
+            cubic.control0X, cubic.control0Y,
+            cubic.control1X, cubic.control1Y,
+            cubic.anchor1X, cubic.anchor1Y,
+        )
+    }
+    path.close()
+    val matrix = Matrix().apply {
+        setScale(bounds.width(), bounds.height())
+        postTranslate(bounds.left, bounds.top)
+        if (rotationDeg != 0f) postRotate(rotationDeg, bounds.centerX(), bounds.centerY())
+    }
+    path.transform(matrix)
+    canvas.drawPath(
+        path,
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.FILL
+            color = fillArgb
+        },
+    )
+}
+
+/** Draws an authentic M3 Expressive wavy linear progress bar with end-stop dot. */
+fun drawWavyProgressBar(
+    canvas: Canvas,
+    rect: RectF,
+    progress: Float,
+    activeArgb: Int,
+    trackArgb: Int,
+    strokePx: Float,
+) {
+    val pct = progress.coerceIn(0f, 1f)
+    val cy = rect.centerY()
+    val padX = strokePx / 2f
+    val startX = rect.left + padX
+    val endX = rect.right - padX
+    val usableW = (endX - startX).coerceAtLeast(1f)
+    val activeEnd = startX + usableW * pct
+    val gap = strokePx * 1.4f
+    val amp = ((rect.height() - strokePx) * 0.42f).coerceIn(2f, strokePx * 0.9f)
+    val waveLen = (strokePx * 5.2f).coerceAtLeast(24f)
+
+    if (activeEnd + gap < endX) {
+        canvas.drawLine(
+            (activeEnd + if (pct > 0f) gap else 0f).coerceAtMost(endX),
+            cy,
+            endX,
+            cy,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = trackArgb
+                strokeWidth = strokePx
+                strokeCap = Paint.Cap.ROUND
+            },
+        )
+        canvas.drawCircle(
+            endX,
+            cy,
+            strokePx * 0.45f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = activeArgb },
+        )
+    }
+
+    if (pct > 0f) {
+        val activeLen = (activeEnd - startX).coerceAtLeast(1f)
+        val steps = (activeLen / 4f).roundToInt().coerceAtLeast(10)
+        val path = Path()
+        for (i in 0..steps) {
+            val x = startX + activeLen * (i.toFloat() / steps)
+            val y = cy + amp * sin((x - startX) * 2.0 * PI / waveLen).toFloat()
+            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        }
+        canvas.drawPath(
+            path,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                color = activeArgb
+                strokeWidth = strokePx
+                strokeCap = Paint.Cap.ROUND
+                strokeJoin = Paint.Join.ROUND
+            },
+        )
     }
 }
 

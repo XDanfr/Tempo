@@ -1,9 +1,13 @@
 package cc.xdan.tempo.ui
 
 import android.content.Context
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -15,6 +19,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import cc.xdan.tempo.R
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
+import cc.xdan.tempo.design.TempoMotion
+import cc.xdan.tempo.model.ExpressiveFeel
 import cc.xdan.tempo.model.TimetableCollection
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -154,36 +162,66 @@ fun WhatsNewOnUpdate(
                 )
             }
             if (manifest.releases.size > 1) {
+                val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
                 Row(
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     manifest.releases.forEach { release ->
                         val selected = release.versionName == activeRelease.versionName
-                        FilterChip(
-                            selected = selected,
+                        val corner by animateDpAsState(if (selected && expressive) 12.dp else 20.dp, TempoMotion.fastSpatial(), label = "wnCorner")
+                        val bg by animateColorAsState(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, TempoMotion.effects(), label = "wnBg")
+                        val fg by animateColorAsState(if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant, TempoMotion.effects(), label = "wnFg")
+                        ExpressiveSurface(
                             onClick = { selectedVersion = release.versionName },
-                            label = { Text(release.versionName) },
-                        )
+                            shape = RoundedCornerShape(corner),
+                            color = bg,
+                            contentColor = fg,
+                        ) {
+                            Text(release.versionName, style = TempoEmphasizedType.labelEmphasized, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                        }
                     }
                 }
             }
             WhatsNewItems(activeRelease.highlightsForAndroid())
             Button(
                 onClick = ::dismiss,
+                shape = CircleShape,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) {
-                Text(stringResource(R.string.as_got_it))
+                Text(stringResource(R.string.as_got_it), style = TempoEmphasizedType.labelEmphasized)
             }
         }
     }
 }
 
 /** The list of release highlight rows, shared by the sheet and previews. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun WhatsNewItems(highlights: List<ReleaseHighlight>) {
-    highlights.forEach { highlight ->
-        Item(whatsNewIcon(highlight.icon), highlight.title, highlight.detail)
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    val shapes = listOf(MaterialShapes.Cookie6Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Arch, MaterialShapes.SoftBurst)
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        highlights.forEachIndexed { idx, highlight ->
+            ExpressiveSegmentedRow(idx, highlights.size, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                ExpressiveShapeMedallion(
+                    shape = if (expressive) shapes[idx % shapes.size].toShape() else CircleShape,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    size = 42.dp,
+                ) {
+                    Icon(whatsNewIcon(highlight.icon), null, Modifier.size(20.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(highlight.title, style = TempoEmphasizedType.titleEmphasized)
+                    Text(
+                        highlight.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 

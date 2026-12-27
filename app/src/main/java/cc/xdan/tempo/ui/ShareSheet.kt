@@ -6,6 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -63,8 +64,22 @@ fun ShareSheet(timetableId: String, timetable: Timetable, profileName: String, s
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         OutlinedTextField(name, { name = it.take(40) }, label = { Text(stringResource(R.string.share_your_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
             supportingText = { Text(stringResource(R.string.share_name_hint)) }, leadingIcon = { Icon(Icons.Outlined.Person, null) })
-        ShareToggle(stringResource(R.string.share_include_rooms), stringResource(R.string.share_include_rooms_desc), rooms) { rooms = it }
-        ShareToggle(stringResource(R.string.share_include_notes), stringResource(R.string.share_include_notes_desc), notes) { notes = it }
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            ExpressiveSegmentedRow(0, 2, onClick = { rooms = !rooms }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.share_include_rooms), style = cc.xdan.tempo.design.TempoEmphasizedType.titleEmphasized)
+                    Text(stringResource(R.string.share_include_rooms_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(rooms, null)
+            }
+            ExpressiveSegmentedRow(1, 2, onClick = { notes = !notes }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.share_include_notes), style = cc.xdan.tempo.design.TempoEmphasizedType.titleEmphasized)
+                    Text(stringResource(R.string.share_include_notes_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(notes, null)
+            }
+        }
         AnimatedContent(owned, label = "share state", contentKey = { it != null }, transitionSpec = { fadeIn(TempoMotion.effects()) togetherWith fadeOut(TempoMotion.exit()) }) { share ->
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (share == null) {
@@ -128,18 +143,31 @@ private fun ShareToggle(title: String, detail: String, value: Boolean, change: (
 }
 
 /** Preview of a timetable someone shared with you. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SharePreviewDialog(shared: SharedTimetable, addAsPerson: () -> Unit, importOwn: () -> Unit, dismiss: () -> Unit) {
     val name = shared.sharer.ifBlank { stringResource(R.string.share_preview_someone) }
-    AlertDialog(onDismissRequest = dismiss, icon = { Icon(Icons.Outlined.Group, null) },
+    val expressive = cc.xdan.tempo.design.LocalExpressiveFeel.current == cc.xdan.tempo.model.ExpressiveFeel.EXPRESSIVE
+    AlertDialog(
+        onDismissRequest = dismiss,
+        shape = RoundedCornerShape(32.dp),
+        icon = {
+            ExpressiveShapeMedallion(
+                shape = if (expressive) MaterialShapes.Clover4Leaf.toShape() else CircleShape,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                size = 48.dp,
+            ) { Icon(Icons.Outlined.Group, null, Modifier.size(24.dp)) }
+        },
         title = { Text(stringResource(R.string.share_preview_title, name)) },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(shared.timetable.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(stringResource(R.string.import_summary_counts, shared.timetable.subjects.size, shared.timetable.sessions.size, shared.timetable.breaks.size),
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(stringResource(R.string.share_preview_desc))
-            Button(onClick = addAsPerson, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.share_preview_add, name)) }
-            OutlinedButton(onClick = importOwn, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.share_preview_import_own)) }
+            Button(onClick = addAsPerson, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text(stringResource(R.string.share_preview_add, name)) }
+            OutlinedButton(onClick = importOwn, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text(stringResource(R.string.share_preview_import_own)) }
         } },
-        confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.share_preview_not_now)) } })
+        confirmButton = { TextButton(onClick = dismiss) { Text(stringResource(R.string.share_preview_not_now)) } },
+    )
 }

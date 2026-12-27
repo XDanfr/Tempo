@@ -36,6 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import cc.xdan.tempo.R
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.rememberTempoHaptics
 import cc.xdan.tempo.design.subjectColours
@@ -301,12 +303,13 @@ fun Onboarding(timetable: Timetable, update: ((Timetable) -> Timetable) -> Unit,
         { id -> update { it.removeSubject(id) }; subjectEditor = false })
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SetupTopBar(index: Int, count: Int, back: () -> Unit) {
     val progress by animateFloatAsState((index + 1f) / count, TempoMotion.spatial(), label = "setup progress")
     Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 24.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = back) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back)) }
-        LinearProgressIndicator(progress = { progress }, modifier = Modifier.weight(1f).height(6.dp), strokeCap = androidx.compose.ui.graphics.StrokeCap.Round)
+        LinearWavyProgressIndicator(progress = { progress }, modifier = Modifier.weight(1f), waveSpeed = 0.dp)
     }
 }
 
@@ -318,20 +321,26 @@ private fun Question(title: String, detail: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OptionCard(icon: ImageVector, title: String, detail: String, selected: Boolean, choose: () -> Unit) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     val container by animateColorAsState(if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh, TempoMotion.effects(), label = "option")
     val scale by animateFloatAsState(if (selected) 1f else .98f, TempoMotion.fastSpatial(), label = "option scale")
-    Surface(onClick = choose, shape = RoundedCornerShape(24.dp), color = container,
+    Surface(onClick = choose, shape = RoundedCornerShape(if (expressive) 28.dp else 20.dp), color = container,
         border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }.semantics { this.selected = selected; role = Role.RadioButton }) {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Surface(shape = CircleShape, color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
-                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(48.dp)) {
-                Box(contentAlignment = Alignment.Center) { Icon(icon, null) }
+            ExpressiveShapeMedallion(
+                shape = if (selected && expressive) MaterialShapes.Cookie9Sided.toShape() else CircleShape,
+                containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                size = 48.dp,
+            ) {
+                Icon(icon, null)
             }
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
+                Text(title, style = TempoEmphasizedType.titleEmphasized)
                 Text(detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             AnimatedVisibility(selected, enter = scaleIn(TempoMotion.fastSpatial()) + fadeIn(), exit = scaleOut() + fadeOut()) {
@@ -341,21 +350,29 @@ private fun OptionCard(icon: ImageVector, title: String, detail: String, selecte
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DayToggle(letter: String, name: String, on: Boolean, modifier: Modifier, toggle: () -> Unit) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     val container by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, TempoMotion.effects(), label = "day")
-    Surface(onClick = toggle, shape = CircleShape, color = container,
+    val shape = when {
+        on && expressive -> MaterialShapes.Cookie7Sided.toShape()
+        on -> CircleShape
+        else -> RoundedCornerShape(14.dp)
+    }
+    Surface(onClick = toggle, shape = shape, color = container,
         contentColor = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
         modifier = modifier.aspectRatio(1f).semantics { selected = on; role = Role.Checkbox; this.contentDescription = name }) {
-        Box(contentAlignment = Alignment.Center) { Text(letter, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold) }
+        Box(contentAlignment = Alignment.Center) { Text(letter, style = TempoEmphasizedType.titleEmphasized) }
     }
 }
 
 @Composable
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun Welcome(importTimetable: () -> Unit, manageTimetables: (() -> Unit)?, next: () -> Unit) {
-    Spacer(Modifier.height(24.dp))
-    // A small stack of sample blocks springs into place, previewing what Tempo makes.
+    Spacer(Modifier.height(20.dp))
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    // A small stack of sample blocks springs into place, framed by soft Material 3 Expressive shapes.
     val sample = listOf(
         Triple(stringResource(R.string.ap_sug_maths), 0xFFA2DFFF, Icons.Outlined.Calculate),
         Triple(stringResource(R.string.ap_break_kind_break), 0xFFFFB6C6, Icons.Outlined.Coffee),
@@ -364,15 +381,45 @@ private fun Welcome(importTimetable: () -> Unit, manageTimetables: (() -> Unit)?
     )
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { delay(120); shown = true }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        sample.forEachIndexed { index, (label, colour, icon) ->
-            val offset by animateFloatAsState(if (shown) 0f else 1f, spring(dampingRatio = .6f, stiffness = 260f - index * 30f), label = "sample $index")
-            val fill = Color(colour)
-            Surface(shape = RoundedCornerShape(22.dp), color = fill, contentColor = subjectForeground(fill),
-                modifier = Modifier.fillMaxWidth(if (index == 1) .7f else 1f).height(if (index == 1) 44.dp else 64.dp)
-                    .graphicsLayer { translationY = offset * 220f * (index + 1); alpha = 1f - offset; rotationZ = offset * (if (index % 2 == 0) -6f else 6f) }) {
-                Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(icon, null); Text(label, style = MaterialTheme.typography.titleMedium)
+    Box(Modifier.fillMaxWidth()) {
+        ExpressiveWatermarkShape(
+            shape = MaterialShapes.SoftBurst.toShape(),
+            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+            size = 180.dp,
+            rotationDegrees = 18f,
+            modifier = Modifier.align(Alignment.TopEnd).offset(x = 30.dp, y = (-24).dp),
+        )
+        ExpressiveWatermarkShape(
+            shape = MaterialShapes.Clover4Leaf.toShape(),
+            tint = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.08f),
+            size = 140.dp,
+            rotationDegrees = -14f,
+            modifier = Modifier.align(Alignment.BottomStart).offset(x = (-24).dp, y = 16.dp),
+        )
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            sample.forEachIndexed { index, (label, colour, icon) ->
+                val offset by animateFloatAsState(if (shown) 0f else 1f, spring(dampingRatio = .6f, stiffness = 260f - index * 30f), label = "sample $index")
+                val fill = Color(colour)
+                val fg = subjectForeground(fill)
+                val isBreak = index == 1
+                Surface(
+                    shape = if (isBreak) CircleShape else RoundedCornerShape(26.dp),
+                    color = fill,
+                    contentColor = fg,
+                    modifier = Modifier.fillMaxWidth(if (isBreak) .76f else 1f).height(if (isBreak) 48.dp else 66.dp)
+                        .graphicsLayer { translationY = offset * 220f * (index + 1); alpha = 1f - offset; rotationZ = offset * (if (index % 2 == 0) -6f else 6f) },
+                ) {
+                    Row(Modifier.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ExpressiveShapeMedallion(
+                            shape = if (isBreak) breakExpressiveShape(BreakKind.BREAK) else subjectExpressiveShape(label),
+                            containerColor = fg.copy(alpha = 0.14f),
+                            contentColor = fg,
+                            size = if (isBreak) 30.dp else 38.dp,
+                        ) {
+                            Icon(icon, null, Modifier.size(if (isBreak) 16.dp else 20.dp))
+                        }
+                        Text(label, style = TempoEmphasizedType.titleEmphasized)
+                    }
                 }
             }
         }
@@ -386,14 +433,14 @@ private fun Welcome(importTimetable: () -> Unit, manageTimetables: (() -> Unit)?
     account.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
     if (account.busy) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(48.dp)) }
     else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button(onClick = account::signInAccount, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            Icon(Icons.Outlined.Key, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ap_account_sign_in), style = MaterialTheme.typography.titleMedium)
+        Button(onClick = account::signInAccount, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Icon(Icons.Outlined.Key, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.ap_account_sign_in), style = TempoEmphasizedType.titleEmphasized)
         }
-        FilledTonalButton(onClick = account::createAccount, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            Text(stringResource(R.string.ap_account_create), style = MaterialTheme.typography.titleMedium)
+        FilledTonalButton(onClick = account::createAccount, shape = if (expressive) RoundedCornerShape(18.dp) else CircleShape, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Text(stringResource(R.string.ap_account_create), style = TempoEmphasizedType.titleEmphasized)
         }
-        OutlinedButton(onClick = next, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-            Text(stringResource(R.string.ap_onb_continue_no_account), style = MaterialTheme.typography.titleMedium)
+        OutlinedButton(onClick = next, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+            Text(stringResource(R.string.ap_onb_continue_no_account), style = TempoEmphasizedType.titleEmphasized)
         }
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Icon(Icons.Outlined.Fingerprint, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -496,11 +543,18 @@ private fun SetupDoneBadge(modifier: Modifier) {
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun NumberToggle(label: String, selected: Boolean, hint: String?, modifier: Modifier, choose: () -> Unit) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     val container by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, TempoMotion.effects(), label = "number")
+    val shape = when {
+        selected && expressive -> MaterialShapes.Cookie7Sided.toShape()
+        selected -> CircleShape
+        else -> RoundedCornerShape(16.dp)
+    }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Surface(onClick = choose, shape = RoundedCornerShape(18.dp), color = container,
+        Surface(onClick = choose, shape = shape, color = container,
             contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.fillMaxWidth().aspectRatio(1f).semantics { this.selected = selected; role = Role.RadioButton; if (hint != null) contentDescription = "$label, $hint" }) {
             Box(contentAlignment = Alignment.Center) { Text(label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }

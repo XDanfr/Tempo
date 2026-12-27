@@ -23,12 +23,44 @@ class SeasonalSnowTest {
     }
 
     @Test
-    fun seasonalTouchesDefaultsToEnabledAndPersistsChanges() {
-        assertTrue(SeasonalPrefs.isEnabled(context))
+    fun seasonalTouchesDefaultsToDisabledOutsideDecemberAndPersistsChanges() {
+        val dec = java.time.LocalDate.of(2026, 12, 27)
+        val jan = java.time.LocalDate.of(2027, 1, 5)
+        assertTrue(SeasonalPrefs.isEnabled(context, dec))
+        assertFalse(SeasonalPrefs.isEnabled(context, jan))
         SeasonalPrefs.setEnabled(context, false)
-        assertFalse(SeasonalPrefs.isEnabled(context))
+        assertFalse(SeasonalPrefs.isEnabled(context, dec))
         SeasonalPrefs.setEnabled(context, true)
-        assertTrue(SeasonalPrefs.isEnabled(context))
+        assertTrue(SeasonalPrefs.isEnabled(context, jan))
+    }
+
+    @Test
+    fun januaryRolloverDisablesSnowAndShowsNoticeOnlyIfUsedInDecember() {
+        val dec = java.time.LocalDate.of(2026, 12, 27)
+        val jan = java.time.LocalDate.of(2027, 1, 2)
+
+        // Fresh install in January without December usage: disabled, no popup.
+        SeasonalPrefs.syncForLaunch(context, jan)
+        assertFalse(SeasonalPrefs.isEnabled(context, jan))
+        assertFalse(SeasonalPrefs.shouldShowPostDecemberNotice(context, jan))
+
+        // Reset prefs and simulate December usage followed by January rollover.
+        context.getSharedPreferences("tempo_ui", Context.MODE_PRIVATE).edit().clear().commit()
+        SeasonalPrefs.syncForLaunch(context, dec)
+        assertTrue(SeasonalPrefs.isEnabled(context, dec))
+        assertFalse(SeasonalPrefs.shouldShowPostDecemberNotice(context, dec))
+
+        SeasonalPrefs.syncForLaunch(context, jan)
+        assertFalse(SeasonalPrefs.isEnabled(context, jan))
+        assertTrue(SeasonalPrefs.shouldShowPostDecemberNotice(context, jan))
+
+        SeasonalPrefs.dismissPostDecemberNotice(context)
+        assertFalse(SeasonalPrefs.shouldShowPostDecemberNotice(context, jan))
+
+        // Re-enabling in January is respected on subsequent launches.
+        SeasonalPrefs.setEnabled(context, true)
+        SeasonalPrefs.syncForLaunch(context, jan.plusDays(1))
+        assertTrue(SeasonalPrefs.isEnabled(context, jan.plusDays(1)))
     }
 
     @Test

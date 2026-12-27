@@ -13,6 +13,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -39,6 +40,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -73,10 +75,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -120,8 +124,12 @@ import cc.xdan.tempo.model.minuteLabel
 import cc.xdan.tempo.schedule.ScheduleBlock
 import cc.xdan.tempo.schedule.groupFrees
 import cc.xdan.tempo.schedule.overview
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.design.TempoMotion
+import cc.xdan.tempo.design.TempoShapes
 import cc.xdan.tempo.design.pressScale
+import cc.xdan.tempo.model.ExpressiveFeel
 import cc.xdan.tempo.ui.map.MapPlace
 import cc.xdan.tempo.ui.map.SpotIcon
 import cc.xdan.tempo.ui.map.formatDistance
@@ -438,19 +446,25 @@ fun GroupDetailDialog(
                                     val senderName = if (msg.senderId == account.accountId) stringResource(R.string.as_you)
                                     else group.members.firstOrNull { it.accountId == msg.senderId }?.displayLabel()?.takeIf { it != "Member" } ?: stringResource(R.string.as_member)
                                     val isMe = msg.senderId == account.accountId
-                                    Surface(
-                                        shape = if (isMe) RoundedCornerShape(18.dp, 18.dp, 4.dp, 18.dp)
-                                        else RoundedCornerShape(18.dp, 18.dp, 18.dp, 4.dp),
-                                        color = if (isMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        contentColor = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.fillMaxWidth(),
+                                    Column(
+                                        Modifier.fillMaxWidth(),
+                                        horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
                                     ) {
-                                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                Text(senderName, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
-                                                Text(formatEpochTime(msg.createdAt), style = MaterialTheme.typography.labelSmall)
+                                        Surface(
+                                            shape = if (isMe) RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
+                                            else RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp),
+                                            color = if (isMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.widthIn(max = 360.dp),
+                                        ) {
+                                            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text(senderName, style = TempoEmphasizedType.eyebrow, color = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer else personColour(senderName))
+                                                    Spacer(Modifier.width(12.dp))
+                                                    Text(formatEpochTime(msg.createdAt), style = TempoEmphasizedType.tabularLabel, color = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                                Text(msg.payload.text.ifBlank { msg.payload.pin?.name.orEmpty() }, style = MaterialTheme.typography.bodyMedium)
                                             }
-                                            Text(msg.payload.text.ifBlank { msg.payload.pin?.name.orEmpty() }, style = MaterialTheme.typography.bodyMedium)
                                         }
                                     }
                                 }
@@ -491,46 +505,42 @@ fun GroupDetailDialog(
                 item(key = "members") {
                     Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
                         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(stringResource(R.string.as_members), style = MaterialTheme.typography.titleMedium)
-                            group.members.forEach { member ->
-                                val isMe = member.accountId == account.accountId
-                                val name = member.displayLabel().takeIf { it != "Member" } ?: if (isMe) profileName.ifBlank { stringResource(R.string.as_you) } else stringResource(R.string.as_member)
-                                val ttId = if (isMe) collection?.activeId else GroupStore.timetableFor(context, group.id, member.accountId)
-                                val memberTt = if (isMe) timetable else ttId?.let { byId[it]?.timetable }
-                                val curBlock = memberTt?.let { overview(it, now).current }
-                                val isFree = memberTt != null && (curBlock is ScheduleBlock.Free || curBlock == null)
-                                val statusText = when {
-                                    memberTt == null -> stringResource(R.string.as_timetable_not_shared)
-                                    else -> when (curBlock) {
-                                        is ScheduleBlock.Lesson -> {
-                                            if (curBlock.location.isNotBlank()) stringResource(R.string.as_in_subject_room, curBlock.subject.name, curBlock.location)
-                                            else stringResource(R.string.as_in_subject, curBlock.subject.name)
+                            Text(stringResource(R.string.as_members), style = TempoEmphasizedType.titleEmphasized)
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                group.members.forEachIndexed { index, member ->
+                                    val isMe = member.accountId == account.accountId
+                                    val name = member.displayLabel().takeIf { it != "Member" } ?: if (isMe) profileName.ifBlank { stringResource(R.string.as_you) } else stringResource(R.string.as_member)
+                                    val ttId = if (isMe) collection?.activeId else GroupStore.timetableFor(context, group.id, member.accountId)
+                                    val memberTt = if (isMe) timetable else ttId?.let { byId[it]?.timetable }
+                                    val curBlock = memberTt?.let { overview(it, now).current }
+                                    val isFree = memberTt != null && (curBlock is ScheduleBlock.Free || curBlock == null)
+                                    val statusText = when {
+                                        memberTt == null -> stringResource(R.string.as_timetable_not_shared)
+                                        else -> when (curBlock) {
+                                            is ScheduleBlock.Lesson -> {
+                                                if (curBlock.location.isNotBlank()) stringResource(R.string.as_in_subject_room, curBlock.subject.name, curBlock.location)
+                                                else stringResource(R.string.as_in_subject, curBlock.subject.name)
+                                            }
+                                            is ScheduleBlock.Break -> stringResource(R.string.as_on_break, curBlock.scheduled.name.lowercase())
+                                            is ScheduleBlock.Free -> stringResource(R.string.as_free_duration, durationLabel((curBlock.time.end - minuteNow).coerceAtLeast(1)))
+                                            null -> stringResource(R.string.as_free_now)
                                         }
-                                        is ScheduleBlock.Break -> stringResource(R.string.as_on_break, curBlock.scheduled.name.lowercase())
-                                        is ScheduleBlock.Free -> stringResource(R.string.as_free_duration, durationLabel((curBlock.time.end - minuteNow).coerceAtLeast(1)))
-                                        null -> stringResource(R.string.as_free_now)
                                     }
-                                }
-                                val going = latestPin?.goingIds?.contains(member.accountId) == true
-                                Surface(
-                                    onClick = { if (!isMe && ttId != null) onOpenMemberTimetable(ttId) },
-                                    enabled = !isMe && ttId != null,
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                ) {
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    val going = latestPin?.goingIds?.contains(member.accountId) == true
+                                    ExpressiveSegmentedRow(
+                                        index = index,
+                                        count = group.members.size,
+                                        onClick = if (!isMe && ttId != null) ({ onOpenMemberTimetable(ttId) }) else null,
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     ) {
-                                        PersonAvatar(name)
+                                        ScallopedInitial(name, size = 38.dp)
                                         Column(Modifier.weight(1f)) {
-                                            Text(if (isMe) stringResource(R.string.as_name_you, name) else name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(if (isMe) stringResource(R.string.as_name_you, name) else name, style = TempoEmphasizedType.titleEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
                                                 statusText,
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = if (isFree) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
+                                                maxLines = 2,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                         }
@@ -540,7 +550,7 @@ fun GroupDetailDialog(
                                                 color = MaterialTheme.colorScheme.primaryContainer,
                                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                             ) {
-                                                Text(stringResource(R.string.as_going), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                                Text(stringResource(R.string.as_going), style = TempoEmphasizedType.labelEmphasized, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                                             }
                                         }
                                     }
@@ -696,13 +706,13 @@ internal fun ThreadCardActions(
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Button(
             onClick = onOpenThread,
-            modifier = Modifier.weight(1f).pressScale(openInteraction),
+            modifier = Modifier.weight(1f).heightIn(min = 44.dp).pressScale(openInteraction),
             interactionSource = openInteraction,
             shape = CircleShape,
         ) {
             Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.as_open_thread), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            Text(stringResource(R.string.as_open_thread), style = TempoEmphasizedType.labelEmphasized, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         AnimatedVisibility(
             visible = quickReply != null && account != null,
@@ -758,6 +768,7 @@ internal fun ThreadCardActions(
 /**
  * Animated message bubble entrance for newly sent and received messages.
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MeetupThreadDialog(
     threadId: String,
@@ -893,6 +904,7 @@ fun MeetupThreadDialog(
     }
 
     val teal = meetupTeal()
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
 
     val screenContent: @Composable () -> Unit = {
         Box(modifier.fillMaxSize()) {
@@ -900,56 +912,93 @@ fun MeetupThreadDialog(
             containerColor = MaterialTheme.colorScheme.surface,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             topBar = {
-                Row(
-                    Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(bottomStart = if (expressive) 28.dp else 0.dp, bottomEnd = if (expressive) 28.dp else 0.dp),
+                    shadowElevation = 2.dp,
                 ) {
-                    ExpressiveSurface(
-                        onClick = onDismiss,
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.size(40.dp),
+                    Row(
+                        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
+                        ExpressiveSurface(
+                            onClick = onDismiss,
+                            shape = if (expressive) RoundedCornerShape(14.dp) else CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.action_back))
+                            }
                         }
-                    }
-                    val titleHeader: @Composable () -> Unit = {
-                        Column(Modifier.padding(horizontal = 4.dp, vertical = 2.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    title,
-                                    style = MaterialTheme.typography.titleLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                if (onOpenGroupInfo != null) {
-                                    Icon(Icons.Outlined.Info, stringResource(R.string.as_group_info), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val avatarLabels = remember(memberNames, title, onOpenGroupInfo) {
+                            val others = memberNames.values.filter { it.isNotBlank() && it != "You" }.distinct()
+                            if (onOpenGroupInfo != null && others.isNotEmpty()) others.take(3) else listOf(title)
+                        }
+                        val avatarOverlapWidth = if (avatarLabels.size > 1) (30 + (avatarLabels.size - 1) * 20).dp else 38.dp
+                        Box(Modifier.width(avatarOverlapWidth), contentAlignment = Alignment.CenterStart) {
+                            avatarLabels.forEachIndexed { idx, label ->
+                                Box(Modifier.padding(start = (idx * 20).dp)) {
+                                    ScallopedInitial(label, size = if (avatarLabels.size > 1) 30.dp else 38.dp)
                                 }
                             }
-                            Text(
-                                subtitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
                         }
-                    }
-                    if (onOpenGroupInfo != null) {
+                        val titleHeader: @Composable () -> Unit = {
+                            Column(Modifier.padding(horizontal = 2.dp, vertical = 2.dp)) {
+                                Text(
+                                    title,
+                                    style = TempoEmphasizedType.titleEmphasized,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        if (onOpenGroupInfo != null) {
+                            ExpressiveSurface(
+                                onClick = onOpenGroupInfo,
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color.Transparent,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                titleHeader()
+                            }
+                        } else {
+                            Box(Modifier.weight(1f)) {
+                                titleHeader()
+                            }
+                        }
                         ExpressiveSurface(
-                            onClick = onOpenGroupInfo,
-                            shape = RoundedCornerShape(14.dp),
-                            color = Color.Transparent,
-                            modifier = Modifier.weight(1f),
+                            onClick = { droppingPin = true },
+                            enabled = !keyMissing,
+                            shape = if (expressive) RoundedCornerShape(14.dp) else CircleShape,
+                            color = teal.copy(alpha = 0.16f),
+                            contentColor = teal,
+                            modifier = Modifier.size(40.dp),
                         ) {
-                            titleHeader()
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.AddLocationAlt, stringResource(R.string.as_attach_location_pin), Modifier.size(20.dp))
+                            }
                         }
-                    } else {
-                        Box(Modifier.weight(1f)) {
-                            titleHeader()
+                        if (onOpenGroupInfo != null) {
+                            ExpressiveSurface(
+                                onClick = onOpenGroupInfo,
+                                shape = if (expressive) RoundedCornerShape(14.dp) else CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.size(40.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(Icons.Outlined.Info, stringResource(R.string.as_group_info), Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                 }
@@ -958,10 +1007,10 @@ fun MeetupThreadDialog(
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface)
+                        .background(MaterialTheme.colorScheme.background.copy(alpha = 0.88f))
                         .navigationBarsPadding()
                         .imePadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     sendError?.let {
@@ -986,8 +1035,8 @@ fun MeetupThreadDialog(
                                     onClick = { sendText(quick) },
                                     interactionSource = chipInteraction,
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                    color = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     modifier = Modifier
                                         .animateItem(
                                             fadeInSpec = spring(stiffness = Spring.StiffnessMediumLow),
@@ -998,7 +1047,7 @@ fun MeetupThreadDialog(
                                 ) {
                                     Text(
                                         quick,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = TempoEmphasizedType.labelEmphasized,
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                                     )
                                 }
@@ -1013,13 +1062,27 @@ fun MeetupThreadDialog(
                         Surface(
                             modifier = Modifier.weight(1f),
                             shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                            shadowElevation = 3.dp,
                         ) {
                             Row(
-                                Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp, top = 6.dp, bottom = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                ExpressiveSurface(
+                                    onClick = { droppingPin = true },
+                                    enabled = !keyMissing,
+                                    shape = if (expressive) RoundedCornerShape(14.dp) else CircleShape,
+                                    color = teal.copy(alpha = 0.16f),
+                                    contentColor = teal,
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Outlined.AddLocationAlt, stringResource(R.string.as_attach_location_pin), Modifier.size(18.dp))
+                                    }
+                                }
                                 Box(Modifier.weight(1f)) {
                                     if (composer.isEmpty()) {
                                         Text(
@@ -1040,9 +1103,6 @@ fun MeetupThreadDialog(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
-                                IconButton(onClick = { droppingPin = true }, enabled = !keyMissing, modifier = Modifier.size(36.dp)) {
-                                    Icon(Icons.Outlined.AddLocationAlt, stringResource(R.string.as_attach_location_pin), tint = teal)
-                                }
                             }
                         }
                         val sendInteraction = remember { MutableInteractionSource() }
@@ -1052,15 +1112,20 @@ fun MeetupThreadDialog(
                             animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
                             label = "sendScale",
                         )
+                        val sendCorner by animateDpAsState(
+                            targetValue = if (canSend && expressive) 14.dp else 23.dp,
+                            animationSpec = TempoMotion.fastSpatial(),
+                            label = "sendCorner",
+                        )
                         Surface(
                             onClick = { sendText(composer) },
                             enabled = canSend,
                             interactionSource = sendInteraction,
-                            shape = CircleShape,
+                            shape = RoundedCornerShape(sendCorner),
                             color = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
                             contentColor = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
-                                .size(44.dp)
+                                .size(46.dp)
                                 .graphicsLayer { scaleX = sendScale; scaleY = sendScale }
                                 .pressScale(sendInteraction),
                         ) {
@@ -1094,25 +1159,36 @@ fun MeetupThreadDialog(
                 )
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
 
                 if (displayMessages.isEmpty()) {
                     item(key = "empty") {
+                        val emptyShape = rememberAmbientMorphShape(MaterialShapes.Clover4Leaf, MaterialShapes.Flower, enabled = expressive)
                         Surface(
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(28.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
                         ) {
                             Column(
                                 Modifier.padding(24.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                SpinningShapeBadge(Icons.AutoMirrored.Outlined.Chat)
-                                Text(stringResource(R.string.as_e2ee_thread_title), style = MaterialTheme.typography.titleMedium)
+                                ExpressiveShapeMedallion(
+                                    shape = emptyShape,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    size = 64.dp,
+                                    ambientSway = true,
+                                ) {
+                                    Icon(Icons.AutoMirrored.Outlined.Chat, null, Modifier.size(28.dp))
+                                }
+                                Text(stringResource(R.string.as_e2ee_thread_title), style = TempoEmphasizedType.titleEmphasized)
                                 Text(
                                     stringResource(R.string.as_e2ee_thread_desc),
                                     style = MaterialTheme.typography.bodySmall,
@@ -1135,79 +1211,96 @@ fun MeetupThreadDialog(
                             fadeOutSpec = spring(stiffness = Spring.StiffnessMediumLow),
                         ),
                     ) {
-                        Column(
+                        Row(
                             Modifier.fillMaxWidth(),
-                            horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalArrangement = if (isMe) Arrangement.End else Arrangement.Start,
+                            verticalAlignment = Alignment.Bottom,
                         ) {
                             if (!isMe) {
-                                Text(
-                                    senderName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = personColour(senderName),
-                                    modifier = Modifier.padding(start = 6.dp),
-                                )
+                                Box(Modifier.padding(end = 8.dp, bottom = 18.dp)) {
+                                    ScallopedInitial(senderName, size = 26.dp)
+                                }
                             }
-                            Surface(
-                                shape = if (isMe) RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
-                                else RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp),
-                                color = if (isMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                contentColor = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.widthIn(max = 300.dp),
+                            Column(
+                                horizontalAlignment = if (isMe) Alignment.End else Alignment.Start,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    if (msg.payload.text.isNotBlank()) {
-                                        Text(msg.payload.text, style = MaterialTheme.typography.bodyMedium)
-                                    }
-                                    msg.payload.pin?.let { pin ->
-                                        Surface(
-                                            shape = RoundedCornerShape(18.dp),
-                                            color = MaterialTheme.colorScheme.surfaceContainer,
-                                            border = BorderStroke(1.dp, teal.copy(alpha = 0.45f)),
-                                        ) {
-                                            Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    Icon(Icons.Outlined.PinDrop, null, Modifier.size(20.dp), tint = teal)
-                                                    Column(Modifier.weight(1f)) {
-                                                        Text(pin.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                                        val meta = listOfNotNull(
-                                                            pin.detail?.substringBefore(",")?.takeIf { it != pin.name },
-                                                            if (deviceLocation != null && pin.latitude != null && pin.longitude != null) formatDistance(
-                                                                deviceLocation,
-                                                                MapPlace("p", pin.name, pin.latitude, pin.longitude),
-                                                            ) else null,
-                                                        ).joinToString(" · ")
-                                                        if (meta.isNotBlank()) {
-                                                            Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (!isMe) {
+                                    Text(
+                                        senderName,
+                                        style = TempoEmphasizedType.eyebrow,
+                                        color = personColour(senderName),
+                                        modifier = Modifier.padding(start = 6.dp),
+                                    )
+                                }
+                                Surface(
+                                    shape = if (isMe) RoundedCornerShape(24.dp, 24.dp, 6.dp, 24.dp)
+                                    else RoundedCornerShape(24.dp, 24.dp, 24.dp, 6.dp),
+                                    color = if (isMe) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    contentColor = if (isMe) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.widthIn(max = 300.dp),
+                                ) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        if (msg.payload.text.isNotBlank()) {
+                                            Text(msg.payload.text, style = MaterialTheme.typography.bodyMedium)
+                                        }
+                                        msg.payload.pin?.let { pin ->
+                                            Surface(
+                                                shape = RoundedCornerShape(TempoShapes.nestedRadius(24.dp, 12.dp)),
+                                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                                border = BorderStroke(1.dp, teal.copy(alpha = 0.55f)),
+                                            ) {
+                                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                                        ExpressiveShapeMedallion(
+                                                            shape = if (expressive) MaterialShapes.Arch.toShape() else CircleShape,
+                                                            containerColor = teal.copy(alpha = 0.18f),
+                                                            contentColor = teal,
+                                                            size = 34.dp,
+                                                        ) {
+                                                            Icon(Icons.Outlined.PinDrop, null, Modifier.size(18.dp))
+                                                        }
+                                                        Column(Modifier.weight(1f)) {
+                                                            Text(pin.name, style = TempoEmphasizedType.titleEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                            val meta = listOfNotNull(
+                                                                pin.detail?.substringBefore(",")?.takeIf { it != pin.name },
+                                                                if (deviceLocation != null && pin.latitude != null && pin.longitude != null) formatDistance(
+                                                                    deviceLocation,
+                                                                    MapPlace("p", pin.name, pin.latitude, pin.longitude),
+                                                                ) else null,
+                                                            ).joinToString(" · ")
+                                                            if (meta.isNotBlank()) {
+                                                                Text(meta, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                            }
                                                         }
                                                     }
-                                                }
-                                                ExpressiveSurface(
-                                                    onClick = { openDirections(context, pin.name, pin.latitude, pin.longitude) },
-                                                    shape = CircleShape,
-                                                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                                ) {
-                                                    Row(
-                                                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                                        horizontalArrangement = Arrangement.Center,
-                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ExpressiveSurface(
+                                                        onClick = { openDirections(context, pin.name, pin.latitude, pin.longitude) },
+                                                        shape = CircleShape,
+                                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
                                                     ) {
-                                                        Icon(Icons.Outlined.Directions, null, Modifier.size(16.dp), tint = teal)
-                                                        Spacer(Modifier.width(6.dp))
-                                                        Text(stringResource(R.string.as_directions), style = MaterialTheme.typography.labelMedium, color = teal)
+                                                        Row(
+                                                            Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                                            horizontalArrangement = Arrangement.Center,
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            Icon(Icons.Outlined.Directions, null, Modifier.size(16.dp), tint = teal)
+                                                            Spacer(Modifier.width(6.dp))
+                                                            Text(stringResource(R.string.as_directions), style = TempoEmphasizedType.labelEmphasized, color = teal)
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
                                 }
+                                Text(
+                                    formatEpochTime(msg.createdAt),
+                                    style = TempoEmphasizedType.tabularLabel,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 6.dp),
+                                )
                             }
-                            Text(
-                                formatEpochTime(msg.createdAt),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.outline,
-                                modifier = Modifier.padding(horizontal = 6.dp),
-                            )
                         }
                     }
                 }
@@ -1264,6 +1357,7 @@ fun MeetupThreadDialog(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StickyPinStack(
     activePins: List<ActivePin>,
@@ -1329,9 +1423,10 @@ private fun StickyPinStack(
                     if (id == account.accountId) stringResource(R.string.as_you) else memberNames[id] ?: stringResource(R.string.as_member)
                 }
 
+                val expressivePin = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    shape = RoundedCornerShape(if (expressivePin) 28.dp else 22.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
                     border = BorderStroke(1.dp, teal.copy(alpha = 0.55f)),
                     shadowElevation = 2.dp,
                 ) {
@@ -1341,13 +1436,20 @@ private fun StickyPinStack(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(SpotIcon.fromKey(ap.pin.iconKey).vector, null, Modifier.size(20.dp), tint = teal)
+                            ExpressiveShapeMedallion(
+                                shape = if (expressivePin) MaterialShapes.Arch.toShape() else CircleShape,
+                                containerColor = teal.copy(alpha = 0.18f),
+                                contentColor = teal,
+                                size = 40.dp,
+                            ) {
+                                Icon(SpotIcon.fromKey(ap.pin.iconKey).vector, null, Modifier.size(20.dp))
+                            }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         ap.pin.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        maxLines = 1,
+                                        style = TempoEmphasizedType.titleEmphasized,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f, fill = false),
                                     )
@@ -1358,7 +1460,7 @@ private fun StickyPinStack(
                                     ) {
                                         Text(
                                             if (isSpot) stringResource(R.string.as_spot) else stringResource(R.string.as_n_going, ap.goingIds.size),
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = TempoEmphasizedType.tabularLabel,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                         )
                                     }
@@ -1372,7 +1474,7 @@ private fun StickyPinStack(
                                     listOfNotNull(spanLabel, distMeta, remText, stringResource(R.string.as_by_creator, creatorName)).joinToString(" · "),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
@@ -1381,10 +1483,10 @@ private fun StickyPinStack(
                             }
                             ExpressiveSurface(
                                 onClick = { onDirections(ap.pin) },
-                                shape = CircleShape,
+                                shape = if (expressivePin) RoundedCornerShape(12.dp) else CircleShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                 border = BorderStroke(1.dp, teal.copy(alpha = 0.5f)),
-                                modifier = Modifier.size(34.dp),
+                                modifier = Modifier.size(36.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(Icons.Outlined.Directions, stringResource(R.string.as_directions), Modifier.size(16.dp), tint = teal)
@@ -1393,9 +1495,9 @@ private fun StickyPinStack(
                             if (ap.creatorId == account.accountId) {
                                 ExpressiveSurface(
                                     onClick = { onClearPin(ap.pin) },
-                                    shape = CircleShape,
+                                    shape = if (expressivePin) RoundedCornerShape(12.dp) else CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.size(34.dp),
+                                    modifier = Modifier.size(36.dp),
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(Icons.Outlined.Close, stringResource(R.string.as_remove_pin), Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1405,42 +1507,22 @@ private fun StickyPinStack(
                         }
 
                         if (!isSpot) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf("going" to stringResource(R.string.as_going), "maybe" to stringResource(R.string.as_maybe), "cant_go" to stringResource(R.string.as_cant_go)).forEach { (key, label) ->
-                                    val picked = myRsvp == key
-                                    val pillColor by animateColorAsState(
-                                        targetValue = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        animationSpec = TempoMotion.effects(),
-                                        label = "stickyRsvpBg",
-                                    )
-                                    val pillText by animateColorAsState(
-                                        targetValue = if (picked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        animationSpec = TempoMotion.effects(),
-                                        label = "stickyRsvpFg",
-                                    )
-                                    ExpressiveSurface(
-                                        onClick = { onRsvp(ap.pin, key) },
-                                        modifier = Modifier.weight(1f),
-                                        shape = CircleShape,
-                                        color = pillColor,
-                                        contentColor = pillText,
-                                    ) {
-                                        Row(
-                                            Modifier.padding(vertical = 7.dp),
-                                            horizontalArrangement = Arrangement.Center,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            AnimatedVisibility(visible = picked) {
-                                                Row {
-                                                    Icon(Icons.Outlined.Check, null, Modifier.size(15.dp))
-                                                    Spacer(Modifier.width(4.dp))
-                                                }
-                                            }
-                                            Text(label, style = MaterialTheme.typography.labelMedium)
-                                        }
+                            val goingLabel = stringResource(R.string.as_going)
+                            val maybeLabel = stringResource(R.string.as_maybe)
+                            val cantGoLabel = stringResource(R.string.as_cant_go)
+                            ExpressiveConnectedGroup(
+                                options = listOf("going", "maybe", "cant_go"),
+                                selectedOption = myRsvp ?: "",
+                                onSelect = { status -> onRsvp(ap.pin, status) },
+                                label = { key ->
+                                    when (key) {
+                                        "going" -> goingLabel
+                                        "maybe" -> maybeLabel
+                                        else -> cantGoLabel
                                     }
-                                }
-                            }
+                                },
+                                minHeight = 38.dp,
+                            )
                         }
 
                         if (activePins.size > 1) {

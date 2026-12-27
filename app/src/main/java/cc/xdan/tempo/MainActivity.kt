@@ -44,7 +44,7 @@ class MainActivity : ComponentActivity() {
         groupInviteOf(intent)?.let { groupInvite = it }
         val destination = intent.getStringExtra("openDestination")
         if (destination == "FRIENDS") openFriends = true
-        if (destination in setOf("NOW", "TIMETABLE", "MEETUPS", "YOU", "LIBRARY", "SETTINGS")) openDestination = destination
+        if (destination in setOf("NOW", "TIMETABLE", "MEETUPS", "FRIENDS", "YOU", "LIBRARY", "SETTINGS")) openDestination = destination
         intent.getStringExtra("openThreadId")?.let { openThreadId = it }
         intent.getStringExtra("widgetTimetableId")?.takeIf { it.isNotBlank() }?.let { pendingTimetableId = it }
         intent.getStringExtra("openScheduleDate")?.takeIf { it.isNotBlank() }?.let { openScheduleDate = it }

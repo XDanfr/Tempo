@@ -2,7 +2,9 @@ package cc.xdan.tempo.ui
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -19,6 +21,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cc.xdan.tempo.R
 import cc.xdan.tempo.account.*
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.model.*
 import cc.xdan.tempo.schedule.GroupFree
 import kotlinx.coroutines.launch
@@ -147,10 +151,11 @@ fun GroupsCard(
         }
     }
 
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.padding(top = 8.dp)) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    Surface(shape = RoundedCornerShape(if (expressive) 30.dp else 24.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.padding(top = 8.dp)) {
         Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(stringResource(R.string.as_groups), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(stringResource(R.string.as_groups), style = TempoEmphasizedType.titleEmphasized, modifier = Modifier.weight(1f))
                 if (busy) LoadingIndicator(Modifier.size(28.dp))
                 IconButton(onClick = { groupsInfo = true }, modifier = Modifier.size(32.dp)) {
                     Icon(Icons.Outlined.Info, stringResource(R.string.as_about_groups), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -160,28 +165,41 @@ fun GroupsCard(
             val list = groups
             if (list != null && list.isEmpty()) {
                 Text(stringResource(R.string.as_no_groups_yet), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                FilledTonalButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth()) {
+                FilledTonalButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = CircleShape) {
                     Icon(Icons.Outlined.GroupAdd, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.as_new_group))
+                    Text(stringResource(R.string.as_new_group), style = TempoEmphasizedType.labelEmphasized)
                 }
             }
-            list.orEmpty().forEach { group ->
-                val memberNames = group.members.map { m -> m.displayLabel() }
-                Surface(
-                    onClick = { if (onOpenGroup != null) onOpenGroup(group) else openedGroupId = group.id },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                list.orEmpty().forEachIndexed { index, group ->
+                    val memberNames = group.members.map { m -> m.displayLabel() }
+                    ExpressiveSegmentedRow(
+                        index = index,
+                        count = list.orEmpty().size,
+                        onClick = { if (onOpenGroup != null) onOpenGroup(group) else openedGroupId = group.id },
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     ) {
-                        if (memberNames.isNotEmpty()) PeopleFree(memberNames, showText = false)
-                        else Icon(Icons.Outlined.Groups, null, tint = MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f)) {
-                            Text(group.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (memberNames.isNotEmpty()) {
+                            Box {
+                                memberNames.take(3).forEachIndexed { idx, label ->
+                                    Box(Modifier.padding(start = (idx * 19).dp)) {
+                                        ScallopedInitial(label, size = 28.dp)
+                                    }
+                                }
+                            }
+                        } else {
+                            ExpressiveShapeMedallion(
+                                shape = if (expressive) MaterialShapes.Cookie6Sided.toShape() else CircleShape,
+                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                size = 36.dp,
+                            ) {
+                                Icon(Icons.Outlined.Groups, null, Modifier.size(18.dp))
+                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(group.name, style = TempoEmphasizedType.titleEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val countLabel = if (group.members.size == 1) stringResource(R.string.as_member_one, group.members.size) else stringResource(R.string.as_member_other, group.members.size)
                             Text(
                                 if (group.isOwner) stringResource(R.string.as_member_owner_suffix, countLabel) else countLabel,
@@ -189,15 +207,23 @@ fun GroupsCard(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Surface(
+                            shape = if (expressive) RoundedCornerShape(10.dp) else CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            modifier = Modifier.size(30.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
                     }
                 }
             }
             if (showCreateButton && !list.isNullOrEmpty()) {
-                FilledTonalButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth()) {
+                FilledTonalButton(onClick = { creating = true }, modifier = Modifier.fillMaxWidth().height(50.dp), shape = CircleShape) {
                     Icon(Icons.Outlined.GroupAdd, null)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.as_new_group))
+                    Text(stringResource(R.string.as_new_group), style = TempoEmphasizedType.labelEmphasized)
                 }
             }
         }
@@ -315,59 +341,109 @@ private fun GroupDetailSheet(
     var confirmEnd by remember { mutableStateOf(false) }
     val candidate = ownCandidate(collection)
 
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     EditorSheet(group.name, dismiss) {
+        Surface(
+            shape = RoundedCornerShape(if (expressive) 28.dp else 20.dp),
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) {
+            Box(Modifier.fillMaxWidth()) {
+                ExpressiveWatermarkShape(
+                    shape = MaterialShapes.Cookie12Sided.toShape(),
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.08f),
+                    size = 118.dp,
+                    rotationDegrees = 14f,
+                    ambientSway = true,
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 28.dp, y = (-26).dp),
+                )
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box {
+                        group.members.take(4).forEachIndexed { idx, member ->
+                            val label = member.displayLabel().takeIf { it != "Member" } ?: profileName.ifBlank { "?" }
+                            Box(Modifier.padding(start = (idx * 22).dp)) {
+                                ScallopedInitial(label, size = 40.dp)
+                            }
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(group.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            stringResource(R.string.as_members_count_max, group.members.size),
+                            style = TempoEmphasizedType.tabularLabel,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.88f),
+                        )
+                    }
+                }
+            }
+        }
         if (key != null) {
             Button(
                 onClick = { shareGroupInvite(context, group.name, group.id, key, group.inviteToken) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().height(50.dp),
+                shape = CircleShape,
             ) {
                 Icon(Icons.Outlined.Share, null)
                 Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.as_share_invite_link))
+                Text(stringResource(R.string.as_share_invite_link), style = TempoEmphasizedType.labelEmphasized)
             }
         }
         if (candidate != null && key != null) {
-            Row(
-                Modifier.fillMaxWidth().hapticToggleable(sharingMine, role = Role.Switch) { on ->
-                    sharingMine = on
-                    onAction {
-                        val entry = buildGroupEntry(context, collection, profileName, on)
-                        Accounts.updateGroupEntry(account, group.id, key, entry)
-                    }
-                }.padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Surface(
+                shape = RoundedCornerShape(22.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.as_share_my_timetable), style = MaterialTheme.typography.bodyLarge)
-                    Text(stringResource(R.string.as_without_rooms_notes, candidate.timetable.name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier.fillMaxWidth().hapticToggleable(sharingMine, role = Role.Switch) { on ->
+                        sharingMine = on
+                        onAction {
+                            val entry = buildGroupEntry(context, collection, profileName, on)
+                            Accounts.updateGroupEntry(account, group.id, key, entry)
+                        }
+                    }.padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.as_share_my_timetable), style = TempoEmphasizedType.titleEmphasized)
+                        Text(stringResource(R.string.as_without_rooms_notes, candidate.timetable.name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Switch(sharingMine, null)
                 }
-                Switch(sharingMine, null)
             }
         }
-        Text(stringResource(R.string.as_members_count_max, group.members.size), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        group.members.forEach { member ->
-            val isMe = member.accountId == account.accountId
-            val isOwnerMember = member.accountId == group.ownerId
-            val name = member.displayLabel().takeIf { it != "Member" } ?: if (isMe) profileName.ifBlank { stringResource(R.string.as_you) } else stringResource(R.string.as_member)
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+        Text(stringResource(R.string.as_members_count_max, group.members.size), style = TempoEmphasizedType.eyebrow, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            group.members.forEachIndexed { index, member ->
+                val isMe = member.accountId == account.accountId
+                val isOwnerMember = member.accountId == group.ownerId
+                val name = member.displayLabel().takeIf { it != "Member" } ?: if (isMe) profileName.ifBlank { stringResource(R.string.as_you) } else stringResource(R.string.as_member)
+                val shared = member.entry?.link != null
+                ExpressiveSegmentedRow(
+                    index = index,
+                    count = group.members.size,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 ) {
-                    PersonAvatar(name)
-                    Column(Modifier.weight(1f)) {
+                    ScallopedInitial(name, size = 38.dp)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         val suffix = listOfNotNull(if (isMe) stringResource(R.string.as_you) else null, if (isOwnerMember) stringResource(R.string.as_owner) else null).joinToString(" · ")
-                        Text(if (suffix.isNotEmpty()) "$name ($suffix)" else name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(if (suffix.isNotEmpty()) "$name ($suffix)" else name, style = TempoEmphasizedType.titleEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            if (member.entry?.link != null) stringResource(R.string.as_shares_timetable) else stringResource(R.string.as_timetable_not_shared),
+                            if (shared) stringResource(R.string.as_shares_timetable) else stringResource(R.string.as_timetable_not_shared),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (shared) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                     if (group.isOwner && !isMe) {
-                        IconButton(onClick = { onAction { Accounts.removeGroupMember(account, group.id, member.accountId) } }) {
-                            Icon(Icons.Outlined.PersonRemove, stringResource(R.string.as_remove_name, name), tint = MaterialTheme.colorScheme.error)
+                        ExpressiveSurface(
+                            onClick = { onAction { Accounts.removeGroupMember(account, group.id, member.accountId) } },
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.PersonRemove, stringResource(R.string.as_remove_name, name), Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
@@ -377,7 +453,7 @@ private fun GroupDetailSheet(
         if (!confirmEnd) {
             DeleteButton(if (group.isOwner) stringResource(R.string.as_delete_group) else stringResource(R.string.as_leave_group), onClick = { confirmEnd = true })
         } else {
-            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
+            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         if (group.isOwner) stringResource(R.string.as_delete_group_confirm)
@@ -430,11 +506,24 @@ fun GroupJoinSheet(
     val candidate = ownCandidate(collection)
 
     EditorSheet(stringResource(R.string.as_group_invite_title), dismiss) {
+        val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            ExpressiveShapeMedallion(
+                shape = if (expressive) MaterialShapes.Clover4Leaf.toShape() else CircleShape,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                size = 56.dp,
+                ambientSway = true,
+            ) {
+                Icon(Icons.Outlined.GroupAdd, null, Modifier.size(26.dp))
+            }
+            Text(stringResource(R.string.as_join_group_prompt), style = TempoEmphasizedType.titleEmphasized, modifier = Modifier.weight(1f))
+        }
         val account = flow.account
         when {
             joined -> {
                 Text(stringResource(R.string.as_joined_group_desc))
-                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.action_done)) }
+                Button(onClick = dismiss, modifier = Modifier.fillMaxWidth().height(52.dp), shape = CircleShape) { Text(stringResource(R.string.action_done), style = TempoEmphasizedType.labelEmphasized) }
             }
             account?.vaultKey == null -> {
                 Text(stringResource(R.string.as_sign_in_to_join_group))
@@ -446,31 +535,34 @@ fun GroupJoinSheet(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = flow::signInAccount,
-                            modifier = squishWeight(signInPress, base = 1f),
+                            modifier = squishWeight(signInPress, base = 1f).height(50.dp),
                             interactionSource = signInPress,
+                            shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 12.dp),
                         ) { Text(stringResource(R.string.as_sign_in), maxLines = 1, softWrap = false) }
                         OutlinedButton(
                             onClick = flow::createAccount,
-                            modifier = squishWeight(createPress, base = 1.55f),
+                            modifier = squishWeight(createPress, base = 1.55f).height(50.dp),
                             interactionSource = createPress,
+                            shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 12.dp),
                         ) { Text(stringResource(R.string.as_create_account), maxLines = 1, softWrap = false) }
                     }
                 }
             }
             else -> {
-                Text(stringResource(R.string.as_join_group_prompt))
                 if (candidate != null) {
-                    Row(
-                        Modifier.fillMaxWidth().hapticToggleable(shareTimetable, role = Role.Switch) { shareTimetable = it }.padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.as_share_my_timetable), style = MaterialTheme.typography.bodyLarge)
-                            Text(stringResource(R.string.as_without_rooms_notes, candidate.timetable.name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                        Row(
+                            Modifier.fillMaxWidth().hapticToggleable(shareTimetable, role = Role.Switch) { shareTimetable = it }.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(stringResource(R.string.as_share_my_timetable), style = TempoEmphasizedType.titleEmphasized)
+                                Text(stringResource(R.string.as_without_rooms_notes, candidate.timetable.name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(shareTimetable, null)
                         }
-                        Switch(shareTimetable, null)
                     }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
@@ -500,11 +592,12 @@ fun GroupJoinSheet(
                             }
                         }
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = CircleShape,
                 ) {
                     Icon(Icons.Outlined.GroupAdd, null)
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.as_join_group))
+                    Text(stringResource(R.string.as_join_group), style = TempoEmphasizedType.labelEmphasized)
                 }
             }
         }

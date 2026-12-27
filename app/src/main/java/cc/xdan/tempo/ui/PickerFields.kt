@@ -3,6 +3,8 @@ package cc.xdan.tempo.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AccessTime
@@ -17,6 +19,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.DialogProperties
 import cc.xdan.tempo.R
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
+import cc.xdan.tempo.model.ExpressiveFeel
 import cc.xdan.tempo.model.minuteLabel
 import cc.xdan.tempo.model.parseMinute
 import java.time.Instant
@@ -25,14 +30,29 @@ import java.time.ZoneOffset
 
 @Composable
 private fun PickerField(label: String, value: String, icon: ImageVector, modifier: Modifier, open: () -> Unit) {
-    Surface(onClick = open, modifier = modifier, shape = MaterialTheme.shapes.extraSmall,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline), color = MaterialTheme.colorScheme.surface) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(value, style = MaterialTheme.typography.bodyLarge)
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    ExpressiveSurface(
+        onClick = open,
+        modifier = modifier,
+        shape = RoundedCornerShape(if (expressive) 20.dp else 12.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(
+                shape = if (expressive) RoundedCornerShape(12.dp) else CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(36.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(icon, null, Modifier.size(18.dp))
+                }
             }
-            Icon(icon, null)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(value, style = TempoEmphasizedType.titleEmphasized)
+            }
         }
     }
 }
@@ -65,16 +85,20 @@ fun TimeField(label: String, value: String, change: (String) -> Unit, modifier: 
         val minute = (parseMinute(value) ?: 540) % 1440
         val state = rememberTimePickerState(initialHour = minute / 60, initialMinute = minute % 60, is24Hour = true)
         BasicAlertDialog(onDismissRequest = { choosing = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(12.dp), shape = MaterialTheme.shapes.extraLarge) {
-                Column(Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * .9f).dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(label, style = MaterialTheme.typography.titleLarge)
+            Surface(
+                Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(16.dp),
+                shape = RoundedCornerShape(32.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ) {
+                Column(Modifier.heightIn(max = (LocalConfiguration.current.screenHeightDp * .9f).dp).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text(label, style = MaterialTheme.typography.headlineSmall)
                     Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
                         TimePicker(state)
                         if (allowEndOfDay) TextButton(onClick = { change("24:00"); choosing = false }) { Text(stringResource(R.string.picker_end_of_day)) }
                     }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
                         TextButton(onClick = { choosing = false }) { Text(stringResource(R.string.action_cancel)) }
-                        TextButton(onClick = {
+                        Button(shape = CircleShape, onClick = {
                             val selected = state.hour * 60 + state.minute
                             change(minuteLabel(if (allowEndOfDay && selected == 0) 1440 else selected))
                             choosing = false

@@ -117,9 +117,9 @@ fun renderHandleStoryPng(
     val textWidth = (cardRect.width() - 96f).toInt()
     val handleLayout = buildStaticLayout(
         text = "@$cleanHandle",
-        textSizePx = 64f,
+        textSizePx = 66f,
         colorArgb = primaryInk,
-        typeface = typography.forWeight(600),
+        typeface = typography.forWeight(700),
         widthPx = textWidth,
         alignment = Layout.Alignment.ALIGN_CENTER,
         maxLines = 2,
@@ -260,9 +260,9 @@ fun renderWeekRecapStoryPng(
     val pct = if (data.scheduled > 0) ((data.attended * 100f) / data.scheduled).toInt().coerceIn(0, 100) else 0
     val heroNumberLayout = buildStaticLayout(
         text = "${data.attended}/${data.scheduled}",
-        textSizePx = 96f,
+        textSizePx = 98f,
         colorArgb = heroInk,
-        typeface = typography.forWeight(600),
+        typeface = typography.forWeight(700),
         widthPx = (heroRect.width() - 64f).toInt(),
         alignment = Layout.Alignment.ALIGN_CENTER,
         maxLines = 1,
@@ -286,25 +286,28 @@ fun renderWeekRecapStoryPng(
     heroSubLayout.draw(canvas)
     canvas.restore()
 
-    // Progress bar inside hero card
+    // Expressive wavy progress bar inside hero card
     val barLeft = heroRect.left + 64f
     val barRight = heroRect.right - 64f
-    val barTop = heroRect.bottom - 68f
-    val barHeight = 22f
-    val trackRect = RectF(barLeft, barTop, barRight, barTop + barHeight)
-    drawExpressiveCard(canvas, trackRect, barHeight / 2f, fillArgb = ColorUtils.setAlphaComponent(heroInk, 55))
-    val fillWidth = (trackRect.width() * (if (data.scheduled > 0) data.attended.toFloat() / data.scheduled else 0f).coerceIn(0f, 1f))
-    if (fillWidth > 0f) {
-        val fillRect = RectF(barLeft, barTop, (barLeft + fillWidth).coerceAtLeast(barLeft + barHeight), barTop + barHeight)
-        drawExpressiveCard(canvas, fillRect, barHeight / 2f, fillArgb = heroInk)
-    }
+    val barTop = heroRect.bottom - 72f
+    val barRect = RectF(barLeft, barTop, barRight, barTop + 34f)
+    val frac = (if (data.scheduled > 0) data.attended.toFloat() / data.scheduled else 0f).coerceIn(0f, 1f)
+    drawWavyProgressBar(
+        canvas = canvas,
+        rect = barRect,
+        progress = frac,
+        activeArgb = heroInk,
+        trackArgb = ColorUtils.setAlphaComponent(heroInk, 60),
+        strokePx = 10f,
+    )
 
     y = heroRect.bottom + 28f
 
-    // 2x2 stat cards (XP, Streak, Best day, Completion)
+    // 2x2 stat cards (XP, Streak, Best day, Completion) with subtle sculpted corner watermarks
     val statGap = 24f
     val tileW = (innerWidth - statGap) / 2f
     val tileH = 220f
+    val wmSeeds = listOf("sunny_a", "cookie9_b", "arch_c", "clover4_d")
     val stats = listOf(
         Triple("+${data.xp}", context.getString(R.string.ah_xp), palette.secondaryContainer to palette.onSecondaryContainer),
         Triple(context.getString(R.string.social_story_streak_days, data.streak), context.getString(R.string.social_story_streak_label), palette.tertiaryContainer to palette.onTertiaryContainer),
@@ -320,13 +323,27 @@ fun renderWeekRecapStoryPng(
         val tileRect = RectF(left, top, left + tileW, top + tileH)
         val tileBg = colors.first
         val tileInk = ensureReadableText(colors.second, tileBg)
-        drawExpressiveCard(canvas, tileRect, cornerRadiusPx = 24f, fillArgb = tileBg)
+        drawExpressiveCard(canvas, tileRect, cornerRadiusPx = 30f, fillArgb = tileBg)
+        canvas.save()
+        val tileClip = android.graphics.Path().apply {
+            addRoundRect(tileRect, 30f, 30f, android.graphics.Path.Direction.CW)
+        }
+        canvas.clipPath(tileClip)
+        val wm = 136f
+        drawExpressivePolygon(
+            canvas = canvas,
+            seed = wmSeeds[index],
+            bounds = RectF(tileRect.right - wm * 0.65f, tileRect.bottom - wm * 0.65f, tileRect.right + wm * 0.35f, tileRect.bottom + wm * 0.35f),
+            fillArgb = ColorUtils.setAlphaComponent(tileInk, 24),
+            rotationDeg = if (index % 2 == 0) 14f else -14f,
+        )
+        canvas.restore()
 
         val valLayout = buildStaticLayout(
             text = value,
-            textSizePx = 56f,
+            textSizePx = 58f,
             colorArgb = tileInk,
-            typeface = typography.forWeight(600),
+            typeface = typography.forWeight(700),
             widthPx = (tileW - 40f).toInt(),
             alignment = Layout.Alignment.ALIGN_CENTER,
             maxLines = 1,
@@ -425,9 +442,9 @@ fun renderAchievementStoryPng(
     val titleTop = medallionCenterY + medallionRadius + 72f
     val titleLayout = buildStaticLayout(
         text = data.title,
-        textSizePx = 62f,
+        textSizePx = 64f,
         colorArgb = primaryInk,
-        typeface = typography.forWeight(600),
+        typeface = typography.forWeight(700),
         widthPx = innerWidth,
         alignment = Layout.Alignment.ALIGN_CENTER,
         maxLines = 3,
@@ -478,11 +495,20 @@ fun renderAchievementStoryPng(
 
 private fun drawStoryBackdrop(canvas: Canvas, palette: ImagePalette) {
     canvas.drawColor(palette.background)
-    val blobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    blobPaint.color = ColorUtils.setAlphaComponent(palette.primaryContainer, if (palette.dark) 85 else 110)
-    canvas.drawCircle(STORY_WIDTH_PX * 0.88f, STORY_HEIGHT_PX * 0.14f, 340f, blobPaint)
-    blobPaint.color = ColorUtils.setAlphaComponent(palette.tertiaryContainer, if (palette.dark) 75 else 100)
-    canvas.drawCircle(STORY_WIDTH_PX * 0.12f, STORY_HEIGHT_PX * 0.84f, 380f, blobPaint)
+    drawExpressivePolygon(
+        canvas = canvas,
+        seed = "cookie12_story_bg",
+        bounds = RectF(STORY_WIDTH_PX * 0.56f, -120f, STORY_WIDTH_PX * 1.24f, 620f),
+        fillArgb = ColorUtils.setAlphaComponent(palette.primaryContainer, if (palette.dark) 88 else 115),
+        rotationDeg = 18f,
+    )
+    drawExpressivePolygon(
+        canvas = canvas,
+        seed = "softburst_story_bg",
+        bounds = RectF(-240f, STORY_HEIGHT_PX * 0.68f, 520f, STORY_HEIGHT_PX + 140f),
+        fillArgb = ColorUtils.setAlphaComponent(palette.tertiaryContainer, if (palette.dark) 78 else 105),
+        rotationDeg = -14f,
+    )
 }
 
 private fun drawStoryFooter(

@@ -1,10 +1,13 @@
 package cc.xdan.tempo.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -24,11 +27,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cc.xdan.tempo.R
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
+import cc.xdan.tempo.design.TempoMotion
+import cc.xdan.tempo.design.subjectForeground
+import cc.xdan.tempo.design.subjectOutline
 import cc.xdan.tempo.i18n.weekdayNameRes
 import cc.xdan.tempo.i18n.weekdayShortRes
 import cc.xdan.tempo.model.*
-import cc.xdan.tempo.design.subjectForeground
-import cc.xdan.tempo.design.subjectOutline
 import cc.xdan.tempo.schedule.*
 import java.time.LocalDate
 
@@ -59,14 +65,38 @@ fun ComparisonScreen(collection: TimetableCollection, asDialog: Boolean = true, 
                         }
                         TextButton(onClick = { choosing = true }) { Text(stringResource(R.string.ap_compare_choose)) }
                     }
+                    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
                     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        (1..7).forEach { d -> FilterChip(date.dayOfWeek.value == d, { dateText = date.plusDays((d - date.dayOfWeek.value).toLong()).toString(); day = d }, label = { Text(stringResource(weekdayShortRes(d))) }) }
+                        (1..7).forEach { d ->
+                            val picked = date.dayOfWeek.value == d
+                            val corner by animateDpAsState(if (picked && expressive) 12.dp else 20.dp, TempoMotion.fastSpatial(), label = "cmpDayCorner")
+                            val bg by animateColorAsState(if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, TempoMotion.effects(), label = "cmpDayBg")
+                            val fg by animateColorAsState(if (picked) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant, TempoMotion.effects(), label = "cmpDayFg")
+                            ExpressiveSurface(
+                                onClick = { dateText = date.plusDays((d - date.dayOfWeek.value).toLong()).toString(); day = d },
+                                shape = RoundedCornerShape(corner),
+                                color = bg,
+                                contentColor = fg,
+                                modifier = Modifier.height(40.dp).widthIn(min = 46.dp),
+                            ) {
+                                Box(Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                                    Text(stringResource(weekdayShortRes(d)), style = TempoEmphasizedType.labelEmphasized)
+                                }
+                            }
+                        }
                     }
                     DateNavigation(date) { dateText = it.toString(); day = it.dayOfWeek.value }
-                    SingleChoiceSegmentedButtonRow(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
-                        SegmentedButton(selected = !combined, onClick = { segmentHaptics.tick(); combined = false }, shape = SegmentedButtonDefaults.itemShape(0, 2), icon = { Icon(Icons.Outlined.ViewColumn, null, Modifier.size(18.dp)) }) { Text(stringResource(R.string.ap_compare_side_by_side)) }
-                        SegmentedButton(selected = combined, onClick = { segmentHaptics.tick(); combined = true }, shape = SegmentedButtonDefaults.itemShape(1, 2), icon = { Icon(Icons.Outlined.Groups, null, Modifier.size(18.dp)) }) { Text(stringResource(R.string.ap_compare_together)) }
-                    }
+                    val sideBySideLabel = stringResource(R.string.ap_compare_side_by_side)
+                    val togetherLabel = stringResource(R.string.ap_compare_together)
+                    ExpressiveConnectedGroup(
+                        options = listOf(false, true),
+                        selectedOption = combined,
+                        onSelect = { segmentHaptics.tick(); combined = it },
+                        label = { if (it) togetherLabel else sideBySideLabel },
+                        icon = { if (it) Icons.Outlined.Groups else Icons.Outlined.ViewColumn },
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        minHeight = 44.dp,
+                    )
                     if (tables.size < 2) {
                         Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(Icons.Outlined.PeopleOutline, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.primary)
@@ -80,12 +110,26 @@ fun ComparisonScreen(collection: TimetableCollection, asDialog: Boolean = true, 
             }
         }
         if (choosing) EditorSheet(stringResource(R.string.ap_compare_choose_timetables), { choosing = false }, confirm = { choosing = false }, confirmLabel = stringResource(R.string.ap_compare_action), enabled = selected.count { id -> collection.timetables.any { it.id == id } } >= 2) {
-            collection.timetables.forEach { entry ->
-                Row(Modifier.fillMaxWidth().hapticToggleable(entry.id in selected) { checked -> selected = if (checked) selected + entry.id else selected - entry.id }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(entry.id in selected, null)
-                    Column(Modifier.padding(start = 12.dp)) {
-                        Text(entry.timetable.name, style = MaterialTheme.typography.titleMedium)
-                        Text(pluralStringResource(R.plurals.count_sessions, entry.timetable.sessions.size, entry.timetable.sessions.size), style = MaterialTheme.typography.bodySmall)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                collection.timetables.forEachIndexed { idx, entry ->
+                    val checked = entry.id in selected
+                    ExpressiveSegmentedRow(
+                        index = idx,
+                        count = collection.timetables.size,
+                        onClick = { selected = if (checked) selected - entry.id else selected + entry.id },
+                        containerColor = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
+                    ) {
+                        ScallopedInitial(entry.timetable.name, size = 34.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(entry.timetable.name, style = TempoEmphasizedType.titleEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                pluralStringResource(R.plurals.count_sessions, entry.timetable.sessions.size, entry.timetable.sessions.size),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (checked) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Checkbox(checked, null)
                     }
                 }
             }
@@ -124,10 +168,10 @@ private fun AlignedTimelines(tables: List<SavedTimetable>, day: Int, modifier: M
             Row(Modifier.horizontalScroll(horizontal), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 tables.forEachIndexed { index, table ->
                     Column(Modifier.width(columnWidth)) {
-                        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium) {
-                            Row(Modifier.fillMaxWidth().height(56.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Outlined.PersonOutline, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
-                                Text(table.timetable.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = RoundedCornerShape(20.dp)) {
+                            Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ScallopedInitial(table.timetable.name, size = 28.dp)
+                                Text(table.timetable.name, style = TempoEmphasizedType.titleEmphasized, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -159,7 +203,7 @@ private fun ComparisonBlock(block: ScheduleBlock, appearance: Appearance, modifi
     val free = block is ScheduleBlock.Free
     val outlined = free || (if (block is ScheduleBlock.Break) appearance.effectiveBreakStyle else appearance.blockStyle) == BlockStyle.OUTLINED
     val fill = if (outlined) MaterialTheme.colorScheme.surface else lerp(MaterialTheme.colorScheme.surface, accent, if (dark) .30f else .55f)
-    Surface(modifier, color = fill, contentColor = subjectForeground(fill), shape = RoundedCornerShape(14.dp), border = BorderStroke(if (free) .6.dp else 1.dp, subjectOutline(accent, fill))) {
+    Surface(modifier, color = fill, contentColor = subjectForeground(fill), shape = RoundedCornerShape(if (compact) 14.dp else 20.dp), border = BorderStroke(if (free) .6.dp else 1.dp, subjectOutline(accent, fill))) {
         Column(Modifier.padding(if (compact) 6.dp else 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 if (!compact && appearance.showIcons) block.symbol()?.let { Icon(it, null, Modifier.size(18.dp), tint = subjectOutline(accent, fill)) }

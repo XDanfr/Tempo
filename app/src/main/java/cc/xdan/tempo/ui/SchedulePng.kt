@@ -109,7 +109,7 @@ fun renderSchedulePngWithMetadata(
     val canvas = Canvas(bitmap)
     canvas.drawColor(palette.background)
 
-    // Subtle tonal canvas card framing for social presets
+    // Subtle tonal canvas card framing with clipped sculpted corner watermark for social presets
     if (fixedHeight != null) {
         val frameInset = 28f * scale
         val frameTop = (topMargin - 36f * scale).coerceAtLeast(frameInset)
@@ -118,14 +118,28 @@ fun renderSchedulePngWithMetadata(
         drawExpressiveCard(
             canvas = canvas,
             rect = frameRect,
-            cornerRadiusPx = 36f * scale,
+            cornerRadiusPx = 40f * scale,
             fillArgb = palette.surfaceContainerLow,
             strokeArgb = ColorUtils.setAlphaComponent(palette.outlineVariant, 90),
             strokeWidthPx = 1.5f * scale,
         )
+        canvas.save()
+        val frameClip = android.graphics.Path().apply {
+            addRoundRect(frameRect, 40f * scale, 40f * scale, android.graphics.Path.Direction.CW)
+        }
+        canvas.clipPath(frameClip)
+        val wmSize = 260f * scale
+        drawExpressivePolygon(
+            canvas = canvas,
+            seed = "cookie12_wm_export",
+            bounds = RectF(frameRect.right - wmSize * 0.65f, frameRect.top - wmSize * 0.35f, frameRect.right + wmSize * 0.35f, frameRect.top + wmSize * 0.65f),
+            fillArgb = ColorUtils.setAlphaComponent(palette.primaryContainer, if (palette.dark) 55 else 75),
+            rotationDeg = 16f,
+        )
+        canvas.restore()
     }
 
-    val cardRadius = 24f * scale
+    val cardRadius = 30f * scale
     val surfaceBg = if (fixedHeight != null) palette.surfaceContainerLow else palette.background
 
     for (header in layout.headers) {
@@ -160,21 +174,17 @@ fun renderSchedulePngWithMetadata(
             )
         }
 
-        // Circular icon badge on the left when row has a SubjectIcon
+        // Sculpted M3 Expressive medallion icon badge on the left when row has a SubjectIcon
         card.iconBounds?.let { badgeRect ->
             val iconVector = card.row.icon.vector()
             if (iconVector != null) {
                 val badgeBg = if (palette.dark) {
-                    ColorUtils.setAlphaComponent(palette.surfaceContainerLowest, 160)
+                    ColorUtils.setAlphaComponent(palette.surfaceContainerLowest, 165)
                 } else {
-                    ColorUtils.setAlphaComponent(palette.surfaceContainerLowest, 210)
+                    ColorUtils.setAlphaComponent(palette.surfaceContainerLowest, 215)
                 }
-                val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = badgeBg
-                    style = Paint.Style.FILL
-                }
-                canvas.drawOval(badgeRect, badgePaint)
-                val iconPad = badgeRect.width() * 0.22f
+                drawExpressivePolygon(canvas, card.row.title, badgeRect, badgeBg)
+                val iconPad = badgeRect.width() * 0.24f
                 val iconRect = RectF(
                     badgeRect.left + iconPad,
                     badgeRect.top + iconPad,
@@ -197,7 +207,23 @@ fun renderSchedulePngWithMetadata(
             canvas.restore()
         }
 
-        canvas.drawText(card.timeText, card.timeRightX, card.timeBaselineY, card.timePaint)
+        val timeFm = card.timePaint.fontMetrics
+        val timeTextW = card.timePaint.measureText(card.timeText)
+        val timePillPadH = 14f * scale
+        val timePillPadV = 7f * scale
+        val timePillRect = RectF(
+            card.timeRightX - timeTextW - timePillPadH * 2f,
+            card.timeBaselineY + timeFm.ascent - timePillPadV,
+            card.timeRightX,
+            card.timeBaselineY + timeFm.descent + timePillPadV,
+        )
+        drawExpressiveCard(
+            canvas = canvas,
+            rect = timePillRect,
+            cornerRadiusPx = timePillRect.height() / 2f,
+            fillArgb = ColorUtils.setAlphaComponent(palette.surfaceContainerLowest, if (palette.dark) 95 else 155),
+        )
+        canvas.drawText(card.timeText, card.timeRightX - timePillPadH, card.timeBaselineY, card.timePaint)
     }
 
     if (layout.overflowCount > 0) {
@@ -306,9 +332,9 @@ private fun measureScheduleLayout(
     if (plan.showTimetableName) {
         val titleLayout = buildStaticLayout(
             text = plan.title,
-            textSizePx = 48f * scale * (0.85f + 0.15f * density),
+            textSizePx = 50f * scale * (0.85f + 0.15f * density),
             colorArgb = headingColor,
-            typeface = typography.forWeight(600),
+            typeface = typography.forWeight(700),
             widthPx = contentWidth,
             maxLines = 2,
         )
@@ -426,7 +452,7 @@ private fun measureScheduleLayout(
                 text = row.title,
                 textSizePx = 28f * scale * density,
                 colorArgb = titleColor,
-                typeface = typography.forWeight(600),
+                typeface = typography.forWeight(700),
                 widthPx = textWidth,
                 maxLines = if (fixedHeight != null) 2 else 4,
             )

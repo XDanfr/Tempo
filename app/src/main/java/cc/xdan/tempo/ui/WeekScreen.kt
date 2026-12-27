@@ -34,8 +34,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cc.xdan.tempo.R
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.design.TempoMotion
+import cc.xdan.tempo.design.TempoShapes
 import cc.xdan.tempo.design.subjectForeground
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.unit.sp
 import cc.xdan.tempo.i18n.weekdayNameRes
 import cc.xdan.tempo.model.*
 import cc.xdan.tempo.schedule.*
@@ -110,16 +115,31 @@ private fun WeekHeader(monday: LocalDate, thisMonday: LocalDate, move: (Int) -> 
         thisMonday.minusWeeks(1) -> stringResource(R.string.ah_last_week_title)
         else -> stringResource(R.string.action_week)
     }
-    Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { move(-1) }) { Icon(Icons.Outlined.ChevronLeft, stringResource(R.string.ah_previous_week)) }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        FilledTonalIconButton(onClick = { move(-1) }, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Icon(Icons.Outlined.ChevronLeft, stringResource(R.string.ah_previous_week))
+        }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, modifier = Modifier.semantics { heading() })
-            Text(range, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(range, style = TempoEmphasizedType.tabularLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (monday != thisMonday) FilledTonalButton(onClick = thisWeek) {
-            Icon(Icons.Outlined.Today, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(stringResource(R.string.ah_this_week))
+        if (monday != thisMonday) FilledTonalButton(
+            onClick = thisWeek,
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+            ),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+        ) {
+            Icon(Icons.Outlined.Today, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(stringResource(R.string.ah_this_week), style = TempoEmphasizedType.labelEmphasized, maxLines = 1)
         }
-        IconButton(onClick = { move(1) }) { Icon(Icons.Outlined.ChevronRight, stringResource(R.string.ah_next_week)) }
+        FilledTonalIconButton(onClick = { move(1) }, colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+            Icon(Icons.Outlined.ChevronRight, stringResource(R.string.ah_next_week))
+        }
     }
 }
 
@@ -132,11 +152,14 @@ private fun WeekBody(timetable: Timetable, days: List<WeekDay>, now: LocalDateTi
     val stats = remember(days, showAhead, now) { totals(days, if (showAhead) now else null) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (current) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(false to stringResource(R.string.ah_whole_week), true to stringResource(R.string.ah_still_ahead)).forEach { (value, label) ->
-                val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                FilterChip(ahead == value, { ahead = value }, label = { Text(label) }, modifier = squishWeight(press), interactionSource = press)
-            }
+        if (current) {
+            ExpressiveConnectedGroup(
+                options = listOf(false, true),
+                selectedOption = ahead,
+                onSelect = { ahead = it },
+                label = { value -> stringResource(if (value) R.string.ah_still_ahead else R.string.ah_whole_week) },
+                minHeight = 44.dp,
+            )
         }
         if (timetable.progress == ProgressMode.STREAKS) WeekXp(timetable, days, now.toLocalDate())
         StatTiles(stats, timetable.sessionWord)
@@ -178,24 +201,53 @@ private fun WeekBody(timetable: Timetable, days: List<WeekDay>, now: LocalDateTi
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun StatTiles(stats: WeekTotals, word: String) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    val tileShape = RoundedCornerShape(if (expressive) 30.dp else 20.dp)
     val tiles = listOf(
-        "${word.replaceFirstChar(Char::titlecase)}s" to stats.sessions.toString(),
-        stringResource(R.string.ah_scheduled) to durationLabel(stats.sessionMinutes),
-        stringResource(R.string.ah_free_time) to durationLabel(stats.freeMinutes),
-        stringResource(R.string.ah_breaks) to durationLabel(stats.breakMinutes),
+        Triple("${word.replaceFirstChar(Char::titlecase)}s", stats.sessions.toString(), Triple(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, MaterialShapes.Cookie9Sided.toShape())),
+        Triple(stringResource(R.string.ah_scheduled), durationLabel(stats.sessionMinutes), Triple(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, MaterialShapes.Arch.toShape())),
+        Triple(stringResource(R.string.ah_free_time), durationLabel(stats.freeMinutes), Triple(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer, MaterialShapes.SoftBurst.toShape())),
+        Triple(stringResource(R.string.ah_breaks), durationLabel(stats.breakMinutes), Triple(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface, MaterialShapes.Clover4Leaf.toShape())),
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        tiles.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { (label, value) ->
-                    Surface(Modifier.weight(1f), shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                        Column(Modifier.padding(16.dp).semantics(mergeDescendants = true) {}) {
-                            AnimatedContent(value, label = label, transitionSpec = { fadeIn(TempoMotion.effects()) togetherWith fadeOut(TempoMotion.exit()) }) {
-                                Text(it, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        tiles.chunked(2).forEachIndexed { rowIndex, row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEachIndexed { colIndex, (label, value, style) ->
+                    val isPlain = rowIndex == 1 && colIndex == 1
+                    val (bg, fg, shape) = style
+                    Surface(
+                        Modifier.weight(1f).heightIn(min = 112.dp),
+                        shape = tileShape,
+                        color = bg,
+                        contentColor = fg,
+                        border = if (isPlain) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)) else null,
+                    ) {
+                        Box(Modifier.fillMaxWidth()) {
+                            ExpressiveWatermarkShape(
+                                shape = shape,
+                                tint = fg.copy(alpha = 0.09f),
+                                size = 94.dp,
+                                rotationDegrees = if ((rowIndex + colIndex) % 2 == 0) 14f else -14f,
+                                modifier = Modifier.align(Alignment.BottomEnd).offset(x = 22.dp, y = 20.dp),
+                            )
+                            Column(Modifier.padding(16.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                AnimatedContent(value, label = label, transitionSpec = { fadeIn(TempoMotion.effects()) togetherWith fadeOut(TempoMotion.exit()) }) {
+                                    Text(
+                                        it,
+                                        style = TempoEmphasizedType.heroStat.copy(
+                                            fontSize = if (it.length >= 6) 24.sp else 30.sp,
+                                            lineHeight = if (it.length >= 6) 28.sp else 34.sp,
+                                        ),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Text(label, style = TempoEmphasizedType.labelEmphasized, color = fg.copy(alpha = 0.82f), maxLines = 1)
                             }
-                            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -207,20 +259,33 @@ private fun StatTiles(stats: WeekTotals, word: String) {
 @Composable
 private fun SubjectBreakdown(stats: WeekTotals) {
     val most = stats.bySubject.maxOf { it.third }.coerceAtLeast(1)
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.ah_by_subject), style = MaterialTheme.typography.titleMedium)
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    Surface(shape = RoundedCornerShape(if (expressive) 30.dp else 22.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(stringResource(R.string.ah_by_subject), style = TempoEmphasizedType.titleEmphasized)
             stats.bySubject.forEach { (subject, count, minutes) ->
                 val share by animateFloatAsState(minutes.toFloat() / most, TempoMotion.spatial(), label = "share")
-                Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        subject.icon.vector()?.let { Icon(it, null, Modifier.size(18.dp)) }
-                        Text(subject.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("${countLabel(count, stringResource(R.string.ah_session_word))} · ${durationLabel(minutes)}", style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val fill = Color(subject.colour)
+                Column(Modifier.semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ExpressiveShapeMedallion(
+                            shape = subjectExpressiveShape(subject.name, subject.icon),
+                            containerColor = fill,
+                            contentColor = subjectForeground(fill),
+                            size = 34.dp,
+                        ) {
+                            subject.icon.vector()?.let { Icon(it, null, Modifier.size(17.dp)) }
+                        }
+                        Text(subject.name, Modifier.weight(1f), style = TempoEmphasizedType.titleEmphasized, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${countLabel(count, stringResource(R.string.ah_session_word))} · ${durationLabel(minutes)}",
+                            style = TempoEmphasizedType.tabularLabel,
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
-                    Box(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
-                        Box(Modifier.fillMaxWidth(share).fillMaxHeight().clip(CircleShape).background(Color(subject.colour)))
+                    Box(Modifier.fillMaxWidth().height(12.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHighest)) {
+                        Box(Modifier.fillMaxWidth(share).fillMaxHeight().clip(CircleShape).background(fill))
                     }
                 }
             }
@@ -284,11 +349,19 @@ private fun WeekGrid(timetable: Timetable, days: List<WeekDay>, now: LocalDateTi
                         val name = when (block) { is ScheduleBlock.Lesson -> block.subject.name; is ScheduleBlock.Break -> block.scheduled.name; else -> "" }
                         val laneWidth = maxWidth / laneCount
                         val blockDesc = stringResource(R.string.ah_week_block_a11y, name, dayName, minuteLabel(block.time.start), minuteLabel(block.time.end))
-                        Surface(onClick = { openDay(day.date) }, color = fill, contentColor = subjectForeground(fill), shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.offset(x = laneWidth * lane, y = ((block.time.start - start) * MinuteHeight).dp)
-                                .width(laneWidth).height(((block.time.minutes * MinuteHeight).dp - 2.dp).coerceAtLeast(6.dp)).padding(1.dp)
+                        Surface(
+                            onClick = { openDay(day.date) },
+                            color = fill,
+                            contentColor = subjectForeground(fill),
+                            shape = RoundedCornerShape(if (block is ScheduleBlock.Break) 100.dp else 12.dp),
+                            modifier = Modifier
+                                .offset(x = laneWidth * lane, y = ((block.time.start - start) * MinuteHeight).dp)
+                                .width(laneWidth)
+                                .height(((block.time.minutes * MinuteHeight).dp - 2.dp).coerceAtLeast(6.dp))
+                                .padding(1.dp)
                                 .alpha(if (past) .5f else 1f)
-                                .semantics { contentDescription = blockDesc }) {
+                                .semantics { contentDescription = blockDesc },
+                        ) {
                             if (block is ScheduleBlock.Lesson && block.time.minutes >= 30) Text(name, Modifier.padding(4.dp), style = MaterialTheme.typography.labelSmall,
                                 maxLines = (block.time.minutes / 20).coerceIn(1, 4), overflow = TextOverflow.Ellipsis)
                         }
@@ -330,16 +403,43 @@ private fun WeekXp(timetable: Timetable, days: List<WeekDay>, today: LocalDate) 
     val weekXp = remember(timetable, days, today) { days.filter { !it.date.isAfter(today) }.sumOf { Progress.xpForDay(timetable, it.date) } }
     val summary = remember(timetable, today) { Progress.summary(timetable, today) }
     val fraction by animateFloatAsState(summary.levelXp.toFloat() / summary.levelGoal, TempoMotion.spatial(), label = "week xp")
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.tertiaryContainer, contentColor = MaterialTheme.colorScheme.onTertiaryContainer) {
-        Column(Modifier.fillMaxWidth().padding(16.dp).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text("+$weekXp XP", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                Text(stringResource(R.string.profile_level, summary.level), style = MaterialTheme.typography.labelLarge)
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    Surface(
+        shape = RoundedCornerShape(if (expressive) 32.dp else 24.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer,
+        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(18.dp).semantics(mergeDescendants = true) {},
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            ExpressiveShapeMedallion(
+                shape = if (expressive) MaterialShapes.Cookie9Sided.toShape() else CircleShape,
+                containerColor = MaterialTheme.colorScheme.tertiary,
+                contentColor = MaterialTheme.colorScheme.onTertiary,
+                size = 62.dp,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(stringResource(R.string.ah_level_upper), style = TempoEmphasizedType.eyebrow, fontSize = 9.sp)
+                    Text(summary.level.toString(), style = TempoEmphasizedType.headlineEmphasized, lineHeight = 26.sp)
+                }
             }
-            LinearWavyProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.onTertiaryContainer, trackColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = .2f),
-                waveSpeed = 0.dp)
-            Text(stringResource(R.string.ah_earned_week_to_level, summary.levelGoal - summary.levelXp, summary.level + 1), style = MaterialTheme.typography.bodyMedium)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("+$weekXp XP", style = MaterialTheme.typography.displaySmall.copy(fontSize = 30.sp, lineHeight = 34.sp))
+                LinearWavyProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    trackColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = .2f),
+                    waveSpeed = 0.dp,
+                )
+                Text(
+                    stringResource(R.string.ah_earned_week_to_level, summary.levelGoal - summary.levelXp, summary.level + 1),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                )
+            }
         }
     }
 }
@@ -349,48 +449,61 @@ private fun WeekXp(timetable: Timetable, days: List<WeekDay>, today: LocalDate) 
 @Composable
 private fun SharedFreesCard(timetable: Timetable, people: List<Pair<String, Timetable>>, hidden: List<String>, toggle: (String) -> Unit,
     shared: Map<LocalDate, List<SharedFree>>, groupRows: List<Triple<LocalDate, String, GroupFree>>, openDay: (LocalDate) -> Unit) {
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    Surface(shape = RoundedCornerShape(if (expressive) 30.dp else 22.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.ah_frees_you_share), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.ah_frees_you_share), style = TempoEmphasizedType.titleEmphasized)
             if (people.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 people.map { it.first }.distinct().forEach { name ->
-                    FilterChip(name !in hidden, { toggle(name) }, label = { Text(name) }, leadingIcon = {
-                        Box(Modifier.size(18.dp).clip(CircleShape).background(personColour(name)), contentAlignment = Alignment.Center) {
-                            Text(name.take(1).uppercase(), style = MaterialTheme.typography.labelSmall, color = subjectForeground(personColour(name)))
-                        }
+                    FilterChip(name !in hidden, { toggle(name) }, label = { Text(name, style = TempoEmphasizedType.labelEmphasized) }, leadingIcon = {
+                        ScallopedInitial(name, size = 20.dp)
                     })
                 }
             }
-            groupRows.forEach { (day, groupName, free) ->
-                val container = if (free.everyoneFree) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-                val content = if (free.everyoneFree) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface
-                val secondary = if (free.everyoneFree) MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = .8f) else MaterialTheme.colorScheme.onSurfaceVariant
-                Surface(onClick = { openDay(day) }, shape = RoundedCornerShape(16.dp), color = container, contentColor = content) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val rows = shared.entries.sortedBy { it.key }.flatMap { (day, frees) -> frees.map { day to it } }
+            val totalRows = groupRows.size + rows.size
+            if (totalRows == 0) {
+                Text(stringResource(R.string.ah_no_shared_frees_week), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    groupRows.forEachIndexed { idx, (day, groupName, free) ->
+                        val container = if (free.everyoneFree) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+                        val content = if (free.everyoneFree) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurface
+                        val secondary = if (free.everyoneFree) MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = .82f) else MaterialTheme.colorScheme.onSurfaceVariant
                         val groupHeadline = if (free.everyoneFree) stringResource(R.string.as_everyone_in_group, groupName)
                         else stringResource(R.string.as_n_of_m_in_group, free.freePeople.size + 1, free.totalMembers + 1, groupName)
-                        Column(Modifier.weight(1f)) {
-                            Text("${stringResource(weekdayNameRes(day.dayOfWeek.value))} · ${freeTimeLabel(timetable, free.time)}", style = MaterialTheme.typography.titleSmall)
-                            Text("$groupHeadline · ${durationLabel(free.time.minutes)}", style = MaterialTheme.typography.bodySmall,
-                                color = secondary)
+                        ExpressiveSegmentedRow(
+                            index = idx,
+                            count = totalRows,
+                            onClick = { openDay(day) },
+                            containerColor = container,
+                            contentColor = content,
+                            outerRadius = 20.dp,
+                            innerRadius = 6.dp,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${stringResource(weekdayNameRes(day.dayOfWeek.value))} · ${freeTimeLabel(timetable, free.time)}", style = TempoEmphasizedType.titleEmphasized, fontSize = 14.sp)
+                                Text("$groupHeadline · ${durationLabel(free.time.minutes)}", style = MaterialTheme.typography.bodySmall, color = secondary)
+                            }
+                            PeopleFree(free.freePeople, showText = false)
                         }
-                        PeopleFree(free.freePeople, showText = false)
                     }
-                }
-            }
-            val rows = shared.entries.sortedBy { it.key }.flatMap { (day, frees) -> frees.map { day to it } }
-            if (rows.isEmpty() && groupRows.isEmpty()) Text(stringResource(R.string.ah_no_shared_frees_week), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            rows.forEach { (day, free) ->
-                Surface(onClick = { openDay(day) }, shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text("${stringResource(weekdayNameRes(day.dayOfWeek.value))} · ${freeTimeLabel(timetable, free.time)}", style = MaterialTheme.typography.titleSmall)
-                            Text(stringResource(R.string.ah_duration_with_people, durationLabel(free.time.minutes), localizedPeopleList(free.people)), style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    rows.forEachIndexed { offset, (day, free) ->
+                        ExpressiveSegmentedRow(
+                            index = groupRows.size + offset,
+                            count = totalRows,
+                            onClick = { openDay(day) },
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            outerRadius = 20.dp,
+                            innerRadius = 6.dp,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("${stringResource(weekdayNameRes(day.dayOfWeek.value))} · ${freeTimeLabel(timetable, free.time)}", style = TempoEmphasizedType.titleEmphasized, fontSize = 14.sp)
+                                Text(stringResource(R.string.ah_duration_with_people, durationLabel(free.time.minutes), localizedPeopleList(free.people)), style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            PeopleFree(free.people, showText = false)
                         }
-                        PeopleFree(free.people, showText = false)
                     }
                 }
             }

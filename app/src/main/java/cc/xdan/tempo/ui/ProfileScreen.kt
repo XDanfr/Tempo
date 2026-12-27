@@ -9,12 +9,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,9 +35,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AlternateEmail
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.CloudDone
 import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.DateRange
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Key
@@ -84,8 +92,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cc.xdan.tempo.R
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.design.TempoMotion
+import cc.xdan.tempo.design.TempoShapes
 import cc.xdan.tempo.design.subjectForeground
+import cc.xdan.tempo.model.ExpressiveFeel
+import androidx.compose.ui.unit.sp
 import cc.xdan.tempo.i18n.labelRes
 import cc.xdan.tempo.i18n.weekdayShortRes
 import cc.xdan.tempo.model.ProgressMode
@@ -183,84 +196,139 @@ fun ProfileScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
+        val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
         LazyColumn(
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(key = "header") {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                val themesButton: @Composable () -> Unit = {
+                    ExpressiveSurface(
+                        onClick = { openSettings(SettingsPage.APPEARANCE) },
+                        shape = if (expressive) RoundedCornerShape(16.dp) else CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ) {
-                        ProfileAvatar(profileName, 60.dp, spin = true)
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            ExpressiveSurface(
-                                onClick = { draft = profileName; editing = true },
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color.Transparent,
+                        Row(
+                            Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Icon(Icons.Outlined.Palette, null, Modifier.size(16.dp))
+                            Text(stringResource(R.string.ap_profile_themes), style = TempoEmphasizedType.labelEmphasized)
+                        }
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(if (expressive) 32.dp else 24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    Box(Modifier.fillMaxWidth()) {
+                        ExpressiveWatermarkShape(
+                            shape = MaterialShapes.Cookie12Sided.toShape(),
+                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.06f),
+                            size = 132.dp,
+                            rotationDegrees = 16f,
+                            ambientSway = true,
+                            modifier = Modifier.align(Alignment.TopEnd).offset(x = 34.dp, y = (-32).dp),
+                        )
+                        BoxWithConstraints(Modifier.fillMaxWidth().padding(16.dp)) {
+                            val wideHeader = maxWidth >= 420.dp
+                            Column(
+                                Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(
-                                        profileName.ifBlank { stringResource(R.string.ap_profile_add_name) },
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Icon(Icons.Outlined.Edit, stringResource(R.string.ap_profile_edit_name), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                            ExpressiveSurface(
-                                onClick = {
-                                    if (signedInAccount != null) {
-                                        handleSavedCallback = null
-                                        editingHeaderHandle = true
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                ) {
+                                    ProfileAvatar(profileName, 64.dp, spin = true)
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        ExpressiveSurface(
+                                            onClick = { draft = profileName; editing = true },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = Color.Transparent,
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Text(
+                                                    profileName.ifBlank { stringResource(R.string.ap_profile_add_name) },
+                                                    style = MaterialTheme.typography.headlineSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Icon(Icons.Outlined.Edit, stringResource(R.string.ap_profile_edit_name), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                        }
+                                        ExpressiveSurface(
+                                            onClick = {
+                                                if (signedInAccount != null) {
+                                                    handleSavedCallback = null
+                                                    editingHeaderHandle = true
+                                                }
+                                            },
+                                            enabled = signedInAccount != null,
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        ) {
+                                            val levelText = stringResource(R.string.profile_level, summary.level)
+                                            val badgesText = stringResource(R.string.ap_profile_badges_count, unlocked.size)
+                                            Text(
+                                                buildString {
+                                                    if (!headerHandle.isNullOrBlank()) append("@$headerHandle · ")
+                                                    if (timetable.progress == ProgressMode.STREAKS) append("$levelText · ")
+                                                    append(badgesText)
+                                                },
+                                                style = TempoEmphasizedType.tabularLabel,
+                                                fontSize = 12.sp,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            )
+                                        }
                                     }
-                                },
-                                enabled = signedInAccount != null,
-                                shape = CircleShape,
-                                color = Color.Transparent,
-                            ) {
-                                val levelText = stringResource(R.string.profile_level, summary.level)
-                                val badgesText = stringResource(R.string.ap_profile_badges_count, unlocked.size)
-                                Text(
-                                    buildString {
-                                        if (!headerHandle.isNullOrBlank()) append("@$headerHandle · ")
-                                        if (timetable.progress == ProgressMode.STREAKS) append("$levelText · ")
-                                        append(badgesText)
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                    if (wideHeader) themesButton()
+                                }
+                                if (!wideHeader) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        if (timetable.progress == ProgressMode.STREAKS) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.tertiaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            ) {
+                                                Row(
+                                                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                ) {
+                                                    Icon(Icons.Outlined.LocalFireDepartment, null, Modifier.size(14.dp))
+                                                    Text(
+                                                        "${summary.streak}d · ${summary.xp} XP",
+                                                        style = TempoEmphasizedType.tabularLabel,
+                                                        fontSize = 12.sp,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
+                                        } else {
+                                            Spacer(Modifier.width(1.dp))
+                                        }
+                                        themesButton()
+                                    }
+                                }
                             }
                         }
                     }
-                    ExpressiveSurface(
-                        onClick = { openSettings(SettingsPage.APPEARANCE) },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Icon(Icons.Outlined.Palette, null, Modifier.size(16.dp))
-                        Text(stringResource(R.string.ap_profile_themes), style = MaterialTheme.typography.labelLarge)
-                    }
                 }
             }
-        }
 
         if (timetable.progress == ProgressMode.STREAKS) {
             item(key = "xpCard") {
@@ -301,53 +369,105 @@ fun ProfileScreen(
         }
 
         item(key = "bentoStats") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val tileShape = RoundedCornerShape(if (expressive) 30.dp else 20.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(
-                        Modifier.weight(1f),
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        Modifier.weight(1f).heightIn(min = 114.dp),
+                        shape = tileShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Outlined.LocalFireDepartment, null, tint = MaterialTheme.colorScheme.primary)
-                            Text(stringResource(R.string.ap_profile_days_count, summary.streak), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(stringResource(R.string.ap_profile_current_streak), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Box(Modifier.fillMaxWidth()) {
+                            ExpressiveWatermarkShape(
+                                shape = MaterialShapes.Sunny.toShape(),
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.09f),
+                                size = 90.dp,
+                                rotationDegrees = 14f,
+                                modifier = Modifier.align(Alignment.BottomEnd).offset(x = 22.dp, y = 20.dp),
+                            )
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Outlined.LocalFireDepartment, null, Modifier.size(20.dp))
+                                Text(stringResource(R.string.ap_profile_days_count, summary.streak), style = TempoEmphasizedType.heroStat.copy(fontSize = 30.sp, lineHeight = 34.sp), maxLines = 1)
+                                Text(stringResource(R.string.ap_profile_current_streak), style = TempoEmphasizedType.labelEmphasized, fontSize = 12.sp, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.90f))
+                            }
                         }
                     }
                     Surface(
                         onClick = { showAllAchievements = true },
-                        Modifier.weight(1f),
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        Modifier.weight(1f).heightIn(min = 114.dp),
+                        shape = tileShape,
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                     ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Outlined.MilitaryTech, null, tint = meetupTeal())
-                            Text(stringResource(R.string.ap_profile_of_count, unlocked.size, Achievement.entries.size), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(stringResource(R.string.profile_achievements), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Box(Modifier.fillMaxWidth()) {
+                            ExpressiveWatermarkShape(
+                                shape = MaterialShapes.Cookie9Sided.toShape(),
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.09f),
+                                size = 90.dp,
+                                rotationDegrees = -14f,
+                                modifier = Modifier.align(Alignment.BottomEnd).offset(x = 22.dp, y = 20.dp),
+                            )
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Outlined.MilitaryTech, null, Modifier.size(20.dp))
+                                Text(stringResource(R.string.ap_profile_of_count, unlocked.size, Achievement.entries.size), style = TempoEmphasizedType.heroStat.copy(fontSize = 30.sp, lineHeight = 34.sp), maxLines = 1)
+                                Text(stringResource(R.string.profile_achievements), style = TempoEmphasizedType.labelEmphasized, fontSize = 12.sp, color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.90f))
+                            }
                         }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Surface(
-                        Modifier.weight(1f),
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        Modifier.weight(1f).heightIn(min = 114.dp),
+                        shape = tileShape,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Outlined.Schedule, null, tint = MaterialTheme.colorScheme.secondary)
-                            Text(durationLabel(weeklyMinutes), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(stringResource(R.string.ap_profile_scheduled_week), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Box(Modifier.fillMaxWidth()) {
+                            ExpressiveWatermarkShape(
+                                shape = MaterialShapes.Arch.toShape(),
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.09f),
+                                size = 90.dp,
+                                rotationDegrees = -12f,
+                                modifier = Modifier.align(Alignment.BottomEnd).offset(x = 22.dp, y = 20.dp),
+                            )
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                val streaksOn = timetable.progress == ProgressMode.STREAKS
+                                Icon(if (streaksOn) Icons.Outlined.AutoAwesome else Icons.Outlined.CollectionsBookmark, null, Modifier.size(20.dp))
+                                Text(
+                                    if (streaksOn) "${summary.xp} XP" else "${timetable.subjects.size}",
+                                    style = TempoEmphasizedType.heroStat.copy(fontSize = 30.sp, lineHeight = 34.sp),
+                                    maxLines = 1,
+                                )
+                                Text(
+                                    if (streaksOn) stringResource(R.string.ap_profile_total_xp) else stringResource(R.string.library_subjects),
+                                    style = TempoEmphasizedType.labelEmphasized,
+                                    fontSize = 12.sp,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.90f),
+                                )
+                            }
                         }
                     }
                     Surface(
-                        Modifier.weight(1f),
-                        shape = RoundedCornerShape(24.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        Modifier.weight(1f).heightIn(min = 114.dp),
+                        shape = tileShape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
                     ) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Outlined.NearMe, null, tint = MaterialTheme.colorScheme.tertiary)
-                            Text("${timetable.checkIns.size}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(stringResource(R.string.ap_profile_total_checkins), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Box(Modifier.fillMaxWidth()) {
+                            ExpressiveWatermarkShape(
+                                shape = MaterialShapes.Clover4Leaf.toShape(),
+                                tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
+                                size = 90.dp,
+                                rotationDegrees = 14f,
+                                modifier = Modifier.align(Alignment.BottomEnd).offset(x = 22.dp, y = 20.dp),
+                            )
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Outlined.NearMe, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                                Text("${timetable.checkIns.size}", style = TempoEmphasizedType.heroStat.copy(fontSize = 30.sp, lineHeight = 34.sp), maxLines = 1)
+                                Text(stringResource(R.string.ap_profile_total_checkins), style = TempoEmphasizedType.labelEmphasized, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
@@ -365,11 +485,11 @@ fun ProfileScreen(
                             Text(stringResource(R.string.ap_profile_view_all, Achievement.entries.size))
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         listOfNotNull(latest?.let { it to true }, next?.let { it to false }).forEach { (achievement, done) ->
                             Surface(
                                 onClick = { showAllAchievements = true },
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                                 shape = RoundedCornerShape(20.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
                             ) {
@@ -380,7 +500,7 @@ fun ProfileScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (done) meetupTeal() else MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
-                                    Text(stringResource(achievement.titleRes), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(stringResource(achievement.titleRes), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
@@ -401,34 +521,12 @@ fun ProfileScreen(
                 if (days.isEmpty()) stringResource(R.string.action_off) else days.map { stringResource(weekdayShortRes(it.day)) }.joinToString(" ")
             }
             val progressText = stringResource((collection?.progressMode ?: timetable.progress).labelRes())
-            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerLow) {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.nav_settings), style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 4.dp))
-                    YouSettingsRow(
-                        icon = Icons.Outlined.Palette,
-                        title = stringResource(R.string.settings_appearance),
-                        subtitle = "$presetText · $modeText",
-                        onClick = { openSettings(SettingsPage.APPEARANCE) },
-                    )
-                    YouSettingsRow(
-                        icon = Icons.Outlined.DateRange,
-                        title = stringResource(R.string.ap_profile_dates_hours),
-                        subtitle = daysText,
-                        onClick = { openSettings(SettingsPage.HOURS) },
-                    )
-                    YouSettingsRow(
-                        icon = Icons.Outlined.Celebration,
-                        title = stringResource(R.string.ap_profile_progress_celebrations),
-                        subtitle = progressText,
-                        onClick = { openSettings(SettingsPage.CELEBRATIONS) },
-                    )
-                    YouSettingsRow(
-                        icon = Icons.Outlined.SystemUpdate,
-                        title = stringResource(R.string.ap_profile_all_settings),
-                        subtitle = stringResource(R.string.ap_profile_all_settings_desc),
-                        onClick = { openSettings(null) },
-                    )
-                }
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(stringResource(R.string.nav_settings), style = TempoEmphasizedType.titleEmphasized, modifier = Modifier.padding(start = 6.dp, bottom = 5.dp))
+                YouSettingsRow(0, 4, Icons.Outlined.Palette, stringResource(R.string.settings_appearance), "$presetText · $modeText") { openSettings(SettingsPage.APPEARANCE) }
+                YouSettingsRow(1, 4, Icons.Outlined.DateRange, stringResource(R.string.ap_profile_dates_hours), daysText) { openSettings(SettingsPage.HOURS) }
+                YouSettingsRow(2, 4, Icons.Outlined.Celebration, stringResource(R.string.ap_profile_progress_celebrations), progressText) { openSettings(SettingsPage.CELEBRATIONS) }
+                YouSettingsRow(3, 4, Icons.Outlined.SystemUpdate, stringResource(R.string.ap_profile_all_settings), stringResource(R.string.ap_profile_all_settings_desc)) { openSettings(null) }
             }
         }
         }
@@ -481,30 +579,36 @@ fun ProfileScreen(
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun YouSettingsRow(
+    index: Int,
+    count: Int,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     title: String,
     subtitle: String,
     onClick: () -> Unit,
 ) {
-    ExpressiveSurface(
+    val shapes = listOf(MaterialShapes.Cookie6Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Arch)
+    ExpressiveSegmentedRow(
+        index = index,
+        count = count,
         onClick = onClick,
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ExpressiveShapeMedallion(
+            shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) shapes[index % shapes.size].toShape() else CircleShape,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            size = 40.dp,
         ) {
-            Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Icon(icon, null, Modifier.size(20.dp))
         }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = TempoEmphasizedType.titleEmphasized, fontSize = 15.sp)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -546,7 +650,7 @@ private fun AllAchievementsDialog(
             },
         ) { padding ->
             LazyVerticalGrid(
-                GridCells.Fixed(2),
+                GridCells.Adaptive(160.dp),
                 Modifier.padding(padding).fillMaxSize(),
                 contentPadding = PaddingValues(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

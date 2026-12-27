@@ -48,8 +48,8 @@ class WhatsNewTest {
     @Test
     fun bundlesAndParsesReleasesJsonFromAndroidAssets() {
         val manifest = loadReleasesManifest(context)
-        assertEquals(listOf("0.8.2", "0.8.1", "0.8.0"), manifest.releases.map { it.versionName })
-        assertEquals(15, latestAndroidVersionCode(manifest))
+        assertEquals(listOf("0.9.0", "0.8.2", "0.8.1", "0.8.0"), manifest.releases.map { it.versionName })
+        assertEquals(17, latestAndroidVersionCode(manifest))
         assertTrue(manifest.releases.first().highlightsForAndroid().size >= 4)
     }
 
@@ -79,9 +79,9 @@ class WhatsNewTest {
             WhatsNewOnUpdate(collection = collection(onboarded = false))
         }
         rule.waitForIdle()
-        rule.onNodeWithText("What's new in Tempo 0.8.2").assertDoesNotExist()
+        rule.onNodeWithText("What's new in Tempo 0.9.0").assertDoesNotExist()
         val seen = context.getSharedPreferences("tempo_ui", Context.MODE_PRIVATE).getInt("whatsNewSeen", 0)
-        assertEquals(15, seen)
+        assertEquals(17, seen)
     }
 
     @Test
@@ -92,9 +92,9 @@ class WhatsNewTest {
             WhatsNewOnUpdate(collection = collection(onboarded = true))
         }
         rule.waitForIdle()
-        rule.onNodeWithText("What's new in Tempo 0.8.2").assertIsDisplayed()
-        rule.onNodeWithText("Redesigned home screen widgets").assertIsDisplayed()
-        rule.onNodeWithText("Self-healing encrypted chats").assertExists()
+        rule.onNodeWithText("What's new in Tempo 0.9.0").assertIsDisplayed()
+        rule.onNodeWithText("Material 3 Expressive makeover").assertIsDisplayed()
+        rule.onNodeWithText("Scrubbable floating nav bar").assertExists()
 
         // Switch to 0.8.1 via version chip
         rule.onNodeWithText("0.8.1").performClick()
@@ -107,12 +107,12 @@ class WhatsNewTest {
         rule.waitForIdle()
         rule.onNodeWithText("What's new in Tempo 0.8.1").assertDoesNotExist()
         val seen = context.getSharedPreferences("tempo_ui", Context.MODE_PRIVATE).getInt("whatsNewSeen", 0)
-        assertEquals(15, seen)
+        assertEquals(17, seen)
     }
 
     @Test
     fun reopensWhenForceOpenIsTrueEvenAfterSeen() {
-        context.getSharedPreferences("tempo_ui", Context.MODE_PRIVATE).edit().putInt("whatsNewSeen", 15).commit()
+        context.getSharedPreferences("tempo_ui", Context.MODE_PRIVATE).edit().putInt("whatsNewSeen", 17).commit()
         var forceOpen by mutableStateOf(false)
 
         rule.setContent {
@@ -123,14 +123,14 @@ class WhatsNewTest {
             )
         }
         rule.waitForIdle()
-        rule.onNodeWithText("What's new in Tempo 0.8.2").assertDoesNotExist()
+        rule.onNodeWithText("What's new in Tempo 0.9.0").assertDoesNotExist()
 
         forceOpen = true
         rule.waitForIdle()
-        rule.onNodeWithText("What's new in Tempo 0.8.2").assertIsDisplayed()
+        rule.onNodeWithText("What's new in Tempo 0.9.0").assertIsDisplayed()
 
         rule.onNodeWithText("Got it").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("What's new in Tempo 0.8.2").assertDoesNotExist()
+        rule.onNodeWithText("What's new in Tempo 0.9.0").assertDoesNotExist()
     }
 }

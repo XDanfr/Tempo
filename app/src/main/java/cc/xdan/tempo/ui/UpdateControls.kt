@@ -12,6 +12,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SystemUpdate
@@ -26,8 +28,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cc.xdan.tempo.R
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.rememberTempoHaptics
+import cc.xdan.tempo.model.ExpressiveFeel
 import cc.xdan.tempo.updates.TempoUpdates
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -56,18 +61,22 @@ fun UpdateControls(openPrompt: () -> Unit = {}) {
     val automatic = remember(revision) { TempoUpdates.autoCheck(context) }
     val available = remember(revision) { TempoUpdates.available(context) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(status, style = MaterialTheme.typography.titleMedium)
-        Row(Modifier.fillMaxWidth().hapticToggleable(automatic, role = androidx.compose.ui.semantics.Role.Switch) { TempoUpdates.schedule(context, it) },
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.ap_updates_auto_check), style = MaterialTheme.typography.bodyLarge)
-                Text(stringResource(R.string.ap_updates_auto_check_desc), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(status, style = TempoEmphasizedType.titleEmphasized)
+        Surface(shape = RoundedCornerShape(22.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Row(
+                Modifier.fillMaxWidth().hapticToggleable(automatic, role = androidx.compose.ui.semantics.Role.Switch) { TempoUpdates.schedule(context, it) }.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(stringResource(R.string.ap_updates_auto_check), style = TempoEmphasizedType.titleEmphasized)
+                    Text(stringResource(R.string.ap_updates_auto_check_desc), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Switch(automatic, null)
             }
-            Switch(automatic, null)
         }
-        if (available) Button(onClick = openPrompt, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ap_updates_update_to, p.getString("versionName", "") ?: "")) }
-        else OutlinedButton(onClick = { TempoUpdates.check(context) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.ap_updates_check_now)) }
+        if (available) Button(onClick = openPrompt, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text(stringResource(R.string.ap_updates_update_to, p.getString("versionName", "") ?: ""), style = TempoEmphasizedType.labelEmphasized) }
+        else OutlinedButton(onClick = { TempoUpdates.check(context) }, shape = CircleShape, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text(stringResource(R.string.ap_updates_check_now), style = TempoEmphasizedType.labelEmphasized) }
         Text(stringResource(R.string.ap_updates_privacy_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -136,7 +145,18 @@ fun UpdatePrompt(forceOpen: Boolean, closed: () -> Unit) {
         } catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { failure = e.message ?: context.getString(R.string.ap_updates_verify_failed) }
     }
-    AlertDialog(onDismissRequest = ::later, icon = { Icon(Icons.Outlined.SystemUpdate, null) },
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    AlertDialog(
+        onDismissRequest = ::later,
+        shape = RoundedCornerShape(32.dp),
+        icon = {
+            ExpressiveShapeMedallion(
+                shape = if (expressive) MaterialShapes.Cookie9Sided.toShape() else CircleShape,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                size = 48.dp,
+            ) { Icon(Icons.Outlined.SystemUpdate, null, Modifier.size(24.dp)) }
+        },
         title = { Text(when (state) { is PromptState.Ready -> stringResource(R.string.ap_updates_ready_title); is PromptState.Failed -> stringResource(R.string.ap_updates_failed_title); else -> stringResource(R.string.ap_updates_version_here, version) }) },
         text = {
             AnimatedContent(state, label = "update state", contentKey = { it::class }, transitionSpec = { fadeIn(TempoMotion.effects()) togetherWith fadeOut(TempoMotion.exit()) }) { shown ->

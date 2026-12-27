@@ -18,14 +18,19 @@ import cc.xdan.tempo.model.Subject
 
 private fun onSubject(colour: Color) = if (colour.luminance() > .45f) Color(0xFF1B1B1B) else Color.White
 
-/** Subject colour disc with its icon, or initial when it has none. */
+/** Subject colour medallion using its deterministic M3 Expressive shape and icon, or initial when it has none. */
 @Composable
 fun SubjectBadge(subject: Subject, size: Int = 32) {
     val colour = Color(subject.colour)
-    Box(Modifier.size(size.dp).clip(CircleShape).background(colour), contentAlignment = Alignment.Center) {
+    ExpressiveShapeMedallion(
+        shape = subjectExpressiveShape(subject.name, subject.icon),
+        containerColor = colour,
+        contentColor = onSubject(colour),
+        size = size.dp,
+    ) {
         val vector = subject.icon.vector()
-        if (vector != null) Icon(vector, null, Modifier.size((size * .6f).dp), tint = onSubject(colour))
-        else Text(subject.name.take(1).uppercase(), color = onSubject(colour), style = MaterialTheme.typography.labelLarge)
+        if (vector != null) Icon(vector, null, Modifier.size((size * .58f).dp))
+        else Text(subject.name.take(1).uppercase(), style = MaterialTheme.typography.labelLarge)
     }
 }
 

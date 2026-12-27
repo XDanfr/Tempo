@@ -96,6 +96,9 @@
     <string name="appearance_show_locations">显示地点</string>
     <string name="appearance_seasonal_touches">季节点缀</string>
     <string name="appearance_seasonal_touches_desc">Material 雪花与按钮积雪效果</string>
+    <string name="seasonal_ended_title">季节点缀已暂停</string>
+    <string name="seasonal_ended_body">十二月已结束，雪花效果已自动关闭。你仍可随时在“外观”设置中重新开启季节点缀。</string>
+    <string name="seasonal_ended_settings">打开设置</string>
     <string name="appearance_feel">动效风格</string>
     <string name="feel_expressive">灵动</string>
     <string name="feel_calm">沉静</string>
@@ -682,6 +685,7 @@
     <string name="ap_profile_current_streak">当前连击</string>
     <string name="ap_profile_of_count">%1$d / %2$d</string>
     <string name="ap_profile_scheduled_week">本周已排课时</string>
+    <string name="ap_profile_total_xp">累计经验</string>
     <string name="ap_profile_total_checkins">累计签到</string>
     <string name="ap_profile_view_all">查看全部 %1$d →</string>
     <string name="ap_profile_latest">最新获得</string>
