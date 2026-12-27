@@ -160,6 +160,7 @@ fun <T> PredictiveOverlayHost(
     targetState: T?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    backEnabled: Boolean = true,
     content: @Composable AnimatedVisibilityScope.(T) -> Unit,
 ) {
     val progress = remember { Animatable(0f) }
@@ -169,7 +170,7 @@ fun <T> PredictiveOverlayHost(
     val shift = with(LocalDensity.current) { 36.dp.toPx() }
     val latestDismiss by rememberUpdatedState(onDismiss)
 
-    PredictiveBackHandler(enabled = targetState != null) { events ->
+    PredictiveBackHandler(enabled = backEnabled && targetState != null) { events ->
         try {
             events.collect { event -> edge = event.swipeEdge; progress.snapTo(event.progress) }
             completion.animateTo(1f, tween(220, easing = FastOutSlowInEasing))

@@ -1,11 +1,36 @@
 package cc.xdan.tempo.ui
 
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -13,27 +38,56 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.blur.BlurRadiusSpec
+import androidx.compose.ui.graphics.blur.BlurStop
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.RoundedPolygon
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.TempoEmphasizedType
+import cc.xdan.tempo.design.TempoMotion
+import cc.xdan.tempo.design.TempoShapes
 import cc.xdan.tempo.design.pressScale
+import cc.xdan.tempo.design.rememberTempoHaptics
 import cc.xdan.tempo.design.subjectForeground
+import cc.xdan.tempo.model.BreakKind
+import cc.xdan.tempo.model.ExpressiveFeel
+import cc.xdan.tempo.model.SubjectIcon
 
 /** Semantic teal accent used by Tempo Stitch redesign for live meet-up pins and shared free windows. */
 @Composable
@@ -44,6 +98,515 @@ fun meetupTeal(): Color =
 @Composable
 fun breakAmber(): Color =
     if (MaterialTheme.colorScheme.background.luminance() < 0.5f) Color(0xFFF5C77E) else Color(0xFF825500)
+
+/** Whether system animations are enabled (animator duration scale > 0). */
+@Composable
+fun rememberAnimationsEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        runCatching {
+            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+        }.getOrDefault(true)
+    }
+}
+
+/** Deterministic curated Material 3 Expressive polygon for subjects. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+fun subjectExpressivePolygon(seed: String, icon: SubjectIcon = SubjectIcon.NONE): RoundedPolygon {
+    val curated = listOf(
+        MaterialShapes.Clover4Leaf,
+        MaterialShapes.Cookie6Sided,
+        MaterialShapes.Cookie9Sided,
+        MaterialShapes.Sunny,
+        MaterialShapes.SoftBurst,
+        MaterialShapes.Flower,
+        MaterialShapes.Gem,
+        MaterialShapes.Arch,
+        MaterialShapes.Puffy,
+        MaterialShapes.Pentagon,
+        MaterialShapes.Clover8Leaf,
+        MaterialShapes.Cookie12Sided,
+    )
+    val hash = Math.floorMod("${seed.lowercase()}:${icon.name}".hashCode(), curated.size)
+    return curated[hash]
+}
+
+/** Smoothly compatible polygon pair for subtle ambient shape morphing. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+fun subjectMorphPair(seed: String, icon: SubjectIcon = SubjectIcon.NONE): Pair<RoundedPolygon, RoundedPolygon> {
+    val start = subjectExpressivePolygon(seed, icon)
+    val end = when (start) {
+        MaterialShapes.Clover4Leaf -> MaterialShapes.Flower
+        MaterialShapes.Flower -> MaterialShapes.Clover4Leaf
+        MaterialShapes.Cookie6Sided -> MaterialShapes.Puffy
+        MaterialShapes.Puffy -> MaterialShapes.Cookie6Sided
+        MaterialShapes.Cookie9Sided -> MaterialShapes.SoftBurst
+        MaterialShapes.SoftBurst -> MaterialShapes.Cookie9Sided
+        MaterialShapes.Sunny -> MaterialShapes.Cookie12Sided
+        MaterialShapes.Cookie12Sided -> MaterialShapes.Sunny
+        MaterialShapes.Gem -> MaterialShapes.Pentagon
+        MaterialShapes.Pentagon -> MaterialShapes.Gem
+        MaterialShapes.Arch -> MaterialShapes.Bun
+        MaterialShapes.Clover8Leaf -> MaterialShapes.Flower
+        else -> MaterialShapes.Cookie9Sided
+    }
+    return start to end
+}
+
+/** Compose [Shape] backed by an [androidx.graphics.shapes.Morph] evaluated at [progress]. */
+private class MorphPolygonShape(
+    private val morph: Morph,
+    private val progress: Float,
+) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val path = Path()
+        val w = size.width
+        val h = size.height
+        var first = true
+        morph.forEachCubic(progress) { c ->
+            if (first) {
+                path.moveTo(c.anchor0X * w, c.anchor0Y * h)
+                first = false
+            }
+            path.cubicTo(
+                c.control0X * w, c.control0Y * h,
+                c.control1X * w, c.control1Y * h,
+                c.anchor1X * w, c.anchor1Y * h,
+            )
+        }
+        path.close()
+        return Outline.Generic(path)
+    }
+}
+
+/** Gently morphs a [RoundedPolygon] toward [end] when Expressive feel and system animations are enabled. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun rememberAmbientMorphShape(
+    start: RoundedPolygon,
+    end: RoundedPolygon,
+    enabled: Boolean = true,
+    maxProgress: Float = 0.28f,
+    durationMs: Int = 8_500,
+): Shape {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    val animationsOn = rememberAnimationsEnabled()
+    if (!enabled || !expressive || !animationsOn) {
+        return start.toShape()
+    }
+    val morph = remember(start, end) { Morph(start, end) }
+    val transition = rememberInfiniteTransition(label = "ambientMorph")
+    val progress by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = maxProgress.coerceIn(0.05f, 1f),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMs, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "morphProgress",
+    )
+    return MorphPolygonShape(morph, progress)
+}
+
+/** Deterministic curated Material 3 Expressive silhouette for subjects. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun subjectExpressiveShape(seed: String, icon: SubjectIcon = SubjectIcon.NONE): Shape {
+    val feel = LocalExpressiveFeel.current
+    if (feel != ExpressiveFeel.EXPRESSIVE) return RoundedCornerShape(14.dp)
+    return subjectExpressivePolygon(seed, icon).toShape()
+}
+
+/** Expressive shape assigned to scheduled break kinds. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun breakExpressiveShape(kind: BreakKind): Shape {
+    val feel = LocalExpressiveFeel.current
+    if (feel != ExpressiveFeel.EXPRESSIVE) return CircleShape
+    return when (kind) {
+        BreakKind.LUNCH -> MaterialShapes.Bun.toShape()
+        BreakKind.BREAK -> MaterialShapes.Cookie4Sided.toShape()
+        BreakKind.CHANGEOVER -> MaterialShapes.Slanted.toShape()
+        BreakKind.CUSTOM -> MaterialShapes.Flower.toShape()
+    }
+}
+
+/** Sculptural badge using any Material 3 Expressive shape, with optional slow rotation or gentle ambient sway. */
+@Composable
+fun ExpressiveShapeMedallion(
+    shape: Shape,
+    containerColor: Color,
+    contentColor: Color,
+    size: Dp = 44.dp,
+    modifier: Modifier = Modifier,
+    spinSlowly: Boolean = false,
+    ambientSway: Boolean = false,
+    border: BorderStroke? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    val animationsOn = rememberAnimationsEnabled()
+    val rotation = if (expressive && animationsOn && (spinSlowly || ambientSway)) {
+        val transition = rememberInfiniteTransition(label = "medallionMotion")
+        val value by if (spinSlowly) {
+            transition.animateFloat(
+                initialValue = 0f,
+                targetValue = 360f,
+                animationSpec = infiniteRepeatable(tween(26_000, easing = LinearEasing)),
+                label = "medallionSpin",
+            )
+        } else {
+            transition.animateFloat(
+                initialValue = -7f,
+                targetValue = 7f,
+                animationSpec = infiniteRepeatable(
+                    tween(11_000, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+                label = "medallionSway",
+            )
+        }
+        value
+    } else 0f
+
+    Box(modifier.size(size), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .graphicsLayer { rotationZ = rotation }
+                .clip(shape)
+                .background(containerColor),
+        )
+        if (border != null) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .clip(shape)
+                    .background(Color.Transparent),
+            )
+        }
+        CompositionLocalProvider(LocalContentColor provides contentColor) {
+            Box(contentAlignment = Alignment.Center, content = content)
+        }
+    }
+}
+
+/** Large subtle 2.5D silhouette tucked behind card corners without reducing text contrast. */
+@Composable
+fun ExpressiveWatermarkShape(
+    shape: Shape,
+    tint: Color,
+    size: Dp = 112.dp,
+    rotationDegrees: Float = 14f,
+    modifier: Modifier = Modifier,
+    ambientSway: Boolean = false,
+) {
+    if (LocalExpressiveFeel.current != ExpressiveFeel.EXPRESSIVE) return
+    val animationsOn = rememberAnimationsEnabled()
+    val sway = if (ambientSway && animationsOn) {
+        val transition = rememberInfiniteTransition(label = "watermarkSway")
+        val value by transition.animateFloat(
+            initialValue = -7f,
+            targetValue = 7f,
+            animationSpec = infiniteRepeatable(
+                tween(11_000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "watermarkAngle",
+        )
+        value
+    } else 0f
+    Box(
+        modifier
+            .size(size)
+            .graphicsLayer { rotationZ = rotationDegrees + sway }
+            .clip(shape)
+            .background(tint),
+    )
+}
+
+/**
+ * Native Compose 1.13 progressive vertical blur fading toward the bottom edge behind floating
+ * chrome (bottom nav bar, chat composer). Silently no-ops on API < 33, Robolectric, or Calm feel.
+ */
+@Composable
+fun Modifier.expressiveBottomProgressiveBlur(
+    enabled: Boolean = true,
+    blurHeight: Dp = 132.dp,
+    maxRadius: Dp = 18.dp,
+): Modifier {
+    val active = enabled &&
+        Build.VERSION.SDK_INT >= 33 &&
+        !Build.FINGERPRINT.equals("robolectric", ignoreCase = true) &&
+        LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    if (!active) return this
+    return this.blur {
+        val h = size.height
+        if (h > blurHeight && h > 0.dp) {
+            val startFrac = ((h - blurHeight) / h).coerceIn(0f, 1f)
+            val midFrac = ((h - blurHeight * 0.52f) / h).coerceIn(0f, 1f)
+            blurRadiusSpec = BlurRadiusSpec.verticalGradient(
+                stops = listOf(
+                    BlurStop(0f, 0.dp),
+                    BlurStop(startFrac, 0.dp),
+                    BlurStop(midFrac, maxRadius * 0.35f),
+                    BlurStop(1f, maxRadius),
+                ),
+            )
+        }
+    }
+}
+
+/** Native Compose 1.13 progressive vertical blur fading toward the top edge behind floating top chrome. */
+@Composable
+fun Modifier.expressiveTopProgressiveBlur(
+    enabled: Boolean = true,
+    blurHeight: Dp = 64.dp,
+    maxRadius: Dp = 12.dp,
+): Modifier {
+    val active = enabled &&
+        Build.VERSION.SDK_INT >= 33 &&
+        !Build.FINGERPRINT.equals("robolectric", ignoreCase = true) &&
+        LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    if (!active) return this
+    return this.blur {
+        val h = size.height
+        if (h > blurHeight && h > 0.dp) {
+            val midFrac = ((blurHeight * 0.48f) / h).coerceIn(0f, 1f)
+            val endFrac = (blurHeight / h).coerceIn(0f, 1f)
+            blurRadiusSpec = BlurRadiusSpec.verticalGradient(
+                stops = listOf(
+                    BlurStop(0f, maxRadius),
+                    BlurStop(midFrac, maxRadius * 0.35f),
+                    BlurStop(endFrac, 0.dp),
+                    BlurStop(1f, 0.dp),
+                ),
+            )
+        }
+    }
+}
+
+/** Soft translucent bottom gradient scrim paired under [FloatingNavBar] (graceful fallback on API 26–32). */
+@Composable
+fun BottomChromeScrim(modifier: Modifier = Modifier, height: Dp = 128.dp) {
+    val bg = MaterialTheme.colorScheme.background
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.55f to bg.copy(alpha = 0.42f),
+                    1f to bg.copy(alpha = 0.80f),
+                ),
+            ),
+    )
+}
+
+/**
+ * True Material 3 Expressive Connected Button Group:
+ * 2dp inner gaps, outer 28dp / inner 6dp unselected corners that morph with fast spatial spring
+ * physics into a full 28dp pill when selected, with animated colour contrast and haptic ticks.
+ */
+@Composable
+fun <T> ExpressiveConnectedGroup(
+    options: List<T>,
+    selectedOption: T,
+    onSelect: (T) -> Unit,
+    label: @Composable (T) -> String,
+    modifier: Modifier = Modifier,
+    icon: ((T) -> ImageVector)? = null,
+    outerCorner: Dp = TempoShapes.CornerExtraLarge,
+    innerCorner: Dp = 6.dp,
+    minHeight: Dp = 46.dp,
+) {
+    val feel = LocalExpressiveFeel.current
+    val haptics = rememberTempoHaptics()
+    val effectiveOuter = if (feel == ExpressiveFeel.EXPRESSIVE) outerCorner else 16.dp
+    val effectiveInner = if (feel == ExpressiveFeel.EXPRESSIVE) innerCorner else 6.dp
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        options.forEachIndexed { index, option ->
+            val isSelected = option == selectedOption
+            val corners = TempoShapes.connectedSegmentCorners(
+                index = index,
+                count = options.size,
+                selected = isSelected,
+                outer = effectiveOuter,
+                inner = effectiveInner,
+            )
+            val topStart by animateDpAsState(corners.topStart, TempoMotion.fastSpatial(feel), label = "segTS")
+            val topEnd by animateDpAsState(corners.topEnd, TempoMotion.fastSpatial(feel), label = "segTE")
+            val bottomEnd by animateDpAsState(corners.bottomEnd, TempoMotion.fastSpatial(feel), label = "segBE")
+            val bottomStart by animateDpAsState(corners.bottomStart, TempoMotion.fastSpatial(feel), label = "segBS")
+            val bg by animateColorAsState(
+                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh,
+                TempoMotion.effects(),
+                label = "segBg",
+            )
+            val fg by animateColorAsState(
+                if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                TempoMotion.effects(),
+                label = "segFg",
+            )
+            val interaction = remember { MutableInteractionSource() }
+            val text = label(option)
+            Surface(
+                onClick = {
+                    if (!isSelected) {
+                        haptics.tick()
+                        onSelect(option)
+                    }
+                },
+                shape = RoundedCornerShape(topStart, topEnd, bottomEnd, bottomStart),
+                color = bg,
+                contentColor = fg,
+                interactionSource = interaction,
+                modifier = squishWeight(interaction, base = 1f)
+                    .heightIn(min = minHeight)
+                    .semantics {
+                        selected = isSelected
+                        role = Role.Tab
+                    },
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    icon?.let {
+                        Icon(it(option), null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = text,
+                        style = if (isSelected) TempoEmphasizedType.labelEmphasized else MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Official Material 3 Expressive shape-morphing toggle button:
+ * CircleShape when unchecked, morphing smoothly into a 12dp rounded square when checked.
+ */
+@Composable
+fun ExpressiveMorphToggle(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    activeColor: Color,
+    activeContentColor: Color,
+    inactiveColor: Color,
+    inactiveContentColor: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 44.dp,
+    border: BorderStroke? = null,
+    contentDescriptionText: String? = null,
+    stateDescriptionText: String? = null,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val feel = LocalExpressiveFeel.current
+    val haptics = rememberTempoHaptics()
+    val corner by animateDpAsState(
+        targetValue = if (checked) 12.dp else size / 2,
+        animationSpec = TempoMotion.fastSpatial(feel),
+        label = "morphCorner",
+    )
+    val bg by animateColorAsState(
+        if (checked) activeColor else inactiveColor,
+        TempoMotion.effects(),
+        label = "morphBg",
+    )
+    val fg by animateColorAsState(
+        if (checked) activeContentColor else inactiveContentColor,
+        TempoMotion.effects(),
+        label = "morphFg",
+    )
+    val interaction = remember { MutableInteractionSource() }
+    Surface(
+        onClick = {
+            haptics.toggle(!checked)
+            onCheckedChange(!checked)
+        },
+        shape = RoundedCornerShape(corner),
+        color = bg,
+        contentColor = fg,
+        border = border,
+        interactionSource = interaction,
+        modifier = modifier
+            .size(size)
+            .pressScale(interaction)
+            .semantics {
+                selected = checked
+                role = Role.Checkbox
+                if (contentDescriptionText != null) contentDescription = contentDescriptionText
+                if (stateDescriptionText != null) stateDescription = stateDescriptionText
+            },
+    ) {
+        Box(contentAlignment = Alignment.Center, content = content)
+    }
+}
+
+/**
+ * Stacked segmented container row with tight inner seams and generous outer rounded caps.
+ */
+@Composable
+fun ExpressiveSegmentedRow(
+    index: Int,
+    count: Int,
+    onClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLow,
+    contentColor: Color = contentColorFor(containerColor),
+    outerRadius: Dp = 26.dp,
+    innerRadius: Dp = 6.dp,
+    border: BorderStroke? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    val feel = LocalExpressiveFeel.current
+    val shape = TempoShapes.segmentedItemShape(
+        index = index,
+        count = count,
+        outer = if (feel == ExpressiveFeel.EXPRESSIVE) outerRadius else 16.dp,
+        inner = if (feel == ExpressiveFeel.EXPRESSIVE) innerRadius else 6.dp,
+    )
+    val rowContent: @Composable () -> Unit = {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            content = content,
+        )
+    }
+    if (onClick != null) {
+        ExpressiveSurface(
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            border = border,
+            content = rowContent,
+        )
+    } else {
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = shape,
+            color = containerColor,
+            contentColor = contentColor,
+            border = border,
+            content = rowContent,
+        )
+    }
+}
 
 /** Dashed outline matching Stitch free-slot cards and dashed action rows. */
 fun Modifier.dashedBorder(
@@ -76,16 +639,22 @@ fun ScallopedInitial(
     containerColor: Color = personColour(name.ifBlank { "Tempo" }),
     contentColor: Color = subjectForeground(containerColor),
 ) {
+    val feel = LocalExpressiveFeel.current
+    val shape = if (feel == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Cookie9Sided.toShape() else CircleShape
     Box(
         Modifier
             .size(size)
-            .clip(MaterialShapes.Cookie9Sided.toShape())
+            .clip(shape)
             .background(containerColor),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = name.ifBlank { "T" }.take(1).uppercase(),
-            style = if (size >= 52.dp) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
+            style = when {
+                size >= 52.dp -> MaterialTheme.typography.headlineSmall
+                size >= 34.dp -> MaterialTheme.typography.titleMedium
+                else -> MaterialTheme.typography.labelMedium
+            },
             fontWeight = FontWeight.Bold,
             color = contentColor,
         )
