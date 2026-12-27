@@ -235,6 +235,7 @@ export function MapPickerModal({ open, isDark, onClose, onSubmitPin }: MapPicker
       <div style={{ display: "flex", gap: 8 }}>
         <input
           className="tempo-input"
+          aria-label={t("ws_map_search_placeholder")}
           placeholder={t("ws_map_search_placeholder")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}

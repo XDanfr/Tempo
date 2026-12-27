@@ -783,6 +783,7 @@ export function TimetableScreen({
                         })}
                         style={{
                           width: "100%",
+                          minHeight: 24,
                           border: "none",
                           borderRadius: 999,
                           background: colIsToday ? "var(--md-sys-color-primary)" : "transparent",
@@ -824,7 +825,7 @@ export function TimetableScreen({
                         {lanes.map((lb, lIdx) => {
                           const durMin = lb.block.time.end - lb.block.time.start;
                           const top = (lb.block.time.start - weekGridBounds.minStart) * pxPerMin;
-                          const height = Math.max(18, durMin * pxPerMin - 2);
+                          const height = Math.max(24, durMin * pxPerMin - 2);
                           const leftPct = (lb.lane / lb.laneCount) * 100;
                           const widthPct = 100 / lb.laneCount;
                           const blockPast = colIsPast || (colIsToday && lb.block.time.end <= minute);
@@ -848,6 +849,7 @@ export function TimetableScreen({
                                 style={{
                                   top,
                                   height,
+                                  minHeight: 24,
                                   left: `calc(${leftPct}% + 1px)`,
                                   width: `calc(${widthPct}% - 2px)`,
                                   background: bg,
@@ -886,6 +888,7 @@ export function TimetableScreen({
                                 style={{
                                   top,
                                   height,
+                                  minHeight: 24,
                                   left: `calc(${leftPct}% + 1px)`,
                                   width: `calc(${widthPct}% - 2px)`,
                                   background: argbToHex(accent),
@@ -1153,6 +1156,7 @@ export function TimetableScreen({
           role="button"
           tabIndex={0}
           onKeyDown={(e) => {
+            if (e.target !== e.currentTarget) return;
             if ((e.key === "Enter" || e.key === " ") && !readOnly) {
               e.preventDefault();
               onEditSession(block.session, paneDate);

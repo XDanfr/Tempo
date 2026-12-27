@@ -72,6 +72,9 @@ object AccountSpaces {
         cloud.edit().apply {
             cloud.all.keys.filter { it.endsWith("_$accountId") }.forEach { remove(it) }
         }.apply()
+        ChatClient.clear(context, accountId)
+        Accounts.clearIdentityPublishThrottle(context, accountId)
+        KeyExchange.clearThrottle(context, accountId)
     }
 
     private suspend fun switchTo(context: Context, targetSpace: String, seedFromCurrentIfEmpty: Boolean) {

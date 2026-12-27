@@ -225,6 +225,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
             )}
             <input
               type="date"
+              aria-label={t("wh_date")}
               className="tempo-input"
               style={{ width: "auto" }}
               value={exportDate}

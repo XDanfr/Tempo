@@ -1011,6 +1011,7 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
         <div className="tempo-chat-composer">
           <div className="tempo-composer-input-wrap">
             <input
+              aria-label={t("ws_meetups_composer_placeholder", { name: activeThread.title })}
               placeholder={t("ws_meetups_composer_placeholder", { name: activeThread.title })}
               value={composer}
               onChange={(e) => setComposer(e.target.value)}

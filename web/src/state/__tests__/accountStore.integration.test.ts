@@ -4,7 +4,7 @@ import { ApiError } from "../../services/api";
 import * as accountsSvc from "../../services/accounts";
 import * as cloudSyncSvc from "../../services/cloudSync";
 import * as shareSyncSvc from "../../services/shareSync";
-import { deleteMeta, setMeta } from "../../storage/db";
+import { deleteMeta, getTempoDb, setMeta } from "../../storage/db";
 import { storeAccountSessionLocally } from "../../storage/keystore";
 import { useAccountStore } from "../accountStore";
 import { useTempoStore } from "../store";
@@ -198,5 +198,51 @@ describe("state/accountStore (useAccountStore)", () => {
       kind: "info",
       text: "Account and cloud data deleted",
     });
+  });
+
+  it("clears user-scoped IndexedDB stores, localStorage, and tempo store undo history on signOut so accounts never leak", async () => {
+    await useTempoStore.getState().init();
+    await useTempoStore.getState().setProfileName("Account A");
+    await useTempoStore.getState().update("Name timetable", (t) => ({
+      ...t,
+      name: "Account A Schedule",
+      onboarded: true,
+    }));
+    expect(useTempoStore.getState().canUndo).toBe(true);
+    expect(useTempoStore.getState().collection?.profileName).toBe("Account A");
+
+    await storeAccountSessionLocally("acc-a", "vk-a");
+    const db = await getTempoDb();
+    await db.put("shares", "own-tok", "own:1");
+    await db.put("friends", "fk", "acc-friend");
+    await db.put("groups", "gk", "grp-1");
+    await db.put("socialCache", { x: 1 }, "friends");
+    await db.put("chat", { m: 1 }, "dm:1");
+    await setMeta("rev_acc-a", 4);
+    localStorage.setItem("tempo-favourite-people", JSON.stringify(["Alex"]));
+    localStorage.setItem("tempo-achievements-v1", JSON.stringify({ FIRST_SESSION: 1 }));
+
+    useAccountStore.setState({ accountId: "acc-a", vaultKey: "vk-a", accountReady: true });
+    vi.spyOn(accountsSvc, "signOutAccount").mockResolvedValueOnce(undefined);
+
+    await useAccountStore.getState().signOut();
+
+    expect(useAccountStore.getState().accountId).toBeNull();
+    expect(await db.getAllKeys("collection")).toEqual([]);
+    expect(await db.getAllKeys("shares")).toEqual([]);
+    expect(await db.getAllKeys("friends")).toEqual([]);
+    expect(await db.getAllKeys("groups")).toEqual([]);
+    expect(await db.getAllKeys("socialCache")).toEqual([]);
+    expect(await db.getAllKeys("chat")).toEqual([]);
+    expect(await db.get("meta", "rev_acc-a")).toBeUndefined();
+    expect(localStorage.getItem("tempo-favourite-people")).toBeNull();
+    expect(localStorage.getItem("tempo-achievements-v1")).toBeNull();
+
+    // In-memory store and undo history are wiped clean
+    expect(useTempoStore.getState().canUndo).toBe(false);
+    expect(useTempoStore.getState().canRedo).toBe(false);
+    expect(useTempoStore.getState().localEditRevision).toBe(0);
+    expect(useTempoStore.getState().collection?.profileName).toBe("");
+    expect(useTempoStore.getState().collection?.timetables[0].timetable.onboarded).toBe(false);
   });
 });

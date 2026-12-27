@@ -65,6 +65,7 @@ export function App() {
     ready,
     demoMode,
     collection,
+    localEditRevision,
     error,
     dismissError,
     init,
@@ -119,14 +120,14 @@ export function App() {
     void syncNow(true);
   }, [demoMode, ready, accountReady, syncNow]);
 
-  // 15-second debounced cloud & owned-share sync after collection edits
+  // 15-second debounced cloud & owned-share sync after local collection edits
   useEffect(() => {
-    if (demoMode || !ready || !accountReady || !collection) return;
+    if (demoMode || !ready || !accountReady || localEditRevision === 0) return;
     const timer = window.setTimeout(() => {
       void syncNow(true);
     }, 15_000);
     return () => window.clearTimeout(timer);
-  }, [demoMode, collection, ready, accountReady, syncNow]);
+  }, [demoMode, localEditRevision, ready, accountReady, syncNow]);
 
   // Sync on tab foreground and network reconnect
   useEffect(() => {

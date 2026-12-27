@@ -316,22 +316,29 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
               <div
                 key={entry.id}
                 className="tempo-settings-row"
-                style={{ padding: "12px 14px" }}
-                role="button"
-                tabIndex={0}
-                onClick={async () => {
-                  await select(entry.id);
-                  navigate("/timetable");
-                }}
-                onKeyDown={async (e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
+                style={{ cursor: "default", padding: "12px 14px" }}
+              >
+                <button
+                  type="button"
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    color: "inherit",
+                    font: "inherit",
+                    textAlign: "left",
+                    cursor: "pointer",
+                    padding: 0,
+                    flex: 1,
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    minWidth: 0,
+                  }}
+                  onClick={async () => {
                     await select(entry.id);
                     navigate("/timetable");
-                  }
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                  }}
+                >
                   <span
                     className="tempo-avatar-circle"
                     style={{ width: 38, height: 38, fontSize: 15, marginLeft: 0, border: "none", background: avatarPastelColour(name) }}
@@ -344,7 +351,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                       {strippedTitle} · {viaLink ? t("ws_friends_via_link") : t("ws_friends_from_file")}
                     </div>
                   </div>
-                </div>
+                </button>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                   {accountId && vaultKey && (
                     <button
@@ -768,21 +775,29 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                 <div
                   key={f.accountId}
                   className="tempo-settings-row"
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => {
-                    setConfirmRemove(false);
-                    setSelectedDetail({ kind: "friend", item: f });
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
+                  style={{ cursor: "default" }}
+                >
+                  <button
+                    type="button"
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: "inherit",
+                      font: "inherit",
+                      textAlign: "left",
+                      cursor: "pointer",
+                      padding: 0,
+                      flex: 1,
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 12,
+                      minWidth: 0,
+                    }}
+                    onClick={() => {
                       setConfirmRemove(false);
                       setSelectedDetail({ kind: "friend", item: f });
-                    }
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
+                    }}
+                  >
                     <span
                       className="tempo-avatar-circle"
                       style={{ width: 38, height: 38, fontSize: 15, marginLeft: 0, border: "none", background: avatarPastelColour(name) }}
@@ -801,7 +816,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                         {status.text}
                       </div>
                     </div>
-                  </div>
+                  </button>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
                     <button
                       type="button"

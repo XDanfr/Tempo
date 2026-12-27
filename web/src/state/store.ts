@@ -4,6 +4,7 @@ import {
   addTimetableToCollection,
   Appearance,
   ChangeHistory,
+  createCollection,
   deepEqual,
   isReadOnlyTimetable,
   newTimetableForCollection,
@@ -32,6 +33,7 @@ interface TempoStoreState {
   demoMode: boolean;
   demoVariant: DemoVariant | null;
   collection: TimetableCollection | null;
+  localEditRevision: number;
   error: string | null;
   feedback: Feedback | null;
   canUndo: boolean;
@@ -47,6 +49,7 @@ interface TempoStoreState {
 
   init: () => Promise<void>;
   refreshFromDb: () => Promise<void>;
+  resetLocalState: () => void;
   update: (label: string | null, transform: (t: Timetable) => Timetable) => Promise<void>;
   select: (id: string) => Promise<void>;
   create: (name: string) => Promise<void>;
@@ -97,8 +100,9 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
         const afterSnap = transform(beforeSnap);
         validateCollection(afterSnap);
         const changed = history.record(beforeSnap, afterSnap, label);
-        set({
+        set((state) => ({
           collection: afterSnap,
+          localEditRevision: changed ? state.localEditRevision + 1 : state.localEditRevision,
           canUndo: history.canUndo,
           canRedo: history.canRedo,
           undoLabel: history.undoLabel,
@@ -106,8 +110,8 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
           feedback:
             changed && label !== null
               ? { kind: "changed", id: ++feedbackCounter, label, revision: history.revision }
-              : get().feedback,
-        });
+              : state.feedback,
+        }));
         return;
       }
       let beforeSnap: TimetableCollection | null = null;
@@ -116,8 +120,9 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
         return transform(prev);
       });
       const changed = beforeSnap ? history.record(beforeSnap, afterSnap, label) : false;
-      set({
+      set((state) => ({
         collection: afterSnap,
+        localEditRevision: changed ? state.localEditRevision + 1 : state.localEditRevision,
         canUndo: history.canUndo,
         canRedo: history.canRedo,
         undoLabel: history.undoLabel,
@@ -125,8 +130,8 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
         feedback:
           changed && label !== null
             ? { kind: "changed", id: ++feedbackCounter, label, revision: history.revision }
-            : get().feedback,
-      });
+            : state.feedback,
+      }));
     } catch (e) {
       set({ error: e instanceof Error ? e.message : "Could not save this change. Try again." });
     }
@@ -137,6 +142,7 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
     demoMode: false,
     demoVariant: null,
     collection: null,
+    localEditRevision: 0,
     error: null,
     feedback: null,
     canUndo: false,
@@ -203,9 +209,25 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
           undoLabel: history.undoLabel,
           redoLabel: history.redoLabel,
         });
-      } else {
-        set({ collection: col });
       }
+    },
+
+    resetLocalState() {
+      history.clear();
+      set((state) => ({
+        collection: state.ready ? createCollection() : null,
+        localEditRevision: 0,
+        error: null,
+        feedback: null,
+        canUndo: false,
+        canRedo: false,
+        undoLabel: null,
+        redoLabel: null,
+        showTimetables: false,
+        showProgress: false,
+        showImageExport: false,
+        immersiveThread: false,
+      }));
     },
 
     async update(label, transform) {
@@ -325,8 +347,9 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
         }
         if (!applied) return;
         recordAchievementEvent("SECOND_THOUGHTS");
-        set({
+        set((state) => ({
           collection: afterSnap,
+          localEditRevision: state.localEditRevision + 1,
           canUndo: history.canUndo,
           canRedo: history.canRedo,
           undoLabel: history.undoLabel,
@@ -337,7 +360,7 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
             label: label ?? "last change",
             revision: history.revision,
           },
-        });
+        }));
       } catch (e) {
         set({ error: e instanceof Error ? e.message : "Could not undo this change. Try again." });
       }
@@ -366,8 +389,9 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
           afterSnap = await updateCollectionAtomic(applyRedo);
         }
         if (!applied) return;
-        set({
+        set((state) => ({
           collection: afterSnap,
+          localEditRevision: state.localEditRevision + 1,
           canUndo: history.canUndo,
           canRedo: history.canRedo,
           undoLabel: history.undoLabel,
@@ -378,7 +402,7 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
             label: label ?? "Redid last change",
             revision: history.revision,
           },
-        });
+        }));
       } catch (e) {
         set({ error: e instanceof Error ? e.message : "Could not redo this change. Try again." });
       }

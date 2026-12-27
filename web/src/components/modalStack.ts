@@ -64,6 +64,11 @@ export function unregisterEscapeHandler(id: symbol): void {
   }
 }
 
+export function isTopModal(id: symbol): boolean {
+  const top = escapeStack[escapeStack.length - 1];
+  return top?.id === id;
+}
+
 export function resetModalStackForTests(): void {
   escapeStack.length = 0;
   detachKeydownListener();

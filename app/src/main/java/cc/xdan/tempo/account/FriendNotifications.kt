@@ -25,10 +25,22 @@ import java.util.concurrent.TimeUnit
  */
 object FriendNotifications {
     private const val CHANNEL_ID = "friend-requests"
-    private const val WORK_NAME = "tempo-friend-requests"
+    internal const val WORK_NAME = "tempo-friend-requests"
     private const val NOTIFICATION_ID = 4200
+    internal const val POLL_INTERVAL_MINUTES = 60L
+    internal const val POLL_FLEX_MINUTES = 15L
 
     fun prefs(context: Context) = context.getSharedPreferences("friend-notifications", Context.MODE_PRIVATE)
+
+    internal fun buildWorkRequest() =
+        PeriodicWorkRequestBuilder<FriendRequestWorker>(
+            POLL_INTERVAL_MINUTES,
+            TimeUnit.MINUTES,
+            POLL_FLEX_MINUTES,
+            TimeUnit.MINUTES,
+        )
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
 
     fun ensureScheduled(context: Context) {
         if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return
@@ -37,10 +49,8 @@ object FriendNotifications {
             if (AccountStore.current(context)?.vaultKey != null) {
                 work.enqueueUniquePeriodicWork(
                     WORK_NAME,
-                    ExistingPeriodicWorkPolicy.KEEP,
-                    PeriodicWorkRequestBuilder<FriendRequestWorker>(15, TimeUnit.MINUTES)
-                        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                        .build(),
+                    ExistingPeriodicWorkPolicy.UPDATE,
+                    buildWorkRequest(),
                 )
             } else {
                 work.cancelUniqueWork(WORK_NAME)

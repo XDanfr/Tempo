@@ -252,6 +252,7 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
           <span id={iconLabelId} className="tempo-field-label">{t("library_icon_label", { name: formatIconName(icon) })}</span>
           <input
             className="tempo-input"
+            aria-label={t("library_search_icons")}
             placeholder={t("library_search_icons")}
             value={iconQuery}
             onChange={(e) => setIconQuery(e.target.value)}

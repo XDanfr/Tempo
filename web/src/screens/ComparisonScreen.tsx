@@ -157,6 +157,7 @@ export function ComparisonScreen({ navigate: _navigate }: { navigate: (to: strin
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", gap: 10, alignItems: "center" }}>
           <input
             type="date"
+            aria-label={t("wh_date")}
             className="tempo-input"
             style={{ width: "auto" }}
             value={dateIso}

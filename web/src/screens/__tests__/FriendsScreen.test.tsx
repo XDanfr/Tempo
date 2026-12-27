@@ -229,4 +229,53 @@ describe("screens/FriendsScreen", () => {
       );
     });
   });
+
+  it("activates Star and Ping buttons with Enter/Space without opening the friend detail modal", async () => {
+    seedCollection();
+    useAccountStore.setState({
+      accountId: "acc-me",
+      vaultKey: "vk-me",
+      accountReady: true,
+    });
+    vi.spyOn(socialSvc, "fetchFriends").mockResolvedValue({
+      friends: [
+        {
+          accountId: "acc-alex",
+          profile: { name: "Alex", level: 2, achievements: 3 },
+          handle: "alex",
+          displayName: "Alex",
+          identityPub: null,
+        },
+      ],
+      incoming: [],
+      outgoing: [],
+    });
+    vi.spyOn(socialSvc, "fetchGroups").mockResolvedValue([]);
+    vi.spyOn(socialSvc, "getMyHandle").mockResolvedValue({ handle: "dan", displayName: "Dan" });
+    vi.spyOn(socialSvc, "syncFriendAndGroupTimetables").mockResolvedValue({ failures: [] });
+
+    const onOpenThread = vi.fn();
+    const user = userEvent.setup();
+
+    render(<FriendsScreen navigate={vi.fn()} onOpenThread={onOpenThread} />);
+
+    const starBtn = await screen.findByRole("button", { name: "Star Alex" });
+    starBtn.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Unstar Alex" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Alex" })).not.toBeInTheDocument();
+
+    const pingBtn = screen.getByRole("button", { name: "Ping Alex" });
+    pingBtn.focus();
+    await user.keyboard(" ");
+    expect(onOpenThread).toHaveBeenCalledWith("dm:acc-alex:acc-me");
+    expect(screen.queryByRole("dialog", { name: "Alex" })).not.toBeInTheDocument();
+
+    // Activating the main row button still opens the friend detail modal
+    const friendRowBtn = screen.getByText("Alex").closest("button") as HTMLButtonElement;
+    expect(friendRowBtn).toBeTruthy();
+    friendRowBtn.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("dialog", { name: "Alex" })).toBeInTheDocument();
+  });
 });

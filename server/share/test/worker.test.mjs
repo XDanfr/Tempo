@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import worker from "../src/index.js";
+import worker, { b64url as workerB64url } from "../src/index.js";
 
 const SCHEMA = fs.readFileSync(path.resolve(import.meta.dirname, "../schema.sql"), "utf8");
 const ORIGIN = "https://tempo.xdan.cc";
@@ -2013,6 +2013,317 @@ test("Chat composite cursor (afterId), vault rev bounds, share PUT RETURNING rev
   ]) {
     assert.ok(indexNames.has(expected), `missing index ${expected}`);
   }
+});
+
+test("#147: b64url encodes >100KB arrays without call-stack overflow and readJson rejects oversized/malformed JSON", async () => {
+  // Large byte array (>100KB) that would throw RangeError with String.fromCharCode(...bytes)
+  const big = new Uint8Array(150 * 1024);
+  for (let i = 0; i < big.length; i++) big[i] = (i * 31) & 0xff;
+  const encoded = workerB64url(big);
+  assert.equal(encoded, Buffer.from(big).toString("base64url"));
+
+  const { env } = makeEnv();
+  const user = await registerUser(env, "203.0.113.170");
+
+  // Oversized JSON with explicit content-length -> 413
+  const oversizedPayload = JSON.stringify({ handle: "a".repeat(8 * 1024) });
+  const r1 = await worker.fetch(new Request("https://tempo.xdan.cc/api/handles/me", {
+    method: "PUT",
+    headers: {
+      "cf-connecting-ip": "203.0.113.170",
+      "x-tempo-session": user.session,
+      "content-type": "application/json",
+      "content-length": String(Buffer.byteLength(oversizedPayload)),
+    },
+    body: oversizedPayload,
+  }), env);
+  assert.equal(r1.status, 413);
+
+  // Oversized JSON without content-length (streamed body > 64KB on /api/auth/register) -> 413
+  const bigStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode('{"padding":"'));
+      controller.enqueue(new Uint8Array(70 * 1024).fill(0x61));
+      controller.enqueue(new TextEncoder().encode('"}'));
+      controller.close();
+    },
+  });
+  const r2 = await worker.fetch(new Request("https://tempo.xdan.cc/api/auth/register", {
+    method: "POST",
+    headers: { "cf-connecting-ip": "203.0.113.171", "content-type": "application/json" },
+    body: bigStream,
+    duplex: "half",
+  }), env);
+  assert.equal(r2.status, 413);
+
+  // Malformed JSON -> 400
+  const r3 = await worker.fetch(new Request("https://tempo.xdan.cc/api/handles/me", {
+    method: "PUT",
+    headers: {
+      "cf-connecting-ip": "203.0.113.170",
+      "x-tempo-session": user.session,
+      "content-type": "application/json",
+    },
+    body: "{not-json",
+  }), env);
+  assert.equal(r3.status, 400);
+});
+
+test("#147: POST /api/key-wraps batches auth queries and upserts instead of N+1 sequential queries", async () => {
+  const { env, sqlite } = makeEnv();
+  const sender = await registerUser(env, "203.0.113.172");
+  const friends = [];
+  for (let i = 0; i < 10; i++) {
+    const f = await registerUser(env, `203.0.113.${173 + i}`);
+    sqlite.prepare("INSERT INTO friendships (account_id, friend_id, created_at) VALUES (?, ?, ?)").run(sender.accountId, f.accountId, Date.now());
+    sqlite.prepare("INSERT INTO friendships (account_id, friend_id, created_at) VALUES (?, ?, ?)").run(f.accountId, sender.accountId, Date.now());
+    friends.push(f);
+  }
+  const stranger = await registerUser(env, "203.0.113.185");
+  const g1 = await makeGroup(env, sender, [friends[0], friends[1], friends[2]]);
+  const g2 = await makeGroup(env, sender, [friends[3], friends[4]]);
+
+  const wraps = [
+    ...friends.map((f, i) => ({ toAccount: f.accountId, kind: "profile-key", blob: sealedBlob(i + 1) })),
+    { toAccount: stranger.accountId, kind: "profile-key", blob: sealedBlob(20) },
+    { toAccount: friends[0].accountId, kind: "group-key", contextId: g1.id, blob: sealedBlob(21) },
+    { toAccount: friends[1].accountId, kind: "group-key", contextId: g1.id, blob: sealedBlob(22) },
+    { toAccount: friends[2].accountId, kind: "group-key", contextId: g1.id, blob: sealedBlob(23) },
+    { toAccount: friends[3].accountId, kind: "group-key", contextId: g2.id, blob: sealedBlob(24) },
+    { toAccount: friends[4].accountId, kind: "group-key", contextId: g2.id, blob: sealedBlob(25) },
+    { toAccount: stranger.accountId, kind: "group-key", contextId: g1.id, blob: sealedBlob(26) },
+    { toAccount: friends[0].accountId, kind: "bad-kind", blob: sealedBlob(27) },
+  ];
+
+  // Count actual DB executions (first/all/run/batch) during the 18-wrap request
+  let dbCalls = 0;
+  let batchCalls = 0;
+  const origPrepare = env.DB.prepare;
+  const origBatch = env.DB.batch.bind(env.DB);
+  env.DB.prepare = (sql) => {
+    const stmt = origPrepare.call(env.DB, sql);
+    const wrapStmt = (s) => {
+      const origBind = s.bind.bind(s);
+      const origFirst = s.first.bind(s);
+      const origAll = s.all.bind(s);
+      const origRun = s.run.bind(s);
+      s.bind = (...p) => wrapStmt(origBind(...p));
+      s.first = (...p) => { dbCalls++; return origFirst(...p); };
+      s.all = (...p) => { dbCalls++; return origAll(...p); };
+      s.run = (...p) => { dbCalls++; return origRun(...p); };
+      return s;
+    };
+    return wrapStmt(stmt);
+  };
+  env.DB.batch = async (stmts) => {
+    batchCalls++;
+    return origBatch(stmts);
+  };
+
+  const res = await req(env, "POST", "/api/key-wraps", { session: sender.session, body: { wraps }, ip: "203.0.113.172" });
+  assert.equal(res.status, 200);
+  const { results } = await res.json();
+  assert.equal(results.length, 18);
+  assert.equal(results.filter((r) => r.accepted).length, 15);
+  assert.equal(results[10].error, "not_friends");
+  assert.equal(results[16].error, "not_group_members");
+  assert.equal(results[17].error, "invalid_kind");
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM key_wraps").get().n, 15);
+  // 1 session lookup + 2 rateLimit calls (SELECT + INSERT) + 1 friends SELECT + 1 groups SELECT = 5 direct calls,
+  // plus 1 batch call for all 15 upserts (the mock batch internally calls run() on each statement, so verify batchCalls === 1
+  // and total non-batch calls <= 6).
+  assert.equal(batchCalls, 1);
+  assert.ok(dbCalls - 15 <= 6, `expected <= 6 non-batch DB queries, got ${dbCalls - 15}`);
+});
+
+test("#152: read endpoints, 304 responses, 429 responses, and guarded sessionInfo consume 0 unnecessary D1 writes", async () => {
+  const { env, sqlite } = makeEnv();
+  const user = await registerUser(env, "203.0.113.190");
+  await setHandle(env, user, "reader_1", "Reader");
+  const share = await (await req(env, "POST", "/api/t", { body: new Uint8Array([1, 2, 3]), session: user.session, ip: "203.0.113.190" })).json();
+  const group = await makeGroup(env, user);
+  await req(env, "POST", `/api/chat/${group.id}`, { session: user.session, body: { bodyBlob: b64url(new Uint8Array([4, 5])) }, ip: "203.0.113.190" });
+
+  // Track D1 write statements (INSERT/UPDATE/DELETE)
+  const writes = [];
+  const origPrepare = env.DB.prepare;
+  env.DB.prepare = (sql) => {
+    const stmt = origPrepare.call(env.DB, sql);
+    const wrapStmt = (s) => {
+      const origBind = s.bind.bind(s);
+      const origFirst = s.first.bind(s);
+      const origRun = s.run.bind(s);
+      const recordIfWrite = () => {
+        if (/^\s*(INSERT|UPDATE|DELETE)\b/i.test(sql)) writes.push(sql.trim().split(/\s+/).slice(0, 3).join(" "));
+      };
+      s.bind = (...p) => wrapStmt(origBind(...p));
+      s.first = (...p) => { recordIfWrite(); return origFirst(...p); };
+      s.run = (...p) => { recordIfWrite(); return origRun(...p); };
+      return s;
+    };
+    return wrapStmt(stmt);
+  };
+
+  // All pure read endpoints must produce 0 D1 writes
+  assert.equal((await req(env, "GET", "/api/friends", { session: user.session, ip: "203.0.113.191" })).status, 200);
+  assert.equal((await req(env, "GET", "/api/groups", { session: user.session, ip: "203.0.113.191" })).status, 200);
+  assert.equal((await req(env, "GET", "/api/key-wraps", { session: user.session, ip: "203.0.113.191" })).status, 200);
+  assert.equal((await req(env, "GET", "/api/handles/reader_1", { session: user.session, ip: "203.0.113.191" })).status, 200);
+  assert.equal((await req(env, "GET", "/@reader_1", { ip: "203.0.113.191" })).status, 200);
+
+  const shareGet = await req(env, "GET", `/api/t/${share.id}`, { ip: "203.0.113.191" });
+  assert.equal(shareGet.status, 200);
+  const shareEtag = shareGet.headers.get("etag");
+  const chatGet = await req(env, "GET", `/api/chat/${group.id}`, { session: user.session, ip: "203.0.113.191" });
+  assert.equal(chatGet.status, 200);
+  const chatEtag = chatGet.headers.get("etag");
+
+  // 304 on share and chat must return 304 and do 0 D1 writes (even beyond rate limit count)
+  for (let i = 0; i < 130; i++) {
+    const rShare304 = await req(env, "GET", `/api/t/${share.id}`, { headers: { "if-none-match": shareEtag }, ip: "203.0.113.191" });
+    assert.equal(rShare304.status, 304);
+    const rChat304 = await req(env, "GET", `/api/chat/${group.id}`, { session: user.session, headers: { "if-none-match": chatEtag }, ip: "203.0.113.191" });
+    assert.equal(rChat304.status, 304);
+  }
+  assert.deepEqual(writes, [], `expected 0 D1 writes on read/304 endpoints, got: ${writes.join(", ")}`);
+
+  // D1-backed mutating rateLimit: once limited (429), subsequent 429s must produce 0 D1 writes
+  for (let i = 0; i < 20; i++) {
+    const r = await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.192" });
+    assert.equal(r.status, 200);
+  }
+  writes.length = 0;
+  for (let i = 0; i < 5; i++) {
+    const blocked = await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.192" });
+    assert.equal(blocked.status, 429);
+  }
+  assert.deepEqual(writes, [], `expected 0 D1 writes on 429 responses, got: ${writes.join(", ")}`);
+
+  // sessionInfo() last_used_at update is guarded by AND (last_used_at IS NULL OR last_used_at < ?)
+  sqlite.prepare("UPDATE sessions SET last_used_at = ? WHERE account_id = ?").run(Date.now() - 4_000_000, user.accountId);
+  writes.length = 0;
+  assert.equal((await req(env, "GET", "/api/me", { session: user.session, ip: "203.0.113.191" })).status, 200);
+  assert.equal(writes.length, 1);
+  // Immediate second request does 0 writes
+  writes.length = 0;
+  assert.equal((await req(env, "GET", "/api/me", { session: user.session, ip: "203.0.113.191" })).status, 200);
+  assert.equal(writes.length, 0);
+});
+
+test("#127: scheduled() prunes stale friend_requests (>90 days) while keeping recent ones", async () => {
+  const { env, sqlite } = makeEnv();
+  const u1 = await registerUser(env, "203.0.113.195");
+  const u2 = await registerUser(env, "203.0.113.196");
+  const u3 = await registerUser(env, "203.0.113.197");
+  const now = Date.now();
+  const DAY = 86_400_000;
+
+  sqlite.prepare("INSERT INTO friend_requests (id, from_account, to_account, payload, created_at) VALUES (?, ?, ?, '', ?)")
+    .run("stale_req_1", u1.accountId, u2.accountId, now - 91 * DAY);
+  sqlite.prepare("INSERT INTO friend_requests (id, from_account, to_account, payload, created_at) VALUES (?, ?, ?, '', ?)")
+    .run("fresh_req_1", u1.accountId, u3.accountId, now - 10 * DAY);
+
+  await worker.scheduled({}, env);
+
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM friend_requests WHERE id = 'stale_req_1'").get().n, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM friend_requests WHERE id = 'fresh_req_1'").get().n, 1);
+});
+
+test("#127: per-account caps bound shares, groups, passkeys, invites, sessions, and chat messages per thread", async () => {
+  const { env, sqlite } = makeEnv();
+  const user = await registerUser(env, "203.0.113.200");
+  const now = Date.now();
+
+  // 1. Active shares cap (50 per account; unauth still works)
+  for (let i = 0; i < 50; i++) {
+    sqlite.prepare(
+      "INSERT INTO shares (id, rev, body, size, owner_hash, created_at, updated_at, expires_at, account_id) VALUES (?, 1, ?, 1, 'h', ?, ?, ?, ?)"
+    ).run(`share_cap_${String(i).padStart(12, "0")}`, new Uint8Array([1]), now, now, now + 86_400_000, user.accountId);
+  }
+  const share51 = await req(env, "POST", "/api/t", { body: new Uint8Array([1, 2]), session: user.session, ip: "203.0.113.200" });
+  assert.equal(share51.status, 409);
+  const unauthShare = await req(env, "POST", "/api/t", { body: new Uint8Array([1, 2]), ip: "203.0.113.201" });
+  assert.equal(unauthShare.status, 201);
+
+  // 2. Owned groups cap (30 per account)
+  for (let i = 0; i < 30; i++) {
+    const gid = `group_cap_${String(i).padStart(12, "0")}`;
+    sqlite.prepare("INSERT INTO groups (id, owner_id, name_blob, rev, created_at, invite_token) VALUES (?, ?, ?, 1, ?, ?)")
+      .run(gid, user.accountId, new Uint8Array([1]), now, `tok_${String(i).padStart(18, "0")}`);
+    sqlite.prepare("INSERT INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, ?, ?)")
+      .run(gid, user.accountId, new Uint8Array([2]), now);
+  }
+  const group31 = await req(env, "POST", "/api/groups", {
+    session: user.session,
+    ip: "203.0.113.200",
+    body: { nameBlob: b64url(new Uint8Array([1])), entryBlob: b64url(new Uint8Array([2])) },
+  });
+  assert.equal(group31.status, 409);
+
+  // 3. Passkeys cap (20 per account; user already has 1 from registration)
+  for (let i = 0; i < 19; i++) {
+    sqlite.prepare("INSERT INTO passkeys (id, account_id, public_key, alg, sign_count, created_at) VALUES (?, ?, '{}', -7, 0, ?)")
+      .run(`pk_cap_${String(i).padStart(15, "0")}`, user.accountId, now + i);
+  }
+  const cPk = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "add-passkey" }, session: user.session, ip: "203.0.113.200" })).json();
+  const extraPk = await makePasskey();
+  const pk21 = await req(env, "POST", "/api/me/passkeys", {
+    session: user.session,
+    ip: "203.0.113.200",
+    body: { challengeId: cPk.challengeId, response: await buildRegistration(extraPk, cPk.challenge) },
+  });
+  assert.equal(pk21.status, 409);
+
+  // 4. Active invites cap (20 per account)
+  for (let i = 0; i < 20; i++) {
+    sqlite.prepare("INSERT INTO invites (id, account_id, expires_at) VALUES (?, ?, ?)")
+      .run(`inv_cap_${String(i).padStart(14, "0")}`, user.accountId, now + 86_400_000);
+  }
+  const inv21 = await req(env, "POST", "/api/friends/invite", { session: user.session, ip: "203.0.113.200" });
+  assert.equal(inv21.status, 409);
+
+  // 5. Active sessions cap (10 per account): logging in prunes oldest sessions and keeps newest
+  sqlite.prepare("UPDATE sessions SET last_used_at = ? WHERE account_id = ?").run(now - 50_000, user.accountId);
+  for (let i = 0; i < 9; i++) {
+    sqlite.prepare(
+      "INSERT INTO sessions (token_hash, account_id, expires_at, id, device_name, created_at, last_used_at) VALUES (?, ?, ?, ?, 'Dev', ?, ?)"
+    ).run(`sess_hash_${i}`, user.accountId, now + 86_400_000, `sess_id_${i}`, now - 40_000 + i * 1000, now - 40_000 + i * 1000);
+  }
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE account_id = ?").get(user.accountId).n, 10);
+  const cLogin = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.200" })).json();
+  const lRes = await req(env, "POST", "/api/auth/login", {
+    ip: "203.0.113.200",
+    body: {
+      challengeId: cLogin.challengeId,
+      credentialId: user.passkey.credIdB64,
+      response: await buildAssertion(user.passkey, cLogin.challenge, { signCount: 2 }),
+      deviceName: "Newest Device",
+    },
+  });
+  assert.equal(lRes.status, 200);
+  const newest = await lRes.json();
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM sessions WHERE account_id = ?").get(user.accountId).n, 10);
+  // Oldest original session was pruned, newest session is valid
+  assert.equal((await req(env, "GET", "/api/me", { session: user.session, ip: "203.0.113.200" })).status, 401);
+  assert.equal((await req(env, "GET", "/api/me", { session: newest.session, ip: "203.0.113.200" })).status, 200);
+
+  // 6. Chat messages cap (500 per thread): 501st message prunes the oldest row
+  const threadId = `group_cap_${String(0).padStart(12, "0")}`;
+  for (let i = 0; i < 500; i++) {
+    sqlite.prepare(
+      "INSERT INTO messages (id, thread_id, sender_id, body_blob, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
+    ).run(`msg_${String(i).padStart(18, "0")}`, threadId, user.accountId, new Uint8Array([1]), now - 600_000 + i, now + 86_400_000);
+  }
+  const msg501 = await req(env, "POST", `/api/chat/${threadId}`, {
+    session: newest.session,
+    ip: "203.0.113.200",
+    body: { bodyBlob: b64url(new Uint8Array([9, 9])) },
+  });
+  assert.equal(msg501.status, 201);
+  const { id: newMsgId } = await msg501.json();
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM messages WHERE thread_id = ?").get(threadId).n, 500);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM messages WHERE id = ?").get(`msg_${String(0).padStart(18, "0")}`).n, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM messages WHERE id = ?").get(newMsgId).n, 1);
 });
 
 

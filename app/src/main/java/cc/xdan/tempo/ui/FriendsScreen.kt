@@ -235,12 +235,12 @@ fun FriendsScreen(
         if (timetable.progress == ProgressMode.STREAKS) Progress.summary(timetable, TempoClock.localDate()).level else 1
     }
 
-    suspend fun loadSocial(signedIn: SignedIn) {
-        runCatching { SocialCache.refresh(context, signedIn, profileName) }
+    suspend fun loadSocial(signedIn: SignedIn, forceKeyExchange: Boolean = false) {
+        runCatching { SocialCache.refresh(context, signedIn, profileName, forceKeyExchange = forceKeyExchange) }
             .onSuccess { refreshed ->
                 error = null
                 FriendNotifications.markSeen(context, refreshed.friends.incoming)
-                runCatching { ChatClient.refreshAll(context, signedIn, refreshed) }
+                runCatching { ChatClient.refreshAll(context, signedIn, refreshed, hydrate = true) }
             }
             .onFailure {
                 if (it.message == "Signed out") AccountStore.clear(context)
@@ -266,7 +266,7 @@ fun FriendsScreen(
             busy = true
             try { loadSocial(signedIn) } finally { busy = false }
         } else {
-            scope.launch { runCatching { ChatClient.refreshAll(context, signedIn, existing) } }
+            scope.launch { runCatching { ChatClient.refreshAll(context, signedIn, existing, hydrate = true) } }
         }
     }
 
@@ -282,7 +282,7 @@ fun FriendsScreen(
         scope.launch {
             try {
                 action()
-                account?.takeIf { it.vaultKey != null }?.let { loadSocial(it) }
+                account?.takeIf { it.vaultKey != null }?.let { loadSocial(it, forceKeyExchange = true) }
             } catch (e: Exception) {
                 error = e.message
             } finally {
@@ -1101,7 +1101,7 @@ fun FriendsScreen(
                         onChanged = {
                             scope.launch {
                                 busy = true
-                                try { loadSocial(account) } finally { busy = false }
+                                try { loadSocial(account, forceKeyExchange = true) } finally { busy = false }
                             }
                         },
                     )
@@ -1285,7 +1285,7 @@ fun FriendsScreen(
             onGroupChanged = {
                 scope.launch {
                     busy = true
-                    try { loadSocial(account) } finally { busy = false }
+                    try { loadSocial(account, forceKeyExchange = true) } finally { busy = false }
                 }
             },
             asDialog = false,

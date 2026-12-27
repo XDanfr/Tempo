@@ -51,7 +51,7 @@ fun rememberAccountFlow(name: String, signedIn: (SignedIn) -> Unit = {}): Accoun
         AccountStore.save(context, result.account); flow.account = result.account
         // Publish the identity key now the vault is unlocked (never from the
         // blocked/locked state above); fire-and-forget, old-server tolerant.
-        Accounts.publishIdentity(result.account)
+        Accounts.publishIdentity(result.account, context)
         runCatching { CloudSync.sync(context) }
         val code = result.recoveryCode
         if (code != null) {

@@ -4,11 +4,27 @@ const MAX_VAULT = 1024 * 1024;
 const DAY = 86_400_000;
 const LIFETIME = 180 * DAY;
 const TOMBSTONE = 30 * DAY;
+const FRIEND_REQUEST_TTL = 90 * DAY;
+const SESSION_LAST_USED_STEP_MS = 3_600_000;
+const MAX_SHARES_PER_ACCOUNT = 50;
+const MAX_GROUPS_PER_ACCOUNT = 30;
+const MAX_PASSKEYS_PER_ACCOUNT = 20;
+const MAX_INVITES_PER_ACCOUNT = 20;
+const MAX_SESSIONS_PER_ACCOUNT = 10;
+const MAX_MESSAGES_PER_THREAD = 500;
 const ID = /^[A-Za-z0-9_-]{22}$/;
 const HANDLE = /^[a-z0-9_]{3,24}$/;
 const cleanHandle = (raw) => (typeof raw === "string" ? raw.trim().replace(/^@+/, "").toLowerCase() : "");
 
-const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+export function b64url(bytes) {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let binary = "";
+  const CHUNK = 8192;
+  for (let i = 0; i < view.length; i += CHUNK) {
+    binary += String.fromCharCode.apply(null, view.subarray(i, i + CHUNK));
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
 const random = (n) => b64url(crypto.getRandomValues(new Uint8Array(n)));
 async function sha256(text) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -30,11 +46,19 @@ async function clientIpHash(request) {
   return (await sha256(ip)).slice(0, 16);
 }
 
-/** Fixed-window atomic rate limiter backed by D1. */
+/** Fixed-window atomic rate limiter backed by D1 (mutating/auth endpoints). Reads first so 429s consume 0 D1 writes. */
 async function rateLimit(env, scope, key, limit, windowMs) {
   const now = Date.now();
-  const resetAt = now + windowMs;
   const fullKey = `${scope}:${key}`;
+  const existing = await env.DB.prepare(
+    "SELECT count, reset_at FROM rate_limits WHERE key = ?"
+  ).bind(fullKey).first();
+  if (existing && existing.reset_at > now && existing.count >= limit) {
+    const retryAfter = Math.max(1, Math.ceil((existing.reset_at - now) / 1000));
+    logEvent("warn", "rate_limit", { scope, status: 429, retryAfter });
+    return problem(429, "Too many requests. Try again shortly.", { "retry-after": String(retryAfter) });
+  }
+  const resetAt = now + windowMs;
   const row = await env.DB.prepare(
     `INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)
      ON CONFLICT(key) DO UPDATE SET
@@ -50,11 +74,85 @@ async function rateLimit(env, scope, key, limit, windowMs) {
   return null;
 }
 
-async function readBody(request) {
+const READ_RATE_LIMITS = new Map();
+const MAX_READ_RATE_LIMIT_KEYS = 4096;
+
+/** Lightweight in-isolate fixed-window limiter for read endpoints (0 D1 reads/writes). */
+function readRateLimit(scope, key, limit, windowMs) {
+  const now = Date.now();
+  const fullKey = `${scope}:${key}`;
+  let entry = READ_RATE_LIMITS.get(fullKey);
+  if (!entry || entry.resetAt <= now) {
+    if (READ_RATE_LIMITS.size >= MAX_READ_RATE_LIMIT_KEYS) {
+      for (const [k, v] of READ_RATE_LIMITS) {
+        if (v.resetAt <= now) READ_RATE_LIMITS.delete(k);
+        if (READ_RATE_LIMITS.size < MAX_READ_RATE_LIMIT_KEYS) break;
+      }
+      if (READ_RATE_LIMITS.size >= MAX_READ_RATE_LIMIT_KEYS) {
+        READ_RATE_LIMITS.delete(READ_RATE_LIMITS.keys().next().value);
+      }
+    }
+    READ_RATE_LIMITS.set(fullKey, { count: 1, resetAt: now + windowMs });
+    return null;
+  }
+  if (entry.count >= limit) {
+    const retryAfter = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+    logEvent("warn", "rate_limit", { scope, status: 429, retryAfter });
+    return problem(429, "Too many requests. Try again shortly.", { "retry-after": String(retryAfter) });
+  }
+  entry.count += 1;
+  return null;
+}
+
+async function readBytes(request, maxBytes) {
   const length = Number(request.headers.get("content-length") || 0);
-  if (length > MAX_BODY) return null;
-  const body = new Uint8Array(await request.arrayBuffer());
-  return body.length > 0 && body.length <= MAX_BODY ? body : null;
+  if (Number.isFinite(length) && length > maxBytes) return { tooLarge: true, bytes: null };
+  if (!request.body) return { tooLarge: false, bytes: new Uint8Array(0) };
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        return { tooLarge: true, bytes: null };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { tooLarge: false, bytes };
+}
+
+async function readBody(request, maxBytes = MAX_BODY) {
+  const { tooLarge, bytes } = await readBytes(request, maxBytes);
+  if (tooLarge || !bytes || bytes.length === 0 || bytes.length > maxBytes) return null;
+  return bytes;
+}
+
+async function readJson(request, maxBytes = MAX_BODY) {
+  const { tooLarge, bytes } = await readBytes(request, maxBytes);
+  if (tooLarge) return { data: null, error: problem(413, "Request body too large") };
+  if (!bytes || bytes.length === 0) return { data: {}, error: null };
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(bytes));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { data: null, error: problem(400, "Invalid JSON body") };
+    }
+    return { data: parsed, error: null };
+  } catch {
+    return { data: null, error: problem(400, "Invalid JSON body") };
+  }
 }
 
 async function owner(env, request, id) {
@@ -265,6 +363,17 @@ async function newSession(env, accountId, deviceName = "Unknown device") {
     env.DB.prepare(
       "INSERT INTO sessions (token_hash, account_id, expires_at, id, device_name, created_at, last_used_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
     ).bind(tokenHash, accountId, now + SESSION_LIFETIME, sessionId, cleanDeviceName(deviceName), now, now),
+    env.DB.prepare(
+      `DELETE FROM sessions
+       WHERE account_id = ?
+         AND token_hash != ?
+         AND token_hash NOT IN (
+           SELECT token_hash FROM sessions
+           WHERE account_id = ? AND token_hash != ?
+           ORDER BY COALESCE(last_used_at, created_at, 0) DESC, COALESCE(created_at, 0) DESC, token_hash DESC
+           LIMIT ?
+         )`
+    ).bind(accountId, tokenHash, accountId, tokenHash, MAX_SESSIONS_PER_ACCOUNT - 1),
   ]);
   return token;
 }
@@ -290,8 +399,10 @@ async function sessionInfo(env, request) {
     await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(row.token_hash).run();
     return null;
   }
-  if (now - (row.last_used_at || 0) > 3_600_000) {
-    await env.DB.prepare("UPDATE sessions SET last_used_at = ? WHERE token_hash = ?").bind(now, row.token_hash).run();
+  if (!row.last_used_at || now - row.last_used_at > SESSION_LAST_USED_STEP_MS) {
+    await env.DB.prepare(
+      "UPDATE sessions SET last_used_at = ? WHERE token_hash = ? AND (last_used_at IS NULL OR last_used_at < ?)"
+    ).bind(now, row.token_hash, now - SESSION_LAST_USED_STEP_MS).run();
   }
   return {
     id: row.id || row.token_hash.slice(0, 16),
@@ -329,7 +440,8 @@ async function auth(request, env, step) {
   if (step === "challenge") {
     const limited = await rateLimit(env, "auth_challenge", ipHash, 20, 60_000);
     if (limited) return limited;
-    const body = await request.json().catch(() => ({}));
+    const { data: body, error: bodyError } = await readJson(request, 4 * 1024);
+    if (bodyError) return bodyError;
     const kind = typeof body.kind === "string" ? body.kind : "login";
     if (kind === "add-passkey") {
       const me = await account(env, request);
@@ -359,7 +471,8 @@ async function auth(request, env, step) {
   } else {
     return problem(400, "Unknown step");
   }
-  const body = await request.json().catch(() => ({}));
+  const { data: body, error: bodyError } = await readJson(request, MAX_BODY);
+  if (bodyError) return bodyError;
   const pending = await takeChallenge(env, body.challengeId);
   if (!pending) {
     logEvent("warn", "auth_failed", { step, reason: "expired_or_missing_challenge", status: 400 });
@@ -461,7 +574,8 @@ async function me(request, env, parts) {
   if (part === "identity" && request.method === "PUT") {
     const limited = await rateLimit(env, "identity_put", id, 15, 10 * 60_000);
     if (limited) return limited;
-    const body = await request.json().catch(() => ({}));
+    const { data: body, error: bodyError } = await readJson(request, 4 * 1024);
+    if (bodyError) return bodyError;
     if (!isIdentityPub(body.publicKey)) return problem(400, "Bad identity key");
     // First-write-wins: legitimate clients always derive the same key from the
     // vault, so a differing value means session misuse or a vault change.
@@ -478,8 +592,8 @@ async function me(request, env, parts) {
   if (part === "profile" && request.method === "PUT") {
     const limited = await rateLimit(env, "profile_put", id, 30, 10 * 60_000);
     if (limited) return limited;
-    const body = await readBody(request);
-    if (!body || body.length > 8 * 1024) return problem(413, "Profile missing or too large");
+    const body = await readBody(request, 8 * 1024);
+    if (!body) return problem(413, "Profile missing or too large");
     await env.DB.prepare("UPDATE accounts SET profile = ?, profile_rev = profile_rev + 1 WHERE id = ?").bind(body, id).run();
     return new Response(null, { status: 204 });
   }
@@ -487,7 +601,8 @@ async function me(request, env, parts) {
     const limited = await rateLimit(env, "vault_key", id, 15, 10 * 60_000);
     if (limited) return limited;
     // A wrapped copy of the vault key: for one passkey (PRF) or for a recovery code. Opaque to the server.
-    const body = await request.json().catch(() => ({}));
+    const { data: body, error: bodyError } = await readJson(request, 4 * 1024);
+    if (bodyError) return bodyError;
     if (typeof body.wrapped !== "string" || body.wrapped.length === 0 || body.wrapped.length > 200) return problem(400, "Bad key");
     if (body.credentialId) {
       const res = await env.DB.prepare("UPDATE passkeys SET wrapped_vault = ? WHERE id = ? AND account_id = ?").bind(body.wrapped, body.credentialId, id).run();
@@ -512,7 +627,8 @@ async function me(request, env, parts) {
     if (!sub && request.method === "POST") {
       const limited = await rateLimit(env, "add_passkey", id, 15, 10 * 60_000);
       if (limited) return limited;
-      const body = await request.json().catch(() => ({}));
+      const { data: body, error: bodyError } = await readJson(request, MAX_BODY);
+      if (bodyError) return bodyError;
       const pending = await takeChallenge(env, body.challengeId);
       if (!pending || pending.kind !== "add-passkey" || pending.user_id !== id) {
         logEvent("warn", "auth_failed", { step: "add-passkey", reason: "invalid_challenge", status: 400 });
@@ -528,16 +644,22 @@ async function me(request, env, parts) {
         return problem(400, "Couldn't verify the passkey. " + e.message);
       }
       const { credentialIdB64, jwk, alg, signCount } = attested;
+      let ins;
       try {
-        await env.DB.prepare(
-          "INSERT INTO passkeys (id, account_id, public_key, alg, sign_count, created_at, wrapped_vault, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-        ).bind(credentialIdB64, id, JSON.stringify(jwk), alg, signCount, now, wrappedVault, label).run();
+        ins = await env.DB.prepare(
+          `INSERT INTO passkeys (id, account_id, public_key, alg, sign_count, created_at, wrapped_vault, label)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?
+           WHERE (SELECT COUNT(*) FROM passkeys WHERE account_id = ?) < ?`
+        ).bind(credentialIdB64, id, JSON.stringify(jwk), alg, signCount, now, wrappedVault, label, id, MAX_PASSKEYS_PER_ACCOUNT).run();
       } catch (e) {
         if (isUniqueConstraintError(e)) {
           logEvent("warn", "auth_failed", { step: "add-passkey", reason: "passkey_conflict", status: 409 });
           return problem(409, "This passkey is already registered.");
         }
         throw e;
+      }
+      if (!ins.meta?.changes) {
+        return problem(409, `You can have at most ${MAX_PASSKEYS_PER_ACCOUNT} passkeys on your account.`);
       }
       return json({ id: credentialIdB64, label, createdAt: now }, 201);
     }
@@ -639,10 +761,8 @@ async function me(request, env, parts) {
     const limited = await rateLimit(env, "vault_put", id, 60, 10 * 60_000);
     if (limited) return limited;
     // Atomic optimistic concurrency: update only if expected revision matches, and verify affected rows.
-    const length = Number(request.headers.get("content-length") || 0);
-    if (length > MAX_VAULT) return problem(413, "Too much to save");
-    const body = new Uint8Array(await request.arrayBuffer());
-    if (!body.length || body.length > MAX_VAULT) return problem(413, "Too much to save");
+    const body = await readBody(request, MAX_VAULT);
+    if (!body) return problem(413, "Too much to save");
     const rawRev = request.headers.get("x-tempo-rev");
     if (rawRev !== null && !/^\d+$/.test(rawRev)) return problem(400, "Invalid revision header");
     const expected = rawRev === null ? 0 : Number(rawRev);
@@ -704,7 +824,7 @@ async function friends(request, env, parts) {
   const now = Date.now();
   const [, , step, target] = parts; // ["api", "friends", step?, id?]
   if (!step && request.method === "GET") {
-    const limited = await rateLimit(env, "friends_get", me, 60, 60_000);
+    const limited = readRateLimit("friends_get", me, 60, 60_000);
     if (limited) return limited;
     const friendRows = await env.DB.prepare(
       "SELECT a.id, a.profile, a.profile_rev, a.identity_pub, h.handle, h.display_name FROM friendships f JOIN accounts a ON a.id = f.friend_id LEFT JOIN handles h ON h.account_id = f.friend_id WHERE f.account_id = ?"
@@ -724,16 +844,24 @@ async function friends(request, env, parts) {
     const limited = await rateLimit(env, "friend_invite", me, 20, 3_600_000);
     if (limited) return limited;
     const id = random(16);
-    await env.DB.batch([
+    const [, ins] = await env.DB.batch([
       env.DB.prepare("DELETE FROM invites WHERE expires_at < ?").bind(now),
-      env.DB.prepare("INSERT INTO invites (id, account_id, expires_at) VALUES (?, ?, ?)").bind(id, me, now + INVITE_LIFETIME),
+      env.DB.prepare(
+        `INSERT INTO invites (id, account_id, expires_at)
+         SELECT ?, ?, ?
+         WHERE (SELECT COUNT(*) FROM invites WHERE account_id = ? AND expires_at >= ?) < ?`
+      ).bind(id, me, now + INVITE_LIFETIME, me, now, MAX_INVITES_PER_ACCOUNT),
     ]);
+    if (!ins.meta?.changes) {
+      return problem(409, `You can have at most ${MAX_INVITES_PER_ACCOUNT} active friend invites.`);
+    }
     return json({ inviteId: id, expiresAt: now + INVITE_LIFETIME }, 201);
   }
   if (step === "request" && request.method === "POST") {
     const limited = await rateLimit(env, "friend_request", me, 30, 3_600_000);
     if (limited) return limited;
-    const body = await request.json().catch(() => ({}));
+    const { data: body, error: bodyError } = await readJson(request, 4 * 1024);
+    if (bodyError) return bodyError;
     if (typeof body.handle === "string") {
       const h = cleanHandle(body.handle);
       if (!HANDLE.test(h)) return problem(400, "Handles use 3–24 lowercase letters, numbers, or underscores.");
@@ -821,7 +949,7 @@ async function groups(request, env, parts) {
   const now = Date.now();
   const [, , id, step, target] = parts; // ["api", "groups", id?, step?, target?]
   if (!id && request.method === "GET") {
-    const limited = await rateLimit(env, "groups_get", me, 60, 60_000);
+    const limited = readRateLimit("groups_get", me, 60, 60_000);
     if (limited) return limited;
     const groupRows = await env.DB.prepare(
       "SELECT g.id, g.owner_id, g.name_blob, g.rev, g.invite_token FROM groups g JOIN group_members m ON m.group_id = g.id WHERE m.account_id = ? AND g.deleted_at IS NULL ORDER BY g.created_at DESC"
@@ -878,16 +1006,28 @@ async function groups(request, env, parts) {
   if (!id && request.method === "POST") {
     const limited = await rateLimit(env, "group_create", me, 20, 3_600_000);
     if (limited) return limited;
-    const body = await request.json().catch(() => ({}));
+    const { data: body, error: bodyError } = await readJson(request, 8 * 1024);
+    if (bodyError) return bodyError;
     const nameBlob = decodeBlob(body.nameBlob, 512);
     const entryBlob = decodeBlob(body.entryBlob, 2048);
     if (!nameBlob || !entryBlob) return problem(400, "Bad request");
     const newId = random(16);
     const inviteToken = random(16);
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO groups (id, owner_id, name_blob, rev, created_at, invite_token) VALUES (?, ?, ?, 1, ?, ?)").bind(newId, me, nameBlob, now, inviteToken),
-      env.DB.prepare("INSERT INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, ?, ?)").bind(newId, me, entryBlob, now),
+    const [grpRes] = await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO groups (id, owner_id, name_blob, rev, created_at, invite_token)
+         SELECT ?, ?, ?, 1, ?, ?
+         WHERE (SELECT COUNT(*) FROM groups WHERE owner_id = ? AND deleted_at IS NULL) < ?`
+      ).bind(newId, me, nameBlob, now, inviteToken, me, MAX_GROUPS_PER_ACCOUNT),
+      env.DB.prepare(
+        `INSERT INTO group_members (group_id, account_id, entry_blob, joined_at)
+         SELECT ?, ?, ?, ?
+         WHERE EXISTS (SELECT 1 FROM groups WHERE id = ? AND owner_id = ? AND deleted_at IS NULL)`
+      ).bind(newId, me, entryBlob, now, newId, me),
     ]);
+    if (!grpRes.meta?.changes) {
+      return problem(409, `You can own at most ${MAX_GROUPS_PER_ACCOUNT} groups.`);
+    }
     return json({ id: newId, rev: 1, inviteToken }, 201);
   }
   if (!id || !ID.test(id)) return problem(404, "Not found");
@@ -897,7 +1037,8 @@ async function groups(request, env, parts) {
   if (step === "join" && request.method === "POST") {
     const limited = await rateLimit(env, "group_mutate", me, 60, 10 * 60_000);
     if (limited) return limited;
-    const body = await request.json().catch(() => ({}));
+    const { data: body, error: bodyError } = await readJson(request, 8 * 1024);
+    if (bodyError) return bodyError;
     const entryBlob = decodeBlob(body.entryBlob, 2048);
     if (!entryBlob) return problem(400, "Bad request");
     const revoked = await env.DB.prepare(
@@ -952,7 +1093,8 @@ async function groups(request, env, parts) {
   if (step === "entry" && request.method === "PUT") {
     const limited = await rateLimit(env, "group_mutate", me, 60, 10 * 60_000);
     if (limited) return limited;
-    const body = await request.json().catch(() => ({}));
+    const { data: body, error: bodyError } = await readJson(request, 8 * 1024);
+    if (bodyError) return bodyError;
     const entryBlob = decodeBlob(body.entryBlob, 2048);
     if (!entryBlob) return problem(400, "Bad request");
     const [updMember, updGroup] = await env.DB.batch([
@@ -1036,48 +1178,110 @@ async function keyWraps(request, env, parts) {
   if (!id && request.method === "POST") {
     const limited = await rateLimit(env, "key_wraps_post", me, 30, 10 * 60_000);
     if (limited) return limited;
-    const body = await request.json().catch(() => ({}));
+    const { data: body, error: bodyError } = await readJson(request, MAX_BODY);
+    if (bodyError) return bodyError;
     if (!Array.isArray(body.wraps) || body.wraps.length === 0 || body.wraps.length > MAX_KEY_WRAP_BATCH) {
       return problem(400, "Bad request");
     }
-    const authorised = new Map(); // "kind|to|context" -> bool, within this batch
-    const results = [];
-    for (const wrap of body.wraps) {
+    const results = new Array(body.wraps.length);
+    const pending = [];
+    const friendTargetSet = new Set();
+    const groupIdSet = new Set();
+    const groupRecipientSet = new Set();
+
+    for (let i = 0; i < body.wraps.length; i++) {
+      const wrap = body.wraps[i];
       const toAccount = wrap && typeof wrap === "object" ? wrap.toAccount : null;
       const kind = wrap && typeof wrap === "object" ? wrap.kind : null;
       const contextId = wrap && typeof wrap === "object" && wrap.contextId !== undefined ? wrap.contextId : "";
-      const reject = (error) => results.push({ toAccount: toAccount ?? null, kind: kind ?? null, contextId, accepted: false, error });
+      const reject = (error) => {
+        results[i] = { toAccount: toAccount ?? null, kind: kind ?? null, contextId, accepted: false, error };
+      };
       if (kind !== "profile-key" && kind !== "group-key") { reject("invalid_kind"); continue; }
       if (typeof toAccount !== "string" || !ID.test(toAccount) || toAccount === me) { reject("invalid_recipient"); continue; }
       if (typeof contextId !== "string" || (kind === "profile-key" ? contextId !== "" : !ID.test(contextId))) { reject("invalid_context"); continue; }
       if (!isSealedBlob(wrap.blob, 512)) { reject("invalid_blob"); continue; }
-      const cacheKey = `${kind}|${toAccount}|${contextId}`;
-      if (!authorised.has(cacheKey)) {
-        const row = kind === "profile-key"
-          ? await env.DB.prepare("SELECT 1 FROM friendships WHERE account_id = ? AND friend_id = ?").bind(me, toAccount).first()
-          : await env.DB.prepare(
-              `SELECT 1 FROM group_members mine
-               JOIN group_members theirs ON theirs.group_id = mine.group_id AND theirs.account_id = ?
-               JOIN groups g ON g.id = mine.group_id AND g.deleted_at IS NULL
-               WHERE mine.group_id = ? AND mine.account_id = ?`
-            ).bind(toAccount, contextId, me).first();
-        authorised.set(cacheKey, !!row);
+      pending.push({ index: i, toAccount, kind, contextId, blob: wrap.blob });
+      if (kind === "profile-key") {
+        friendTargetSet.add(toAccount);
+      } else {
+        groupIdSet.add(contextId);
+        groupRecipientSet.add(toAccount);
       }
-      if (!authorised.get(cacheKey)) { reject(kind === "profile-key" ? "not_friends" : "not_group_members"); continue; }
+    }
+
+    const friendTargets = [...friendTargetSet];
+    const groupIds = [...groupIdSet];
+    const groupRecipients = [...groupRecipientSet];
+    const friendSet = new Set();
+    const groupPairSet = new Set();
+
+    const authQueries = [];
+    if (friendTargets.length > 0) {
+      const placeholders = friendTargets.map(() => "?").join(",");
+      authQueries.push(
+        env.DB.prepare(
+          `SELECT friend_id FROM friendships WHERE account_id = ? AND friend_id IN (${placeholders})`
+        ).bind(me, ...friendTargets).all().then((rows) => {
+          for (const r of rows.results || []) friendSet.add(r.friend_id);
+        })
+      );
+    }
+    if (groupIds.length > 0) {
+      const recPlaceholders = groupRecipients.map(() => "?").join(",");
+      const chunkSize = Math.max(1, Math.min(25, 90 - 1 - groupRecipients.length));
+      for (let offset = 0; offset < groupIds.length; offset += chunkSize) {
+        const chunk = groupIds.slice(offset, offset + chunkSize);
+        const grpPlaceholders = chunk.map(() => "?").join(",");
+        authQueries.push(
+          env.DB.prepare(
+            `SELECT theirs.group_id, theirs.account_id
+             FROM group_members mine
+             JOIN groups g ON g.id = mine.group_id AND g.deleted_at IS NULL
+             JOIN group_members theirs ON theirs.group_id = mine.group_id
+             WHERE mine.account_id = ?
+               AND mine.group_id IN (${grpPlaceholders})
+               AND theirs.account_id IN (${recPlaceholders})`
+          ).bind(me, ...chunk, ...groupRecipients).all().then((rows) => {
+            for (const r of rows.results || []) groupPairSet.add(`${r.group_id}|${r.account_id}`);
+          })
+        );
+      }
+    }
+    if (authQueries.length > 0) await Promise.all(authQueries);
+
+    const upserts = [];
+    for (const item of pending) {
+      const ok = item.kind === "profile-key"
+        ? friendSet.has(item.toAccount)
+        : groupPairSet.has(`${item.contextId}|${item.toAccount}`);
+      if (!ok) {
+        results[item.index] = {
+          toAccount: item.toAccount,
+          kind: item.kind,
+          contextId: item.contextId,
+          accepted: false,
+          error: item.kind === "profile-key" ? "not_friends" : "not_group_members",
+        };
+        continue;
+      }
       // Upsert on the unique tuple: re-depositing refreshes blob + expiry,
       // keeping the original row id/created_at.
-      await env.DB.prepare(
-        `INSERT INTO key_wraps (id, to_account, from_account, kind, context_id, blob, created_at, expires_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(to_account, from_account, kind, context_id)
-         DO UPDATE SET blob = excluded.blob, expires_at = excluded.expires_at`
-      ).bind(random(16), toAccount, me, kind, contextId, wrap.blob, now, now + LIFETIME).run();
-      results.push({ toAccount, kind, contextId, accepted: true });
+      upserts.push(
+        env.DB.prepare(
+          `INSERT INTO key_wraps (id, to_account, from_account, kind, context_id, blob, created_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(to_account, from_account, kind, context_id)
+           DO UPDATE SET blob = excluded.blob, expires_at = excluded.expires_at`
+        ).bind(random(16), item.toAccount, me, item.kind, item.contextId, item.blob, now, now + LIFETIME)
+      );
+      results[item.index] = { toAccount: item.toAccount, kind: item.kind, contextId: item.contextId, accepted: true };
     }
+    if (upserts.length > 0) await env.DB.batch(upserts);
     return json({ results });
   }
   if (!id && request.method === "GET") {
-    const limited = await rateLimit(env, "key_wraps_get", me, 60, 60_000);
+    const limited = readRateLimit("key_wraps_get", me, 60, 60_000);
     if (limited) return limited;
     const rows = await env.DB.prepare(
       "SELECT id, from_account, kind, context_id, blob, created_at FROM key_wraps WHERE to_account = ? AND expires_at > ? ORDER BY created_at ASC"
@@ -1136,8 +1340,6 @@ async function chat(request, env, parts) {
   const url = new URL(request.url);
   const now = Date.now();
   if (request.method === "GET") {
-    const limited = await rateLimit(env, "chat_get", me, 120, 60_000);
-    if (limited) return limited;
     const after = Math.max(0, Number(url.searchParams.get("after") || 0) || 0);
     const afterId = (url.searchParams.get("afterId") || "").slice(0, 64);
     const rows = afterId
@@ -1151,6 +1353,8 @@ async function chat(request, env, parts) {
     const lastId = list.length ? list[list.length - 1].id : "empty";
     const etag = afterId ? `"${threadId}:${after}:${afterId}:${lastId}:${list.length}"` : `"${threadId}:${after}:${lastId}:${list.length}"`;
     if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
+    const limited = readRateLimit("chat_get", me, 120, 60_000);
+    if (limited) return limited;
     return json({
       messages: list.map((r) => ({
         id: r.id,
@@ -1163,13 +1367,27 @@ async function chat(request, env, parts) {
   if (request.method === "POST") {
     const limited = await rateLimit(env, "chat_post", me, 60, 60_000);
     if (limited) return limited;
-    const body = await request.json().catch(() => ({}));
+    const { data: body, error: bodyError } = await readJson(request, 16 * 1024);
+    if (bodyError) return bodyError;
     const bodyBlob = decodeBlob(body.bodyBlob, MAX_CHAT_BODY);
     if (!bodyBlob) return problem(400, "Message missing or larger than 4 KB");
     const msgId = random(16);
-    await env.DB.prepare(
-      "INSERT INTO messages (id, thread_id, sender_id, body_blob, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
-    ).bind(msgId, threadId, me, bodyBlob, now, now + MESSAGE_TTL).run();
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO messages (id, thread_id, sender_id, body_blob, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)"
+      ).bind(msgId, threadId, me, bodyBlob, now, now + MESSAGE_TTL),
+      env.DB.prepare(
+        `DELETE FROM messages
+         WHERE thread_id = ?
+           AND id != ?
+           AND id NOT IN (
+             SELECT id FROM messages
+             WHERE thread_id = ? AND id != ?
+             ORDER BY created_at DESC, id DESC
+             LIMIT ?
+           )`
+      ).bind(threadId, msgId, threadId, msgId, MAX_MESSAGES_PER_THREAD - 1),
+    ]);
     return json({ id: msgId, senderId: me, createdAt: now }, 201);
   }
   return problem(405, "Method not allowed");
@@ -1194,7 +1412,8 @@ async function handles(request, env, parts) {
     if (request.method === "PUT") {
       const limited = await rateLimit(env, "handle_set", me, 10, 3_600_000);
       if (limited) return limited;
-      const body = await request.json().catch(() => ({}));
+      const { data: body, error: bodyError } = await readJson(request, 4 * 1024);
+      if (bodyError) return bodyError;
       const h = cleanHandle(body.handle);
       if (!HANDLE.test(h)) return problem(400, "Handles use 3–24 lowercase letters, numbers, or underscores.");
       const displayName = (typeof body.displayName === "string" ? body.displayName : "").trim().slice(0, 40) || "Tempo user";
@@ -1214,7 +1433,7 @@ async function handles(request, env, parts) {
     return problem(405, "Method not allowed");
   }
   if (request.method !== "GET") return problem(405, "Method not allowed");
-  const limited = await rateLimit(env, "handle_lookup", me, 30, 60_000);
+  const limited = readRateLimit("handle_lookup", me, 30, 60_000);
   if (limited) return limited;
   const h = cleanHandle(raw);
   if (!HANDLE.test(h)) return problem(400, "Handles use 3–24 lowercase letters, numbers, or underscores.");
@@ -1261,21 +1480,38 @@ async function api(request, env, url) {
     const body = await readBody(request);
     if (!body) return problem(413, "Snapshot missing or larger than 64 KB");
     const newId = random(16), token = random(32);
+    const me = await account(env, request);
+    const ownerHash = await sha256(token);
     // Signed in: the link also belongs to the account, so any of its devices can manage it.
-    await env.DB.prepare("INSERT INTO shares (id, rev, body, size, owner_hash, created_at, updated_at, expires_at, account_id) VALUES (?, 1, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(newId, body, body.length, await sha256(token), now, now, now + LIFETIME, await account(env, request)).run();
+    if (me) {
+      const res = await env.DB.prepare(
+        `INSERT INTO shares (id, rev, body, size, owner_hash, created_at, updated_at, expires_at, account_id)
+         SELECT ?, 1, ?, ?, ?, ?, ?, ?, ?
+         WHERE (SELECT COUNT(*) FROM shares WHERE account_id = ? AND deleted_at IS NULL AND expires_at >= ?) < ?`
+      ).bind(newId, body, body.length, ownerHash, now, now, now + LIFETIME, me, me, now, MAX_SHARES_PER_ACCOUNT).run();
+      if (!res.meta?.changes) {
+        return problem(409, `You can have at most ${MAX_SHARES_PER_ACCOUNT} active shared links.`);
+      }
+    } else {
+      await env.DB.prepare(
+        "INSERT INTO shares (id, rev, body, size, owner_hash, created_at, updated_at, expires_at, account_id) VALUES (?, 1, ?, ?, ?, ?, ?, ?, NULL)"
+      ).bind(newId, body, body.length, ownerHash, now, now, now + LIFETIME).run();
+    }
     return json({ id: newId, ownerToken: token, rev: 1 }, 201);
   }
   if (!id || !ID.test(id)) return problem(404, "Not found");
 
   if (request.method === "GET" || request.method === "HEAD") {
-    const limited = await rateLimit(env, "share_get", await clientIpHash(request), 120, 60_000);
-    if (limited) return limited;
     const row = await env.DB.prepare("SELECT rev, body, deleted_at, expires_at FROM shares WHERE id = ?").bind(id).first();
+    if (row && !row.deleted_at && row.expires_at >= now) {
+      const etag = `"${row.rev}"`;
+      if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
+    }
+    const limited = readRateLimit("share_get", await clientIpHash(request), 120, 60_000);
+    if (limited) return limited;
     if (!row || (!row.deleted_at && row.expires_at < now)) return problem(404, "This link has expired or never existed");
     if (row.deleted_at) return problem(410, "The owner stopped sharing this timetable");
     const etag = `"${row.rev}"`;
-    if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
     // D1 returns BLOBs as an array of numbers or an ArrayBuffer depending on the runtime; send real bytes.
     return new Response(request.method === "HEAD" ? null : new Uint8Array(row.body), {
       headers: { "content-type": "application/octet-stream", etag, "x-tempo-rev": String(row.rev), "cache-control": "no-cache" } });
@@ -1451,7 +1687,7 @@ export default {
         return env.ASSETS.fetch(request);
       }
       try {
-        const limited = await rateLimit(env, "handle_page", await clientIpHash(request), 60, 60_000);
+        const limited = readRateLimit("handle_page", await clientIpHash(request), 60, 60_000);
         if (limited) return limited;
         const h = cleanHandle(handlePage[1]);
         const row = await env.DB.prepare("SELECT handle, display_name FROM handles WHERE handle = ?").bind(h).first();
@@ -1494,6 +1730,7 @@ export default {
       env.DB.prepare("UPDATE sessions SET prev_token_hash = NULL, prev_expires_at = NULL WHERE prev_expires_at IS NOT NULL AND prev_expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM challenges WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM invites WHERE expires_at < ?").bind(now),
+      env.DB.prepare("DELETE FROM friend_requests WHERE created_at < ?").bind(now - FRIEND_REQUEST_TTL),
       env.DB.prepare("DELETE FROM messages WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM key_wraps WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM rate_limits WHERE reset_at < ?").bind(now),

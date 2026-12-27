@@ -204,6 +204,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
         <div style={{ display: "flex", gap: 8 }}>
           <input
             className="tempo-input"
+            aria-label={t("timetable_new")}
             placeholder={t("wh_new_timetable_placeholder")}
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
@@ -247,7 +248,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
                   {renamingId === entry.id ? (
                     <div style={{ display: "flex", gap: 6, flex: 1 }}>
-                      <input className="tempo-input" value={renameText} onChange={(e) => setRenameText(e.target.value)} />
+                      <input className="tempo-input" aria-label={t("timetable_rename_prompt")} value={renameText} onChange={(e) => setRenameText(e.target.value)} />
                       <button
                         type="button"
                         className="tempo-pill-btn"
@@ -261,7 +262,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
                     </div>
                   ) : personEditId === entry.id ? (
                     <div style={{ display: "flex", gap: 6, flex: 1 }}>
-                      <input className="tempo-input" placeholder={t("wh_person_name_placeholder")} value={personName} onChange={(e) => setPersonName(e.target.value)} />
+                      <input className="tempo-input" aria-label={t("settings_timetable_for")} placeholder={t("wh_person_name_placeholder")} value={personName} onChange={(e) => setPersonName(e.target.value)} />
                       <button
                         type="button"
                         className="tempo-pill-btn"

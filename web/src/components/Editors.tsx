@@ -346,6 +346,7 @@ export function SessionEditor({
         {addingSubject ? (
           <div style={{ display: "flex", gap: 8 }}>
             <input
+              id="ed-subj"
               className="tempo-input"
               placeholder={t("wy_ed_subject_placeholder")}
               value={newSubjName}

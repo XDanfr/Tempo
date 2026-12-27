@@ -1,5 +1,6 @@
 import { StrictMode, useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ModalSheet } from "../ModalSheet";
 import {
@@ -279,5 +280,114 @@ describe("components/ModalSheet", () => {
 
     addSpy.mockRestore();
     removeSpy.mockRestore();
+  });
+
+  it("moves focus into the dialog on open, traps Tab/Shift+Tab, and restores focus on close", async () => {
+    function FocusHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open sheet
+          </button>
+          <ModalSheet
+            open={open}
+            onClose={() => setOpen(false)}
+            title="Focus test"
+            footer={
+              <button type="button" onClick={() => setOpen(false)}>
+                Confirm
+              </button>
+            }
+          >
+            <input aria-label="First field" />
+          </ModalSheet>
+        </>
+      );
+    }
+
+    const user = userEvent.setup();
+    render(<FocusHarness />);
+
+    const trigger = screen.getByRole("button", { name: "Open sheet" });
+    trigger.focus();
+    expect(document.activeElement).toBe(trigger);
+
+    await user.click(trigger);
+
+    const dialog = screen.getByRole("dialog", { name: "Focus test" });
+    const closeBtn = screen.getByRole("button", { name: "Close" });
+    const input = screen.getByLabelText("First field");
+    const confirmBtn = screen.getByRole("button", { name: "Confirm" });
+
+    // Focus moved inside the dialog (first focusable descendant is Close)
+    expect(dialog.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Tab cycles forward through modal controls and wraps from last back to first
+    await user.tab();
+    expect(document.activeElement).toBe(input);
+    await user.tab();
+    expect(document.activeElement).toBe(confirmBtn);
+    await user.tab();
+    expect(document.activeElement).toBe(closeBtn);
+
+    // Shift+Tab wraps from first back to last
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(confirmBtn);
+
+    // Closing via Escape restores focus to the original trigger
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("traps Tab strictly inside the topmost nested modal and restores focus to the outer modal trigger", async () => {
+    function NestedFocusHarness() {
+      const [outerOpen, setOuterOpen] = useState(false);
+      const [innerOpen, setInnerOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOuterOpen(true)}>
+            Open outer
+          </button>
+          <ModalSheet open={outerOpen} onClose={() => setOuterOpen(false)} title="Outer modal">
+            <button type="button" onClick={() => setInnerOpen(true)}>
+              Open inner
+            </button>
+          </ModalSheet>
+          <ModalSheet open={innerOpen} onClose={() => setInnerOpen(false)} title="Inner modal">
+            <button type="button">Inner action</button>
+          </ModalSheet>
+        </>
+      );
+    }
+
+    const user = userEvent.setup();
+    render(<NestedFocusHarness />);
+
+    const outerTrigger = screen.getByRole("button", { name: "Open outer" });
+    await user.click(outerTrigger);
+
+    const innerTrigger = screen.getByRole("button", { name: "Open inner" });
+    await user.click(innerTrigger);
+
+    const innerDialog = screen.getByRole("dialog", { name: "Inner modal" });
+    const innerAction = screen.getByRole("button", { name: "Inner action" });
+    const innerClose = innerDialog.querySelector('button[aria-label="Close"]') as HTMLElement;
+
+    expect(document.activeElement).toBe(innerClose);
+    await user.tab();
+    expect(document.activeElement).toBe(innerAction);
+    // Wrapping stays inside inner modal, never escaping to outer modal
+    await user.tab();
+    expect(document.activeElement).toBe(innerClose);
+
+    // Closing inner modal restores focus to innerTrigger inside outer modal
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.activeElement).toBe(innerTrigger);
+
+    // Closing outer modal restores focus to outerTrigger
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(document.activeElement).toBe(outerTrigger);
   });
 });

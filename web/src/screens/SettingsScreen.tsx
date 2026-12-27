@@ -506,9 +506,9 @@ export function SettingsScreen({
         <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <h2 style={{ margin: 0 }}>{t("dates_holidays")}</h2>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            <input className="tempo-input" style={{ flex: "1 1 160px" }} placeholder={t("dates_holiday_placeholder")} value={holidayName} onChange={(e) => setHolidayName(e.target.value)} />
-            <input type="date" className="tempo-input" style={{ width: "auto" }} value={holidayStart} onChange={(e) => setHolidayStart(e.target.value)} />
-            <input type="date" className="tempo-input" style={{ width: "auto" }} value={holidayEnd} onChange={(e) => setHolidayEnd(e.target.value)} />
+            <input className="tempo-input" style={{ flex: "1 1 160px" }} aria-label={t("dates_holiday_placeholder")} placeholder={t("dates_holiday_placeholder")} value={holidayName} onChange={(e) => setHolidayName(e.target.value)} />
+            <input type="date" className="tempo-input" style={{ width: "auto" }} aria-label={`${t("dates_holidays")} ${t("wy_ed_start")}`} value={holidayStart} onChange={(e) => setHolidayStart(e.target.value)} />
+            <input type="date" className="tempo-input" style={{ width: "auto" }} aria-label={`${t("dates_holidays")} ${t("wy_ed_end")}`} value={holidayEnd} onChange={(e) => setHolidayEnd(e.target.value)} />
             <button
               type="button"
               className="tempo-pill-btn"
@@ -559,8 +559,8 @@ export function SettingsScreen({
         <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <h2 style={{ margin: 0 }}>{t("dates_exceptions_title")}</h2>
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-            <input type="date" className="tempo-input" style={{ width: "auto" }} value={dayOffDate} onChange={(e) => setDayOffDate(e.target.value)} />
-            <input className="tempo-input" style={{ flex: "1 1 160px" }} placeholder={t("dates_label_placeholder")} value={dayOffName} onChange={(e) => setDayOffName(e.target.value)} />
+            <input type="date" className="tempo-input" style={{ width: "auto" }} aria-label={t("wh_date")} value={dayOffDate} onChange={(e) => setDayOffDate(e.target.value)} />
+            <input className="tempo-input" style={{ flex: "1 1 160px" }} aria-label={t("dates_label_placeholder")} placeholder={t("dates_label_placeholder")} value={dayOffName} onChange={(e) => setDayOffName(e.target.value)} />
             <ToggleChip
               pressed={dayOffClosed}
               onToggle={() => setDayOffClosed((v) => !v)}
@@ -645,6 +645,7 @@ export function SettingsScreen({
                     <input
                       type="time"
                       className="tempo-input"
+                      aria-label={`${dayName} ${t("wy_ed_start")}`}
                       style={{ width: "auto", padding: "6px 10px" }}
                       value={minuteLabel(entry.time.start)}
                       onChange={(e) => {
@@ -661,6 +662,7 @@ export function SettingsScreen({
                     <input
                       type="time"
                       className="tempo-input"
+                      aria-label={`${dayName} ${t("wy_ed_end")}`}
                       style={{ width: "auto", padding: "6px 10px" }}
                       value={minuteLabel(entry.time.end)}
                       onChange={(e) => {
@@ -718,6 +720,7 @@ export function SettingsScreen({
               type="number"
               min={1}
               max={10}
+              aria-label={t("wy_onb_periods_per_day")}
               className="tempo-input"
               style={{ width: 96 }}
               value={periodCount}
@@ -740,9 +743,9 @@ export function SettingsScreen({
           </div>
 
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", borderTop: "1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 35%, transparent)", paddingTop: 10 }}>
-            <input className="tempo-input" style={{ flex: "1 1 120px" }} placeholder={t("periods_placeholder", { number: timetable.periods.length + 1 })} value={customPeriodName} onChange={(e) => setCustomPeriodName(e.target.value)} />
-            <input type="time" className="tempo-input" style={{ width: "auto" }} value={customPeriodStart} onChange={(e) => setCustomPeriodStart(e.target.value)} />
-            <input type="time" className="tempo-input" style={{ width: "auto" }} value={customPeriodEnd} onChange={(e) => setCustomPeriodEnd(e.target.value)} />
+            <input className="tempo-input" style={{ flex: "1 1 120px" }} aria-label={t("library_name")} placeholder={t("periods_placeholder", { number: timetable.periods.length + 1 })} value={customPeriodName} onChange={(e) => setCustomPeriodName(e.target.value)} />
+            <input type="time" className="tempo-input" style={{ width: "auto" }} aria-label={t("wy_ed_start")} value={customPeriodStart} onChange={(e) => setCustomPeriodStart(e.target.value)} />
+            <input type="time" className="tempo-input" style={{ width: "auto" }} aria-label={t("wy_ed_end")} value={customPeriodEnd} onChange={(e) => setCustomPeriodEnd(e.target.value)} />
             <button
               type="button"
               className="tempo-pill-btn tonal"

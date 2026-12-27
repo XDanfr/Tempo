@@ -71,8 +71,97 @@ export async function loadAccountSessionLocally(): Promise<{ accountId: string; 
   }
 }
 
+const USER_SCOPED_STORES = [
+  "collection",
+  "shares",
+  "friends",
+  "groups",
+  "socialCache",
+  "chat",
+] as const;
+
+const ACCOUNT_META_EXACT_KEYS = new Set([
+  ACCOUNT_ID_KEY,
+  "session-rotated-at",
+  "pending-recovery-vault",
+  "identity-published",
+  "saved-spots-v1",
+]);
+
+const ACCOUNT_META_PREFIXES = [
+  "rev_",
+  "hash_",
+  "extras_",
+  "syncedAt_",
+  "rawMeta_",
+  "key-exchange:",
+];
+
+const USER_SCOPED_LOCAL_STORAGE_KEYS = [
+  "tempo-favourite-people",
+  "tempo-achievements-v1",
+  "tempo-achievement-events-v1",
+  "tempo-achievements-seeded-v1",
+];
+
+function isAccountScopedMetaKey(key: unknown): key is string {
+  if (typeof key !== "string") return false;
+  if (ACCOUNT_META_EXACT_KEYS.has(key)) return true;
+  return ACCOUNT_META_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
 export async function clearAccountSessionLocally(): Promise<void> {
   const db = await getTempoDb();
   await db.delete("meta", ACCOUNT_ID_KEY);
   await db.delete("keystore", WRAPPED_VAULT_META_KEY);
+}
+
+/**
+ * Clears all user-scoped local data (session keys, timetables, shares, friends,
+ * groups, social cache, chat threads, account-scoped meta keys, and user-scoped
+ * localStorage keys) while preserving device-wide preferences and the device
+ * wrap key.
+ */
+export async function clearUserLocalData(): Promise<void> {
+  await clearAccountSessionLocally();
+  const db = await getTempoDb();
+
+  if (typeof db.transaction === "function") {
+    const tx = db.transaction([...USER_SCOPED_STORES, "meta"], "readwrite");
+    for (const storeName of USER_SCOPED_STORES) {
+      await tx.objectStore(storeName).clear();
+    }
+    const metaStore = tx.objectStore("meta");
+    const metaKeys = await metaStore.getAllKeys();
+    for (const key of metaKeys) {
+      if (isAccountScopedMetaKey(key)) {
+        await metaStore.delete(key);
+      }
+    }
+    await tx.done;
+  } else {
+    for (const storeName of USER_SCOPED_STORES) {
+      if (typeof db.clear === "function") {
+        await db.clear(storeName);
+      }
+    }
+    if (typeof db.getAllKeys === "function") {
+      const metaKeys = await db.getAllKeys("meta");
+      for (const key of metaKeys) {
+        if (isAccountScopedMetaKey(key)) {
+          await db.delete("meta", key);
+        }
+      }
+    }
+  }
+
+  try {
+    if (typeof localStorage !== "undefined") {
+      for (const key of USER_SCOPED_LOCAL_STORAGE_KEYS) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // ignore storage access restrictions
+  }
 }

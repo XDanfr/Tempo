@@ -406,13 +406,14 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
 
             <div className="tempo-field">
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-                <span className="tempo-field-label">{t("wy_onb_cycle_length")}</span>
+                <label className="tempo-field-label" htmlFor="onb-cycle">{t("wy_onb_cycle_length")}</label>
                 <span className="tempo-muted" style={{ fontSize: 12 }}>
                   {cycleWeeks === 1 ? t("wy_onb_single_repeating") : t("wy_onb_week_rotation", { count: cycleWeeks })}
                 </span>
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
                 <input
+                  id="onb-cycle"
                   type="number"
                   min={1}
                   max={52}
@@ -503,6 +504,7 @@ export function OnboardingScreen({ timetable }: { timetable: Timetable }) {
             <div style={{ display: "flex", gap: 8 }}>
               <input
                 className="tempo-input"
+                aria-label={t("wy_onb_custom_placeholder", { word: localizedSubjectWord(PURPOSE_META[purpose].subjectWord) })}
                 placeholder={t("wy_onb_custom_placeholder", { word: localizedSubjectWord(PURPOSE_META[purpose].subjectWord) })}
                 value={customSubject}
                 onChange={(e) => setCustomSubject(e.target.value)}

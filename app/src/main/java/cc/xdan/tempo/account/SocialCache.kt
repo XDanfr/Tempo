@@ -36,7 +36,12 @@ object SocialCache {
      * refreshes my own group entries. All identity work is best-effort and
      * old-server tolerant; it never fails the refresh itself.
      */
-    suspend fun refresh(context: Context, account: SignedIn, profileName: String? = null): SocialSnapshot {
+    suspend fun refresh(
+        context: Context,
+        account: SignedIn,
+        profileName: String? = null,
+        forceKeyExchange: Boolean = false,
+    ): SocialSnapshot {
         cc.xdan.tempo.showcase.ShowcaseHooks.session?.socialSnapshot?.let { return it }
         suspend fun fetch(): Pair<Accounts.Friends, List<Accounts.Group>> = coroutineScope {
             val friendsJob = async { Accounts.friends(account, FriendStore.keys(context)) }
@@ -45,8 +50,8 @@ object SocialCache {
         }
         var (friends, groups) = fetch()
         if (account.vaultKey != null) {
-            Accounts.publishIdentity(account)
-            val exchange = KeyExchange.run(context, account, friends.friends, groups)
+            Accounts.publishIdentity(account, context)
+            val exchange = KeyExchange.run(context, account, friends.friends, groups, force = forceKeyExchange)
             if (exchange.applied > 0) {
                 runCatching { fetch() }.onSuccess { (f, g) -> friends = f; groups = g }
             }

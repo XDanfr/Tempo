@@ -301,8 +301,13 @@ fun TempoApp(
                             }
                             if (signed != null) {
                                 runCatching {
-                                    val snap = cc.xdan.tempo.account.SocialCache.refresh(achievementContext, signed, state.collection?.profileName)
-                                    cc.xdan.tempo.account.ChatClient.refreshAll(achievementContext, signed, snap)
+                                    val snap = cc.xdan.tempo.account.SocialCache.refresh(
+                                        achievementContext,
+                                        signed,
+                                        state.collection?.profileName,
+                                        forceKeyExchange = true,
+                                    )
+                                    cc.xdan.tempo.account.ChatClient.refreshAll(achievementContext, signed, snap, hydrate = true)
                                     cc.xdan.tempo.account.ThreadNotifications.notifyForSnapshot(achievementContext, signed, snap)
                                 }
                             }
@@ -595,7 +600,7 @@ fun TempoApp(
                 // the first cloud sync.
                 cc.xdan.tempo.account.AccountStore.current(shareContext)
                     ?.takeIf { it.vaultKey != null }
-                    ?.let { cc.xdan.tempo.account.Accounts.publishIdentity(it) }
+                    ?.let { cc.xdan.tempo.account.Accounts.publishIdentity(it, shareContext) }
                 runCatching { cc.xdan.tempo.account.CloudSync.sync(shareContext) }
             }
             LaunchedEffect(state.collection, showcaseActive) {

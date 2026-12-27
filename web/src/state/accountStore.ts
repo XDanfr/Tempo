@@ -13,7 +13,7 @@ import { getLastSyncedAt, syncCloudVault } from "../services/cloudSync";
 import { pullFollowedShares, pushOwnedShares, ShareStore } from "../services/shareSync";
 import { broadcastCrossTabEvent, ensureCrossTabChannel, onCrossTabEvent } from "../storage/crossTab";
 import { deleteMeta, getMeta, readCollection, setMeta } from "../storage/db";
-import { clearAccountSessionLocally, loadAccountSessionLocally } from "../storage/keystore";
+import { clearUserLocalData, loadAccountSessionLocally } from "../storage/keystore";
 import { useTempoStore } from "./store";
 
 const PENDING_RECOVERY_KEY = "pending-recovery-vault";
@@ -292,10 +292,18 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
         if (e instanceof ApiError && e.unauthorized) {
           const stillUnauthorized = await confirmSessionUnauthorized();
           if (stillUnauthorized) {
-            await clearAccountSessionLocally();
+            await clearUserLocalData();
             await deleteMeta(PENDING_RECOVERY_KEY);
+            useTempoStore.getState().resetLocalState();
             broadcastCrossTabEvent({ type: "signed-out" });
-            set({ accountId: null, vaultKey: null, pendingRecoveryVault: null, needsRecoverySetup: false });
+            set({
+              accountId: null,
+              vaultKey: null,
+              pendingRecoveryVault: null,
+              needsRecoverySetup: false,
+              newRecoveryCodeToShow: null,
+              lastSyncedAt: 0,
+            });
             if (!silent) set({ accountError: "Your session expired. Sign in with your passkey again." });
           } else if (!silent) {
             set({ accountError: "Sync was interrupted by a session refresh. Try again." });
@@ -320,6 +328,8 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
     try {
       await signOutAccount();
       await deleteMeta(PENDING_RECOVERY_KEY);
+      await clearUserLocalData();
+      useTempoStore.getState().resetLocalState();
       set({
         accountId: null,
         vaultKey: null,
@@ -342,6 +352,8 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
     try {
       await apiDeleteAccount();
       await deleteMeta(PENDING_RECOVERY_KEY);
+      await clearUserLocalData();
+      useTempoStore.getState().resetLocalState();
       set({
         accountId: null,
         vaultKey: null,
@@ -377,6 +389,7 @@ onCrossTabEvent((event) => {
       newRecoveryCodeToShow: null,
       lastSyncedAt: 0,
     });
+    useTempoStore.getState().resetLocalState();
   } else if (event.type === "sync-completed") {
     const state = useAccountStore.getState();
     if (

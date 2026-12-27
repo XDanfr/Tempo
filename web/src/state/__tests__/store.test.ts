@@ -93,6 +93,7 @@ describe("useTempoStore hardening", () => {
     useTempoStore.setState({
       ready: false,
       collection: null,
+      localEditRevision: 0,
       error: null,
       feedback: null,
       canUndo: false,
@@ -122,18 +123,23 @@ describe("useTempoStore hardening", () => {
     await useTempoStore.getState().update("Rename timetable", (t) => ({ ...t, name: "Local Edit" }));
     expect(useTempoStore.getState().canUndo).toBe(true);
     expect(useTempoStore.getState().undoLabel).toBe("Rename timetable");
+    expect(useTempoStore.getState().localEditRevision).toBe(1);
 
-    // No-op refresh: DB matches in-memory state -> history preserved
+    // No-op refresh: DB matches in-memory state -> history preserved, collection reference stable, revision unchanged
+    const collectionRefBefore = useTempoStore.getState().collection;
     await useTempoStore.getState().refreshFromDb();
     expect(useTempoStore.getState().canUndo).toBe(true);
+    expect(useTempoStore.getState().collection).toBe(collectionRefBefore);
+    expect(useTempoStore.getState().localEditRevision).toBe(1);
 
-    // Remote change written directly to DB -> history cleared
+    // Remote change written directly to DB -> history cleared, localEditRevision NOT incremented
     const remote = structuredClone(dbState.stored!);
     remote.timetables[0].timetable.name = "Remote Synced";
     dbState.stored = remote;
 
     await useTempoStore.getState().refreshFromDb();
     expect(useTempoStore.getState().collection?.timetables[0].timetable.name).toBe("Remote Synced");
+    expect(useTempoStore.getState().localEditRevision).toBe(1);
     expect(useTempoStore.getState().canUndo).toBe(false);
     expect(useTempoStore.getState().canRedo).toBe(false);
     expect(useTempoStore.getState().undoLabel).toBeNull();
@@ -142,6 +148,34 @@ describe("useTempoStore hardening", () => {
     // Subsequent undo() must be a no-op and not overwrite remote edits
     await useTempoStore.getState().undo();
     expect(useTempoStore.getState().collection?.timetables[0].timetable.name).toBe("Remote Synced");
+    expect(useTempoStore.getState().localEditRevision).toBe(1);
+  });
+
+  it("increments localEditRevision only on actual local mutations (including undo/redo), never on no-ops", async () => {
+    await useTempoStore.getState().init();
+    expect(useTempoStore.getState().localEditRevision).toBe(0);
+
+    // True no-op (selecting already-active timetable) does not bump localEditRevision
+    const activeId = useTempoStore.getState().collection!.activeId;
+    await useTempoStore.getState().select(activeId);
+    expect(useTempoStore.getState().localEditRevision).toBe(0);
+
+    // Actual local edit bumps localEditRevision
+    await useTempoStore.getState().update("Rename", (t) => ({ ...t, name: "Spring" }));
+    expect(useTempoStore.getState().localEditRevision).toBe(1);
+
+    // Undo and redo each bump localEditRevision
+    await useTempoStore.getState().undo();
+    expect(useTempoStore.getState().localEditRevision).toBe(2);
+    await useTempoStore.getState().redo();
+    expect(useTempoStore.getState().localEditRevision).toBe(3);
+
+    // resetLocalState clears undo history and resets localEditRevision
+    useTempoStore.getState().resetLocalState();
+    expect(useTempoStore.getState().localEditRevision).toBe(0);
+    expect(useTempoStore.getState().canUndo).toBe(false);
+    expect(useTempoStore.getState().canRedo).toBe(false);
+    expect(useTempoStore.getState().collection?.timetables[0].timetable.name).not.toBe("Spring");
   });
 
   it("serializes concurrent undo() and update() calls cleanly with consistent history", async () => {

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { addDaysIso, createCollection, createTimetable, Timetable } from "../../core/model";
+import { addDaysIso, createCollection, createTimetable, Timetable, todayIsoLocal } from "../../core/model";
 import { useTempoStore } from "../../state/store";
 import { TimetableScreen } from "../TimetableScreen";
 
@@ -127,5 +127,77 @@ describe("screens/TimetableScreen", () => {
     expect(screen.getByText("Scheduled")).toBeInTheDocument();
     expect(screen.getByText("Free time")).toBeInTheDocument();
     expect(screen.getByText("Breaks")).toBeInTheDocument();
+
+    // Week view day headers and short events meet WCAG 2.2 AA 24px minimum target height
+    const monHeader = screen.getByRole("button", { name: /Open Monday 2/i });
+    expect(monHeader.style.minHeight).toBe("24px");
+    const mathsWeekEvent = screen.getByRole("button", { name: /Maths, Monday/i });
+    expect(parseFloat(mathsWeekEvent.style.height)).toBeGreaterThanOrEqual(24);
+  });
+
+  it("does not trigger parent session edit when pressing Enter or Space on the nested check-in button", async () => {
+    const yesterdayIso = addDaysIso(todayIsoLocal(), -1);
+    const yesterdayDow = new Date(`${yesterdayIso}T12:00:00Z`).getUTCDay() || 7;
+    const tt = createTimetable({
+      name: "Term 1",
+      onboarded: true,
+      progress: "STREAKS",
+      days: [{ day: yesterdayDow, time: { start: 540, end: 780 } }],
+      subjects: [{ id: "sub-1", name: "Maths", colour: 0xff4caf50, icon: "MATHS", location: "Room 101" }],
+      sessions: [
+        {
+          id: "sess-1",
+          subjectId: "sub-1",
+          day: yesterdayDow,
+          time: { start: 540, end: 600 },
+          location: "Room 101",
+          notes: "",
+          cycleWeek: null,
+        },
+      ],
+    });
+    const updateSpy = vi.fn().mockResolvedValue(undefined);
+    useTempoStore.setState({
+      ready: true,
+      selectedDate: yesterdayIso,
+      timetableIsWeek: false,
+      update: updateSpy,
+      collection: createCollection({
+        activeId: "mine",
+        progress: "STREAKS",
+        timetables: [{ id: "mine", timetable: tt, updatedAt: 100 }],
+      }),
+    });
+
+    const onEditSession = vi.fn();
+    const user = userEvent.setup();
+
+    render(
+      <TimetableScreen
+        timetable={tt}
+        readOnly={false}
+        navigate={vi.fn()}
+        onEditSession={onEditSession}
+        onEditBreak={vi.fn()}
+        onTapFree={vi.fn()}
+      />,
+    );
+
+    const checkInBtn = screen.getByRole("button", { name: "Check in as attended" });
+    checkInBtn.focus();
+    await user.keyboard("{Enter}");
+    expect(onEditSession).not.toHaveBeenCalled();
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+
+    checkInBtn.focus();
+    await user.keyboard(" ");
+    expect(onEditSession).not.toHaveBeenCalled();
+    expect(updateSpy).toHaveBeenCalledTimes(2);
+
+    // Pressing Enter directly on the lesson row still opens the session editor
+    const lessonRow = screen.getByRole("button", { name: /Maths/i });
+    lessonRow.focus();
+    await user.keyboard("{Enter}");
+    expect(onEditSession).toHaveBeenCalledWith(tt.sessions[0], yesterdayIso);
   });
 });

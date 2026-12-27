@@ -6,7 +6,9 @@ import cc.xdan.tempo.data.ShareCrypto
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * End-to-end encrypted group & 1:1 chat client plus reactive local thread cache.
@@ -14,17 +16,44 @@ import java.util.Base64
  * derive a symmetric key from both friends' profile keys.
  */
 object ChatClient {
+    private const val SYNC_PREFS = "chat-sync"
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val b64 = Base64.getUrlEncoder().withoutPadding()
     private val unb64 = Base64.getUrlDecoder()
+    private val messageOrder = compareBy<ChatMessage>({ it.createdAt }, { it.id })
 
     /** Reactive cache keyed by `threadId` so Home, Meet-ups, and Thread views stay in sync. */
     val threads = mutableStateMapOf<String, List<ChatMessage>>()
-    private val etags = mutableMapOf<String, String>()
+    private val etags = ConcurrentHashMap<String, String>()
+    private val hydratedThreads = ConcurrentHashMap.newKeySet<String>()
+
+    private fun syncPrefs(context: Context) = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
+    private fun cursorTsKey(accountId: String, threadId: String) = "cursor_ts|$accountId|$threadId"
+    private fun cursorIdKey(accountId: String, threadId: String) = "cursor_id|$accountId|$threadId"
+    private fun etagCursorKey(accountId: String, threadId: String) = "etag_cursor|$accountId|$threadId"
+    private fun etagValueKey(accountId: String, threadId: String) = "etag|$accountId|$threadId"
+    private fun isNewerCursor(ts: Long, id: String, thanTs: Long, thanId: String): Boolean =
+        ts > thanTs || (ts == thanTs && id > thanId)
 
     fun clear() {
         threads.clear()
         etags.clear()
+        hydratedThreads.clear()
+    }
+
+    /** Clears in-memory state and persisted cursors/ETags for [accountId]. */
+    fun clear(context: Context, accountId: String) {
+        clear()
+        val prefs = syncPrefs(context)
+        val prefixes = listOf(
+            "cursor_ts|$accountId|",
+            "cursor_id|$accountId|",
+            "etag_cursor|$accountId|",
+            "etag|$accountId|",
+        )
+        prefs.edit().apply {
+            prefs.all.keys.filter { key -> prefixes.any { key.startsWith(it) } }.forEach { remove(it) }
+        }.apply()
     }
 
     fun dmThreadId(accountA: String, accountB: String): String =
@@ -46,18 +75,73 @@ object ChatClient {
         return GroupStore.keyFor(context, threadId)
     }
 
-    /** Fetches encrypted messages for [threadId] newer than the cached latest message. */
-    suspend fun fetch(context: Context, account: SignedIn, threadId: String, key: String? = threadKey(context, account, threadId)): List<ChatMessage> {
+    /**
+     * Fetches encrypted messages for [threadId] newer than the cached or persisted cursor.
+     *
+     * Persists per-account/per-thread `after` timestamp, `afterId`, and ETag in
+     * SharedPreferences so cold-start background wakes send `If-None-Match` and an
+     * incremental cursor instead of re-fetching from `after=0`.
+     *
+     * Pass [hydrate] = true from foreground UI screens so a cold process loads full
+     * thread history once before switching to incremental cursor + ETag polling.
+     */
+    suspend fun fetch(
+        context: Context,
+        account: SignedIn,
+        threadId: String,
+        key: String? = threadKey(context, account, threadId),
+        hydrate: Boolean = false,
+    ): List<ChatMessage> {
         if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return threads[threadId].orEmpty()
         if (key == null) return threads[threadId].orEmpty()
+        val prefs = syncPrefs(context)
+        val accountId = account.accountId
+        val hydratedKey = "$accountId|$threadId"
         val cached = threads[threadId].orEmpty()
-        val after = cached.maxOfOrNull { it.createdAt } ?: 0L
-        val etagKey = "$threadId:$after"
-        val headers = etags[etagKey]?.let { mapOf("If-None-Match" to it) }.orEmpty()
-        val (code, body, respHeaders) = Accounts.callJsonWithHeaders("GET", "/chat/$threadId?after=$after", session = account.session, headers = headers)
+        val persistedAfter = prefs.getLong(cursorTsKey(accountId, threadId), 0L).coerceAtLeast(0L)
+        val persistedAfterId = prefs.getString(cursorIdKey(accountId, threadId), "").orEmpty()
+
+        val needsFullHydration = hydrate && hydratedKey !in hydratedThreads
+        val after: Long
+        val afterId: String
+        if (needsFullHydration) {
+            after = 0L
+            afterId = ""
+        } else {
+            val memLatest = cached.maxWithOrNull(messageOrder)
+            if (memLatest != null && isNewerCursor(memLatest.createdAt, memLatest.id, persistedAfter, persistedAfterId)) {
+                after = memLatest.createdAt
+                afterId = memLatest.id
+            } else {
+                after = persistedAfter
+                afterId = persistedAfterId
+            }
+        }
+
+        val cursorToken = "$after|$afterId"
+        val memEtagKey = "$accountId|$threadId|$cursorToken"
+        val etag = if (needsFullHydration) {
+            null
+        } else {
+            etags[memEtagKey] ?: prefs.getString(etagCursorKey(accountId, threadId), null)
+                ?.takeIf { it == cursorToken }
+                ?.let { prefs.getString(etagValueKey(accountId, threadId), null) }
+                ?.also { etags[memEtagKey] = it }
+        }
+
+        val headers = etag?.let { mapOf("If-None-Match" to it) }.orEmpty()
+        val path = if (after > 0L && afterId.isNotEmpty()) {
+            "/chat/$threadId?after=$after&afterId=${URLEncoder.encode(afterId, "UTF-8")}"
+        } else {
+            "/chat/$threadId?after=$after"
+        }
+        val (code, body, respHeaders) = Accounts.callJsonWithHeaders("GET", path, session = account.session, headers = headers)
         if (code == 304) return cached
         if (code != 200) Accounts.fail(code, body)
-        respHeaders.entries.firstOrNull { it.key.equals("etag", true) }?.value?.firstOrNull()?.let { etags[etagKey] = it }
+        val respEtag = respHeaders.entries.firstOrNull { it.key.equals("etag", true) }?.value?.firstOrNull()
+        if (respEtag != null) {
+            etags[memEtagKey] = respEtag
+        }
         val arr = JSONObject(body).getJSONArray("messages")
         val fresh = (0 until arr.length()).mapNotNull { i ->
             val obj = arr.getJSONObject(i)
@@ -74,9 +158,31 @@ object ChatClient {
                 payload = payload,
             )
         }
-        if (fresh.isEmpty()) return cached
-        val merged = (cached + fresh).distinctBy { it.id }.sortedBy { it.createdAt }
+        if (after == 0L) {
+            hydratedThreads.add(hydratedKey)
+        }
+        if (fresh.isEmpty()) {
+            if (respEtag != null) {
+                prefs.edit()
+                    .putLong(cursorTsKey(accountId, threadId), after)
+                    .putString(cursorIdKey(accountId, threadId), afterId)
+                    .putString(etagCursorKey(accountId, threadId), cursorToken)
+                    .putString(etagValueKey(accountId, threadId), respEtag)
+                    .apply()
+            }
+            return cached
+        }
+        val merged = (cached + fresh).distinctBy { it.id }.sortedWith(messageOrder)
         threads[threadId] = merged
+        val latest = merged.last()
+        if (isNewerCursor(latest.createdAt, latest.id, persistedAfter, persistedAfterId)) {
+            prefs.edit()
+                .putLong(cursorTsKey(accountId, threadId), latest.createdAt)
+                .putString(cursorIdKey(accountId, threadId), latest.id)
+                .remove(etagCursorKey(accountId, threadId))
+                .remove(etagValueKey(accountId, threadId))
+                .apply()
+        }
         return merged
     }
 
@@ -100,20 +206,20 @@ object ChatClient {
             createdAt = obj.getLong("createdAt"),
             payload = payload,
         )
-        val updated = (threads[threadId].orEmpty() + msg).distinctBy { it.id }.sortedBy { it.createdAt }
+        val updated = (threads[threadId].orEmpty() + msg).distinctBy { it.id }.sortedWith(messageOrder)
         threads[threadId] = updated
         return msg
     }
 
     /** Refreshes all visible groups & DM threads in the social snapshot so Home, Meet-ups, and notifications stay current. */
-    suspend fun refreshAll(context: Context, account: SignedIn, snapshot: SocialSnapshot) {
+    suspend fun refreshAll(context: Context, account: SignedIn, snapshot: SocialSnapshot, hydrate: Boolean = false) {
         if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return
         snapshot.groups.forEach { group ->
-            runCatching { fetch(context, account, group.id) }
+            runCatching { fetch(context, account, group.id, hydrate = hydrate) }
         }
         snapshot.friends.friends.forEach { friend ->
             val dmId = dmThreadId(account.accountId, friend.accountId)
-            runCatching { fetch(context, account, dmId) }
+            runCatching { fetch(context, account, dmId, hydrate = hydrate) }
         }
     }
 

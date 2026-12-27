@@ -205,7 +205,7 @@ fun GroupDetailDialog(
 
     LaunchedEffect(group.id, showcaseSession) {
         if (showcaseSession == null) {
-            runCatching { ChatClient.fetch(context, account, group.id) }
+            runCatching { ChatClient.fetch(context, account, group.id, hydrate = true) }
         }
     }
     val messages = ChatClient.threads[group.id].orEmpty()
@@ -794,7 +794,7 @@ fun MeetupThreadDialog(
     LaunchedEffect(threadId, showcaseActive) {
         if (showcaseActive) return@LaunchedEffect
         if (keyMissing && snapshot != null) {
-            KeyExchange.run(context, account, snapshot.friends.friends, snapshot.groups)
+            KeyExchange.run(context, account, snapshot.friends.friends, snapshot.groups, force = true)
             keyMissing = ChatClient.threadKey(context, account, threadId) == null
         }
     }
@@ -804,7 +804,7 @@ fun MeetupThreadDialog(
         if (showcaseActive) return@LaunchedEffect
         while (true) {
             keyMissing = ChatClient.threadKey(context, account, threadId) == null
-            runCatching { ChatClient.fetch(context, account, threadId) }
+            runCatching { ChatClient.fetch(context, account, threadId, hydrate = true) }
                 .onFailure { if (it.message == "Signed out") AccountStore.clear(context) }
             delay(6_000)
         }

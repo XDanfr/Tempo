@@ -43,13 +43,35 @@ object KeyExchange {
     }
 
     private const val SENT_MARKER_TTL_MS = 30L * 86_400_000L
-    private const val MIN_RUN_INTERVAL_MS = 5_000L
+    internal const val BACKGROUND_MIN_RUN_INTERVAL_MS = 15L * 60_000L
     private const val MAX_BATCH = 50
+    private const val LAST_RUN_PREFIX = "lastRunAt:"
 
     private val lastRunAt = mutableMapOf<String, Long>()
     private val inFlight = mutableSetOf<String>()
 
     private fun prefs(context: Context) = context.getSharedPreferences("key-exchange", Context.MODE_PRIVATE)
+
+    internal fun resetThrottleForTests() {
+        synchronized(inFlight) {
+            lastRunAt.clear()
+            inFlight.clear()
+        }
+    }
+
+    fun clearThrottle(context: Context, accountId: String? = null) {
+        synchronized(inFlight) {
+            if (accountId == null) lastRunAt.clear() else lastRunAt.remove(accountId)
+        }
+        val p = prefs(context)
+        if (accountId == null) {
+            p.edit().apply {
+                p.all.keys.filter { it.startsWith(LAST_RUN_PREFIX) }.forEach { remove(it) }
+            }.apply()
+        } else {
+            p.edit().remove("$LAST_RUN_PREFIX$accountId").apply()
+        }
+    }
 
     /** Generic warning only — never key material or sealed blobs. Guarded so
      *  plain JVM unit tests (no Android Log) don't fail on a warning. */
@@ -210,7 +232,8 @@ object KeyExchange {
     /**
      * Run the reconciler after fetching friends/groups. Best-effort: never
      * throws, never blocks UI. Throttled per account (in-flight dedupe + a
-     * short minimum interval); pass [force] after events like accepting a
+     * persisted minimum interval across cold starts); pass [force] for
+     * foreground user-initiated refreshes or after events like accepting a
      * friend request or joining a group. Never runs with a locked vault:
      * without the vault key there is no identity seed to collect with and
      * nothing correct to distribute.
@@ -221,17 +244,28 @@ object KeyExchange {
         friends: List<Accounts.Person>,
         groups: List<Accounts.Group>,
         force: Boolean = false,
+        nowMs: () -> Long = { System.currentTimeMillis() },
     ): Result {
         val vaultKey = account.vaultKey ?: return Result(skipped = true)
+        val p = prefs(context)
+        val runKey = "$LAST_RUN_PREFIX${account.accountId}"
+        val now = nowMs()
         synchronized(inFlight) {
             if (account.accountId in inFlight) return Result(skipped = true)
-            val now = System.currentTimeMillis()
-            if (!force && now - (lastRunAt[account.accountId] ?: 0L) < MIN_RUN_INTERVAL_MS) {
-                return Result(skipped = true)
+            if (!force) {
+                val memLast = lastRunAt[account.accountId] ?: 0L
+                val persistedLast = p.getLong(runKey, 0L)
+                val last = maxOf(memLast, persistedLast)
+                val elapsed = now - last
+                if (last > 0L && elapsed in 0 until BACKGROUND_MIN_RUN_INTERVAL_MS) {
+                    lastRunAt[account.accountId] = last
+                    return Result(skipped = true)
+                }
             }
             inFlight.add(account.accountId)
             lastRunAt[account.accountId] = now
         }
+        p.edit().putLong(runKey, now).apply()
         try {
             return runCatching {
                 runInner(account.accountId, vaultKey, friends, groups, deps(context, account))

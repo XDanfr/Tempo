@@ -19,7 +19,9 @@ const mocks = vi.hoisted(() => ({
   deleteMeta: vi.fn(),
   loadAccountSessionLocally: vi.fn(),
   clearAccountSessionLocally: vi.fn(),
+  clearUserLocalData: vi.fn(),
   refreshFromDb: vi.fn(),
+  resetLocalState: vi.fn(),
   info: vi.fn(),
   demoMode: false,
 }));
@@ -58,6 +60,7 @@ vi.mock("../../storage/db", () => ({
 vi.mock("../../storage/keystore", () => ({
   loadAccountSessionLocally: mocks.loadAccountSessionLocally,
   clearAccountSessionLocally: mocks.clearAccountSessionLocally,
+  clearUserLocalData: mocks.clearUserLocalData,
 }));
 
 vi.mock("../store", () => ({
@@ -65,6 +68,7 @@ vi.mock("../store", () => ({
     getState: () => ({
       demoMode: mocks.demoMode,
       refreshFromDb: mocks.refreshFromDb,
+      resetLocalState: mocks.resetLocalState,
       info: mocks.info,
     }),
   },
@@ -108,6 +112,7 @@ describe("useAccountStore hardening", () => {
     mocks.confirmSessionUnauthorized.mockResolvedValue(true);
     mocks.signOutAccount.mockResolvedValue(undefined);
     mocks.clearAccountSessionLocally.mockResolvedValue(undefined);
+    mocks.clearUserLocalData.mockResolvedValue(undefined);
     mocks.getMeta.mockResolvedValue(undefined);
     mocks.getLastSyncedAt.mockResolvedValue(0);
     mocks.loadAccountSessionLocally.mockResolvedValue(null);
@@ -185,7 +190,8 @@ describe("useAccountStore hardening", () => {
 
     await useAccountStore.getState().syncNow(true);
 
-    expect(mocks.clearAccountSessionLocally).toHaveBeenCalledTimes(1);
+    expect(mocks.clearUserLocalData).toHaveBeenCalledTimes(1);
+    expect(mocks.resetLocalState).toHaveBeenCalledTimes(1);
     expect(useAccountStore.getState().accountId).toBeNull();
     expect(useAccountStore.getState().vaultKey).toBeNull();
     expect(useAccountStore.getState().accountError).toBeNull();
@@ -200,7 +206,8 @@ describe("useAccountStore hardening", () => {
     await useAccountStore.getState().syncNow(true);
 
     expect(mocks.confirmSessionUnauthorized).toHaveBeenCalledTimes(1);
-    expect(mocks.clearAccountSessionLocally).not.toHaveBeenCalled();
+    expect(mocks.clearUserLocalData).not.toHaveBeenCalled();
+    expect(mocks.resetLocalState).not.toHaveBeenCalled();
     expect(useAccountStore.getState().accountId).toBe("acc-1");
     expect(useAccountStore.getState().vaultKey).toBe("key-1");
     expect(useAccountStore.getState().syncing).toBe(false);
@@ -217,6 +224,7 @@ describe("useAccountStore hardening", () => {
         expect(useAccountStore.getState().accountId).toBeNull();
         expect(useAccountStore.getState().vaultKey).toBeNull();
         expect(useAccountStore.getState().lastSyncedAt).toBe(0);
+        expect(mocks.resetLocalState).toHaveBeenCalledTimes(1);
       });
     } finally {
       peer.close();

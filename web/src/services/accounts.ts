@@ -16,7 +16,7 @@ import {
 } from "../core/crypto";
 import { broadcastCrossTabEvent, withCrossTabLock } from "../storage/crossTab";
 import { deleteMeta, getMeta, setMeta } from "../storage/db";
-import { clearAccountSessionLocally, storeAccountSessionLocally } from "../storage/keystore";
+import { clearUserLocalData, storeAccountSessionLocally } from "../storage/keystore";
 import { ApiError, apiRequest, detectDeviceName, throwApiError } from "./api";
 import { decideVaultUnlock } from "./vaultUnlock";
 
@@ -591,7 +591,7 @@ export async function maybeRotateSession(): Promise<void> {
         if (!stillUnauthorized) {
           return;
         }
-        await clearAccountSessionLocally();
+        await clearUserLocalData();
         await deleteMeta(ROTATED_AT_KEY);
         broadcastCrossTabEvent({ type: "signed-out" });
         throw new ApiError("Signed out", 401);
@@ -611,7 +611,7 @@ export async function signOutAccount(): Promise<void> {
   } catch {
     // ignore network failure during sign-out
   }
-  await clearAccountSessionLocally();
+  await clearUserLocalData();
   await deleteMeta(ROTATED_AT_KEY);
   broadcastCrossTabEvent({ type: "signed-out" });
 }
@@ -619,7 +619,7 @@ export async function signOutAccount(): Promise<void> {
 export async function deleteAccount(): Promise<void> {
   const res = await apiRequest("/me", { method: "DELETE", cookieAuth: true });
   if (res.status !== 204 && res.status !== 401) throwApiError(res.status, res.bytes);
-  await clearAccountSessionLocally();
+  await clearUserLocalData();
   await deleteMeta(ROTATED_AT_KEY);
   broadcastCrossTabEvent({ type: "signed-out" });
 }

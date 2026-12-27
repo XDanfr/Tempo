@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CloseIcon } from "./Icons";
 import {
   acquireScrollLock,
+  isTopModal,
   registerEscapeHandler,
   releaseScrollLock,
   unregisterEscapeHandler,
@@ -19,6 +20,31 @@ interface ModalSheetProps {
 
 const EXIT_DURATION_MS = 210;
 
+const FOCUSABLE_SELECTOR = [
+  "a[href]",
+  "area[href]",
+  "button:not([disabled])",
+  "input:not([disabled]):not([type='hidden'])",
+  "select:not([disabled])",
+  "textarea:not([disabled])",
+  "iframe",
+  "object",
+  "embed",
+  "[contenteditable]:not([contenteditable='false'])",
+  "[tabindex]:not([tabindex='-1'])",
+].join(", ");
+
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (el.hasAttribute("disabled")) return false;
+    if (el.getAttribute("aria-hidden") === "true") return false;
+    if (el.closest("[inert], [hidden], [aria-hidden='true']")) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden") return false;
+    return true;
+  });
+}
+
 export function ModalSheet({
   open,
   onClose,
@@ -34,6 +60,14 @@ export function ModalSheet({
   const [dragging, setDragging] = useState(false);
   const dragStartY = useRef<number | null>(null);
   const dragStartTime = useRef<number>(0);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const preRenderActiveRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  if (open && !wasOpenRef.current && typeof document !== "undefined") {
+    preRenderActiveRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
   const modalIdRef = useRef<symbol | null>(null);
   if (modalIdRef.current === null) {
     modalIdRef.current = Symbol("ModalSheet");
@@ -78,6 +112,77 @@ export function ModalSheet({
       unregisterEscapeHandler(id);
     };
   }, [open]);
+
+  // Capture trigger focus on open and restore it on close/unmount
+  useEffect(() => {
+    wasOpenRef.current = open;
+    if (!open) return;
+    const container = sheetRef.current;
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const candidate =
+      active && (!container || !container.contains(active))
+        ? active
+        : preRenderActiveRef.current;
+    previousFocusRef.current =
+      candidate && (!container || !container.contains(candidate)) ? candidate : null;
+
+    return () => {
+      wasOpenRef.current = false;
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      preRenderActiveRef.current = null;
+      if (prev && prev.isConnected && typeof prev.focus === "function") {
+        prev.focus();
+      }
+    };
+  }, [open]);
+
+  // Move focus into the dialog and trap Tab / Shift+Tab inside the topmost modal
+  useEffect(() => {
+    if (!open || !rendered) return;
+    const container = sheetRef.current;
+    if (!container) return;
+    const id = modalIdRef.current!;
+
+    if (!container.contains(document.activeElement)) {
+      const focusables = getFocusableElements(container);
+      if (focusables.length > 0) {
+        focusables[0].focus();
+      } else {
+        container.focus();
+      }
+    }
+
+    const handleTabKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      if (!isTopModal(id)) return;
+      const currentContainer = sheetRef.current;
+      if (!currentContainer) return;
+      const focusables = getFocusableElements(currentContainer);
+      if (focusables.length === 0) {
+        e.preventDefault();
+        currentContainer.focus();
+        return;
+      }
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (!active || active === first || active === currentContainer || !currentContainer.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!active || active === last || !currentContainer.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleTabKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleTabKeyDown);
+    };
+  }, [open, rendered]);
 
   if (!rendered) return null;
 
@@ -134,6 +239,8 @@ export function ModalSheet({
       }}
     >
       <div
+        ref={sheetRef}
+        tabIndex={-1}
         className="tempo-modal-sheet"
         data-state={closing ? "closing" : "open"}
         style={sheetStyle}

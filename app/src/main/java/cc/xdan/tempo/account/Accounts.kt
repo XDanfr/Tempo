@@ -78,9 +78,16 @@ object AccountStore {
         val _unused = current
     }
     fun clear(context: Context) {
+        val accountId = prefs(context).getString("accountId", null)
         prefs(context).edit().clear().apply(); ShareClient.session = null
         SocialCache.clear()
-        ChatClient.clear()
+        if (accountId != null) {
+            ChatClient.clear(context, accountId)
+            Accounts.clearIdentityPublishThrottle(context, accountId)
+            KeyExchange.clearThrottle(context, accountId)
+        } else {
+            ChatClient.clear()
+        }
         FriendNotifications.ensureScheduled(context)
     }
     /** Call once at start so shares made while signed in are account-owned. */
@@ -342,6 +349,29 @@ object Accounts {
     /** Key for the profile, shared with friends. Derived from the vault key, which itself is never shared. */
     fun profileKey(account: SignedIn): String? = account.vaultKey?.let { ShareCrypto.profileKey(it) }
 
+    internal const val IDENTITY_PUBLISH_OK_TTL_MS = 24L * 60 * 60 * 1000L
+    internal const val IDENTITY_PUBLISH_RETRY_TTL_MS = 15L * 60 * 1000L
+    private const val IDENTITY_PUBLISH_PREFS = "identity-publish"
+
+    private fun identityPublishPrefs(context: Context) =
+        context.getSharedPreferences(IDENTITY_PUBLISH_PREFS, Context.MODE_PRIVATE)
+
+    internal fun identityFingerprint(accountId: String, publicKey: String): String =
+        b64.encodeToString(MessageDigest.getInstance("SHA-256").digest("$accountId:$publicKey".toByteArray()))
+
+    fun clearIdentityPublishThrottle(context: Context, accountId: String? = null) {
+        val prefs = identityPublishPrefs(context)
+        if (accountId == null) {
+            prefs.edit().clear().apply()
+        } else {
+            prefs.edit()
+                .remove("ts:$accountId")
+                .remove("ok:$accountId")
+                .remove("fp:$accountId")
+                .apply()
+        }
+    }
+
     /**
      * Publishes this account's X25519 identity public key (derived from the
      * vault key; the seed never leaves the device) so friends and group
@@ -351,11 +381,36 @@ object Accounts {
      * old server without identity support (404, retry on a later sync), and
      * on 409 — a different key is already published (first-write-wins
      * server-side), which is logged and never overwritten.
+     *
+     * When [context] is provided, persists the last publish timestamp,
+     * outcome, and identity fingerprint (`accountId` + public key) per
+     * account so unchanged identities are not re-published on every
+     * background wake (24h TTL after success, 15m TTL after failure/conflict).
      */
-    suspend fun publishIdentity(account: SignedIn): Boolean {
+    suspend fun publishIdentity(
+        account: SignedIn,
+        context: Context? = null,
+        force: Boolean = false,
+        nowMs: () -> Long = { System.currentTimeMillis() },
+    ): Boolean {
         val vaultKey = account.vaultKey ?: return false
-        return try {
-            val publicKey = IdentityCrypto.identityPublicKey(vaultKey)
+        val publicKey = runCatching { IdentityCrypto.identityPublicKey(vaultKey) }.getOrNull() ?: return false
+        val fingerprint = identityFingerprint(account.accountId, publicKey)
+        val prefs = context?.let { identityPublishPrefs(it) }
+        val now = nowMs()
+        if (prefs != null && !force) {
+            val savedFp = prefs.getString("fp:${account.accountId}", null)
+            val savedAt = prefs.getLong("ts:${account.accountId}", 0L)
+            val savedOk = prefs.getBoolean("ok:${account.accountId}", false)
+            if (savedFp == fingerprint && savedAt > 0L) {
+                val ttl = if (savedOk) IDENTITY_PUBLISH_OK_TTL_MS else IDENTITY_PUBLISH_RETRY_TTL_MS
+                val elapsed = now - savedAt
+                if (elapsed in 0 until ttl) {
+                    return savedOk
+                }
+            }
+        }
+        val published = try {
             val (code, _) = callJson("PUT", "/me/identity", JSONObject().put("publicKey", publicKey), account.session)
             when (code) {
                 204, 200 -> true
@@ -369,6 +424,12 @@ object Accounts {
         } catch (e: Exception) {
             false
         }
+        prefs?.edit()
+            ?.putLong("ts:${account.accountId}", now)
+            ?.putBoolean("ok:${account.accountId}", published)
+            ?.putString("fp:${account.accountId}", fingerprint)
+            ?.apply()
+        return published
     }
 
     suspend fun saveProfile(account: SignedIn, profile: Profile) {
