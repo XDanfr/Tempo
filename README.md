@@ -39,11 +39,15 @@
 </p>
 
 <a id="whats-new"></a>
-## <img src="docs/readme/icons/h-new.svg" width="36" height="36" align="absmiddle" alt="" /> What's new in v0.8.3 &amp; Tempo Web
+## <img src="docs/readme/icons/h-new.svg" width="36" height="36" align="absmiddle" alt="" /> What's new in v0.9.0 &amp; Tempo Web
 
-<img src="docs/readme/icons/b-layout.svg" width="24" height="24" align="absmiddle" alt="" /> **Scrubbable floating nav (v0.8.3)**: a floating navigation bar you can scrub through, ported from Aperture Companion
+<img src="docs/readme/icons/b-palette.svg" width="24" height="24" align="absmiddle" alt="" /> **Material 3 Expressive makeover (v0.9.0)**: living morphing shapes across Now, Timetable, Library, Profile, Friends, Meet-ups, DMs, Groups and Settings, progressive blur headers, expressive snackbars and a brand-morph launch animation
 
-<img src="docs/readme/icons/b-themes.svg" width="24" height="24" align="absmiddle" alt="" /> **Seasonal snow**: Material 3 Expressive Seasonal Touches snow with dynamic buildup on Android and Tempo Web
+<img src="docs/readme/icons/b-layout.svg" width="24" height="24" align="absmiddle" alt="" /> **Scrubbable floating nav (v0.9.0)**: a floating navigation bar you can scrub through, ported from Aperture Companion
+
+<img src="docs/readme/icons/b-companion.svg" width="24" height="24" align="absmiddle" alt="" /> **Tempo · Friends widgets (v0.9.0)**: a dedicated Glance widget suite showing who's free or in a lesson now with theme sync and filtering options, plus refined Compact, Square, Wide and Expanded timetable widgets and redesigned widget configuration
+
+<img src="docs/readme/icons/b-themes.svg" width="24" height="24" align="absmiddle" alt="" /> **Seasonal snow**: Material 3 Expressive Seasonal Touches snow with dynamic buildup on Android and Tempo Web — active through December, automatically paused from January with a one-time notice, and toggleable anytime under Appearance
 
 <img src="docs/readme/icons/b-continue.svg" width="24" height="24" align="absmiddle" alt="" /> **Tempo Web for iOS &amp; PC**: open [tempo.xdan.cc](https://tempo.xdan.cc) in any desktop or mobile browser with passkey sync, friends, groups and offline support
 
@@ -86,34 +90,48 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/home-fold.jpg" width="260" alt="Tempo's Home on a foldable inner screen showing today's rhythm, quick actions and achievements" />
+  <img src="docs/screenshots/now-v09.png" width="230" alt="Tempo v0.9.0 Now tab with Material 3 Expressive shapes, live countdown and floating nav bar" />
   &nbsp;
-  <img src="docs/screenshots/timetable-fold.jpg" width="260" alt="Tempo's Schedule on a foldable inner screen" />
+  <img src="docs/screenshots/timetable-v09.png" width="230" alt="Tempo v0.9.0 Timetable day view with week strip, subject shapes and floating nav bar" />
   &nbsp;
-  <img src="docs/screenshots/friends-fold.jpg" width="260" alt="Tempo's Friends and Groups tab on a foldable inner screen" />
+  <img src="docs/screenshots/week-v09.png" width="230" alt="Tempo v0.9.0 Week view with weekly totals and expressive layout" />
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/schedule.jpg" width="230" alt="Tempo's Schedule showing a finished day, the week strip and a timeline of sessions and breaks" />
+  <img src="docs/screenshots/meetups-v09.png" width="230" alt="Tempo v0.9.0 Meet-ups tab with expressive cards" />
   &nbsp;
-  <img src="docs/screenshots/week.jpg" width="230" alt="Tempo's Week tab with XP earned, weekly totals and frees shared with Alex and Sam" />
+  <img src="docs/screenshots/friends-v09.png" width="230" alt="Tempo v0.9.0 Friends tab showing live friend status" />
   &nbsp;
-  <img src="docs/screenshots/setup-periods.jpg" width="230" alt="Tempo's setup asking how many periods there are and how long breaks, lunch and changeovers last" />
+  <img src="docs/screenshots/you-v09.png" width="230" alt="Tempo v0.9.0 Profile and You tab with themes and stats" />
 </p>
 
 <details>
   <summary>More screenshots &amp; widgets</summary>
 
   <p align="center">
-    <img src="docs/screenshots/account-fold.jpg" width="230" alt="Tempo's Profile and optional passkey account setup" />
+    <img src="docs/screenshots/library-v09.png" width="230" alt="Tempo v0.9.0 Library tab" />
     &nbsp;
-    <img src="docs/screenshots/schedule-checkins.jpg" width="230" alt="Schedule in dark mode with lesson check-ins and the day's XP and streak" />
+    <img src="docs/screenshots/settings-v09.png" width="230" alt="Tempo v0.9.0 Settings screen" />
     &nbsp;
-    <img src="docs/screenshots/setup.jpg" width="230" alt="Setup asking what the timetable is for: school, college or university, work or shifts, or personal" />
+    <img src="docs/screenshots/widget-config-v09.png" width="230" alt="Tempo v0.9.0 redesigned Glance widget configuration screen" />
   </p>
 
   <p align="center">
-    <img src="docs/screenshots/widgets-all-done.jpg" width="560" alt="Tempo's widgets showing the themed All done state after the final lesson of the week" />
+    <img src="docs/screenshots/widget-main-expanded-v09.png" width="280" alt="Tempo v0.9.0 Expanded Glance timetable widget (dark)" />
+    &nbsp;
+    <img src="docs/screenshots/widget-friends-expanded-v09.png" width="280" alt="Tempo · Friends Expanded Glance widget (dark)" />
+  </p>
+
+  <p align="center">
+    <img src="docs/screenshots/widget-friends-wide-v09.png" width="320" alt="Tempo · Friends Wide Glance widget (dark)" />
+  </p>
+
+  <p align="center">
+    <img src="docs/screenshots/home-fold.jpg" width="260" alt="Tempo's Home on a foldable inner screen showing today's rhythm, quick actions and achievements" />
+    &nbsp;
+    <img src="docs/screenshots/timetable-fold.jpg" width="260" alt="Tempo's Schedule on a foldable inner screen" />
+    &nbsp;
+    <img src="docs/screenshots/friends-fold.jpg" width="260" alt="Tempo's Friends and Groups tab on a foldable inner screen" />
   </p>
 </details>
 
