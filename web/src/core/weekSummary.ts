@@ -12,7 +12,7 @@ import {
   SharedFree,
   sharedFrees,
 } from "./schedule";
-import type { GroupSnapshot } from "../services/social";
+import { GroupSnapshot, memberDisplayName } from "../services/social";
 
 const WEEKDAYS_FULL = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -163,7 +163,7 @@ export function computeWeekSummary({
     const memberTables = g.members
       .filter((m) => m.accountId !== accountId && m.entry?.link)
       .map((m) => {
-        const label = m.entry!.name || "Member";
+        const label = memberDisplayName(m);
         const found = people.find((p) => p.name === label);
         return found ? { name: label, timetable: found.timetable } : null;
       })

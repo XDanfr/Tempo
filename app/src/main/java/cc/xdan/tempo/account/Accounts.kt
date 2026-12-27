@@ -871,13 +871,16 @@ object Accounts {
             .put("attestation", "none")
             .put("authenticatorSelection", JSONObject().put("residentKey", "required").put("requireResidentKey", true).put("userVerification", "required"))
             .put("extensions", prfExtension())
-        val result = try {
-            CredentialManager.create(activity).createCredential(activity, CreatePublicKeyCredentialRequest(request.toString())) as CreatePublicKeyCredentialResponse
+        val registrationJson = try {
+            testCreatePasskeyJsonOverride?.invoke(activity, request.toString())
+                ?: (CredentialManager.create(activity).createCredential(activity, CreatePublicKeyCredentialRequest(request.toString())) as CreatePublicKeyCredentialResponse).registrationResponseJson
         } catch (e: CreateCredentialCancellationException) { throw AccountException("Cancelled", cancelled = true) }
         catch (e: Exception) { throw AccountException("Couldn't add passkey: ${e.message ?: "try again"}") }
-        val credential = JSONObject(result.registrationResponseJson)
+        val credential = JSONObject(registrationJson)
         val id = credential.getString("id")
-        val prf = prfResult(credential)
+        var prf = prfResult(credential)
+        val supportsPrf = credential.optJSONObject("clientExtensionResults")?.optJSONObject("prf")?.optBoolean("enabled") == true
+        if (prf == null && supportsPrf && account.vaultKey != null) prf = evaluatePrf(activity, c.getString("rpId"), id)
         val wrappedVault = if (prf != null && account.vaultKey != null) wrap(account.vaultKey, wrapKey(prf)) else null
         val payload = JSONObject()
             .put("challengeId", c.getString("challengeId"))

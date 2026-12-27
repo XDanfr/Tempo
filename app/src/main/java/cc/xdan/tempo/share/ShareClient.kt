@@ -125,8 +125,26 @@ class ShareException(message: String, val gone: Boolean = false) : Exception(mes
 /** Talks to the share Worker. Only ciphertext and the owner token are ever sent. */
 object ShareClient {
     private const val API = "https://${ShareLink.HOST}/api/t"
+    private const val MAX_BODY_BYTES = 128 * 1024
     /** The signed-in account's session; new links are then account-owned too. */
     @Volatile var session: String? = null
+
+    private fun readLimited(stream: java.io.InputStream?): ByteArray {
+        if (stream == null) return ByteArray(0)
+        return stream.use { input ->
+            val out = java.io.ByteArrayOutputStream()
+            val buf = ByteArray(8192)
+            var total = 0
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                total += n
+                require(total <= MAX_BODY_BYTES) { "Response exceeds $MAX_BODY_BYTES bytes" }
+                out.write(buf, 0, n)
+            }
+            out.toByteArray()
+        }
+    }
 
     private suspend fun call(method: String, path: String = "", body: ByteArray? = null, token: String? = null): Pair<Int, ByteArray> = withContext(Dispatchers.IO) {
         val connection = URL(API + path).openConnection() as HttpURLConnection
@@ -139,7 +157,7 @@ object ShareClient {
             if (body != null) { connection.doOutput = true; connection.setRequestProperty("Content-Type", "application/octet-stream"); connection.outputStream.use { it.write(body) } }
             val code = connection.responseCode
             val stream = if (code >= 400) connection.errorStream else connection.inputStream
-            code to (stream?.use { input -> input.readBytes().also { require(it.size <= 128 * 1024) } } ?: ByteArray(0))
+            code to readLimited(stream)
         } catch (e: java.io.IOException) {
             throw ShareException("Couldn't reach Tempo's sharing service. Check your connection and try again.")
         } finally { connection.disconnect() }
@@ -167,8 +185,8 @@ object ShareClient {
             if (rev > 0) connection.setRequestProperty("If-None-Match", "\"$rev\"")
             when (val code = connection.responseCode) {
                 304 -> null
-                200 -> (connection.getHeaderField("x-tempo-rev")?.toLongOrNull() ?: 0L) to connection.inputStream.use { it.readBytes() }
-                else -> failure(code, connection.errorStream?.use { it.readBytes() } ?: ByteArray(0))
+                200 -> (connection.getHeaderField("x-tempo-rev")?.toLongOrNull() ?: 0L) to readLimited(connection.inputStream)
+                else -> failure(code, readLimited(connection.errorStream))
             }
         } catch (e: java.io.IOException) { throw ShareException("Couldn't reach Tempo's sharing service.") }
         finally { connection.disconnect() }

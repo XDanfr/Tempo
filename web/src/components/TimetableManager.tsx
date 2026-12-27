@@ -2,9 +2,18 @@ import { useRef, useState } from "react";
 import { recordAchievementEvent } from "../core/achievements";
 import { decodeTransferBytes, encodeTransfer } from "../core/codec";
 import { decryptShare, parseShareLink } from "../core/crypto";
-import { activeTimetable, currentMinuteLocal, Timetable, todayIsoLocal } from "../core/model";
+import {
+  activeTimetable,
+  addTimetableToCollection,
+  currentMinuteLocal,
+  selectTimetableInCollection,
+  Timetable,
+  todayIsoLocal,
+  updateTimetableInCollection,
+} from "../core/model";
 import { overview } from "../core/schedule";
 import { fetchShareCiphertext, ShareStore } from "../services/shareSync";
+import { updateCollectionAtomic } from "../storage/db";
 import { useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
 import { avatarPastelColour, CheckIcon, LinkIcon, PersonIcon } from "./Icons";
@@ -21,6 +30,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
   const { t } = useI18n();
   const {
     collection,
+    refreshFromDb,
     select,
     create,
     rename,
@@ -90,20 +100,45 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
     try {
       const bytes = await fetchShareCiphertext(parsed.id);
       const snapshot = await decryptShare(bytes, parsed.key);
-      const label = snapshot.sharer ? `${snapshot.sharer} · ${snapshot.timetable.name}` : snapshot.timetable.name;
-      const table: Timetable = {
-        ...snapshot.timetable,
-        name: label,
-        person: snapshot.sharer?.trim() || snapshot.timetable.name,
-      };
-      const existingId = collection.timetables.find((t) => t.timetable.person === table.person)?.id ?? null;
-      await importTimetable(table, existingId);
-      const updatedCol = useTempoStore.getState().collection;
-      const saved = updatedCol?.timetables.find((t) => t.timetable.person === table.person);
-      if (saved) await ShareStore.follow(saved.id, parsed, 0);
+      const sharerName = snapshot.sharer.trim();
+      const personName = sharerName || snapshot.timetable.name;
+      const baseName = sharerName ? `${sharerName} · ${snapshot.timetable.name}` : snapshot.timetable.name;
+
+      let savedId: string | null = null;
+      const committed = await updateCollectionAtomic((col) => {
+        const existing = col.timetables.find((entry) => entry.timetable.person === personName);
+        const existingNames = new Set(
+          col.timetables.filter((entry) => entry.id !== existing?.id).map((entry) => entry.timetable.name),
+        );
+        let unique = baseName;
+        let i = 2;
+        while (existingNames.has(unique)) {
+          unique = `${baseName} (${i++})`;
+        }
+        const copy: Timetable = {
+          ...snapshot.timetable,
+          onboarded: true,
+          onboardingStep: 3,
+          person: personName,
+          name: unique,
+        };
+        if (existing) {
+          savedId = existing.id;
+          return updateTimetableInCollection(col, existing.id, () => copy);
+        }
+        const newId = crypto.randomUUID();
+        savedId = newId;
+        const added = addTimetableToCollection(col, newId, copy);
+        return selectTimetableInCollection(added, col.activeId);
+      });
+      const confirmed = savedId ? committed.timetables.find((entry) => entry.id === savedId) : null;
+      if (confirmed) {
+        await ShareStore.follow(confirmed.id, parsed, 0);
+      }
+      await refreshFromDb();
       setLinkModalOpen(false);
       setLinkInput("");
-      info(t("wh_added_person_timetable", { name: table.person ?? table.name }));
+      info(t("wh_added_person_timetable", { name: personName }));
     } catch (e) {
       showError(e instanceof Error ? e.message : t("wh_open_link_error"));
     } finally {

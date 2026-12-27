@@ -506,7 +506,10 @@ export async function addPasskey(accountId: string, vaultKey: string, label = de
   }
   if (!cred) throw new ApiError("Passkey setup was cancelled.", 0);
 
-  const prf = extractPrfFirst(cred);
+  let prf = extractPrfFirst(cred);
+  if (!prf && prfEnabledInCreation(cred)) {
+    prf = await evaluatePrfForCredential(cred.id, c.rpId);
+  }
   const wrappedVault = prf ? await wrapVaultKey(vaultKey, await wrapKeyFromPrf(prf)) : undefined;
   const resp = cred.response as AuthenticatorAttestationResponse;
 

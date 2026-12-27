@@ -4,6 +4,7 @@ import {
   createTimetable,
   isReadOnlyTimetable,
   ownTimetable,
+  validateTimetable,
 } from "../model";
 
 describe("read-only and own timetable helpers", () => {
@@ -55,5 +56,26 @@ describe("read-only and own timetable helpers", () => {
     });
 
     expect(ownTimetable(collection).name).toBe("Alex's timetable");
+  });
+});
+
+describe("validateTimetable checkIns and frozenDays dates", () => {
+  it("accepts valid in-range ISO dates", () => {
+    const tt = createTimetable({
+      checkIns: [{ date: "2026-01-05", sessionId: "s1" }],
+      frozenDays: ["2026-01-06"],
+    });
+    expect(() => validateTimetable(tt)).not.toThrow();
+  });
+
+  it("rejects malformed, invalid calendar, or out-of-range checkIn and frozenDay dates", () => {
+    for (const bad of ["not-a-date", "2026-02-30", "0001-01-01", "1999-12-31", "2099-01-01"]) {
+      expect(() =>
+        validateTimetable(createTimetable({ checkIns: [{ date: bad, sessionId: "s1" }] })),
+      ).toThrow();
+      expect(() =>
+        validateTimetable(createTimetable({ frozenDays: [bad] })),
+      ).toThrow();
+    }
   });
 });

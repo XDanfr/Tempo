@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useState } from "react";
+import { evaluateAchievements } from "../core/achievements";
 import { collectionOwnAppearance, currentMinuteLocal, minuteLabel, ownTimetable, selectedPreset, todayIsoLocal } from "../core/model";
 import { groupFrees, isGroupEveryoneFree, overview, Progress, sharedFrees } from "../core/schedule";
 import { resolveDarkMode } from "../design/theme";
@@ -446,11 +447,15 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
           link = { id: owned.id, key: owned.key };
         }
       }
-      const summary = activeOwn ? Progress.summary(activeOwn, todayIso, 0) : null;
+      const people = collection.timetables
+        .filter((item) => item.timetable.onboarded && item.timetable.person !== null)
+        .map((item) => ({ name: item.timetable.person!, timetable: item.timetable }));
+      const ach = activeOwn ? evaluateAchievements(collection, activeOwn, todayIso, people, Boolean(link)) : null;
+      const summary = activeOwn ? Progress.summary(activeOwn, todayIso, ach?.bonusXp ?? 0) : null;
       await saveEncryptedProfile(vaultKey, {
         name: collection.profileName || t("ws_friends_default_user"),
         level: summary?.level ?? 1,
-        achievements: collection.achievements ? 1 : 0,
+        achievements: ach ? ach.items.filter((a) => a.unlocked).length : 0,
         link,
       });
       void syncNow(true);

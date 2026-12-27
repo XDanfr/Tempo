@@ -122,8 +122,8 @@ object CloudSync {
                 k to v
             }?.toMap().orEmpty()
 
-        suspend fun pull(): Boolean {
-            val (remoteRev, body) = Accounts.getVault(account) ?: return false
+        suspend fun pull(pullAccount: SignedIn): Boolean {
+            val (remoteRev, body) = Accounts.getVault(pullAccount) ?: return false
             if (remoteRev <= rev) return false
             val now = System.currentTimeMillis()
             val root = JSONObject(String(ShareCrypto.open(body, key)))
@@ -169,7 +169,7 @@ object CloudSync {
             changed = true
             return true
         }
-        pull()
+        pull(account)
         // Rotate session token periodically if older than 7 days.
         val activeAccount = Accounts.maybeRotateSession(context, account)
         // Push: whatever is here now, if it differs from what was last saved.
@@ -202,7 +202,7 @@ object CloudSync {
                 return@withLock changed
             }
             // Another device saved first: bring its changes in, then try again.
-            pull()
+            pull(activeAccount)
         }
         changed
     }

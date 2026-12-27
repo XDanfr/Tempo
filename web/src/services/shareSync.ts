@@ -147,6 +147,7 @@ export const ShareStore = {
   },
 
   async exportRaw(): Promise<Record<string, string>> {
+    if (isDemoModeActive()) return {};
     const db = await getTempoDb();
     const keys = await db.getAllKeys("shares");
     const out: Record<string, string> = {};

@@ -281,6 +281,67 @@ object ThreadNotifications {
         manager.notify(notifId, notification)
     }
 
+    fun postReplyFailedNotification(
+        context: Context,
+        threadId: String,
+        title: String,
+        isGroup: Boolean,
+    ) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return
+        ensureChannel(context)
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val notifId = notificationId(threadId)
+        val openIntent = Intent(context, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            .putExtra("openThreadId", threadId)
+        val openPending = PendingIntent.getActivity(
+            context,
+            notifId,
+            openIntent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val remoteInput = RemoteInput.Builder(KEY_TEXT_REPLY)
+            .setLabel("Reply")
+            .build()
+        val replyIntent = Intent(context, ThreadReplyReceiver::class.java)
+            .setAction(ACTION_REPLY)
+            .putExtra(EXTRA_THREAD_ID, threadId)
+            .putExtra(EXTRA_THREAD_TITLE, title)
+            .putExtra(EXTRA_IS_GROUP, isGroup)
+        val replyPending = PendingIntent.getBroadcast(
+            context,
+            notifId,
+            replyIntent,
+            PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val replyAction = NotificationCompat.Action.Builder(
+            R.drawable.ic_notification_update,
+            "Reply",
+            replyPending,
+        )
+            .addRemoteInput(remoteInput)
+            .setAllowGeneratedReplies(true)
+            .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY)
+            .build()
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_update)
+            .setContentTitle(title)
+            .setContentText("Couldn't send reply. Tap to open thread.")
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(openPending)
+            .addAction(replyAction)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .build()
+
+        manager.notify(notifId, notification)
+    }
+
     private fun avatarIcon(context: Context, label: String): IconCompat {
         val size = 128
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -321,7 +382,11 @@ class ThreadReplyReceiver : BroadcastReceiver() {
         val isGroup = intent.getBooleanExtra(ThreadNotifications.EXTRA_IS_GROUP, true)
 
         AccountStore.restore(context)
-        val account = AccountStore.current(context)?.takeIf { it.vaultKey != null } ?: return
+        val account = AccountStore.current(context)?.takeIf { it.vaultKey != null }
+        if (account == null) {
+            ThreadNotifications.postReplyFailedNotification(context, threadId, title, isGroup)
+            return
+        }
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
@@ -352,6 +417,8 @@ class ThreadReplyReceiver : BroadcastReceiver() {
                         messages = messages,
                         memberNames = memberNames,
                     )
+                } else {
+                    ThreadNotifications.postReplyFailedNotification(context, threadId, title, isGroup)
                 }
             } finally {
                 pending.finish()

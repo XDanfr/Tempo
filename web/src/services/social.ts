@@ -667,28 +667,15 @@ export async function syncFriendAndGroupTimetables(
   myAccountId: string,
 ): Promise<SyncSocialTimetablesResult> {
   const db = await getTempoDb();
-  const followed = await ShareStore.followed();
   const activeFriendIds = new Set(friends.map((f) => f.accountId));
+  const activeGroupMemberKeys = new Set(
+    groups.flatMap((g) =>
+      g.members
+        .filter((m) => m.accountId !== myAccountId)
+        .map((m) => `tt:${g.id}:${m.accountId}`),
+    ),
+  );
   const failures: SocialShareFailure[] = [];
-
-  // Remove timetables for unfriended people
-  for (const k of await db.getAllKeys("friends")) {
-    if (typeof k !== "string" || !k.startsWith("tt:")) continue;
-    const accId = k.slice(3);
-    if (!activeFriendIds.has(accId)) {
-      const ttId = await db.get("friends", k);
-      if (typeof ttId === "string") {
-        await updateCollectionAtomic((c) =>
-          c.timetables.length > 1 && c.timetables.some((t) => t.id === ttId)
-            ? removeTimetableFromCollection(c, ttId)
-            : c,
-        );
-        await ShareStore.unfollow(ttId);
-      }
-      await db.delete("friends", k);
-      await recordRawDelete("friends", k);
-    }
-  }
 
   const followLink = async (
     storageStore: "friends" | "groups",
@@ -752,6 +739,47 @@ export async function syncFriendAndGroupTimetables(
       await followLink("groups", `tt:${group.id}:${member.accountId}`, label, member.entry.link);
     }
   }
-  void followed;
+
+  // Clean up timetables for unfriended people and left/deleted groups (or
+  // removed members), only removing/unfollowing a local timetable when no
+  // active friend or remaining group still references it.
+  const referencedTtIds = new Set<string>();
+  const candidateRemoveTtIds = new Set<string>();
+
+  for (const k of await db.getAllKeys("friends")) {
+    if (typeof k !== "string" || !k.startsWith("tt:")) continue;
+    const accId = k.slice(3);
+    const ttId = await db.get("friends", k);
+    if (activeFriendIds.has(accId)) {
+      if (typeof ttId === "string") referencedTtIds.add(ttId);
+    } else {
+      if (typeof ttId === "string") candidateRemoveTtIds.add(ttId);
+      await db.delete("friends", k);
+      await recordRawDelete("friends", k);
+    }
+  }
+
+  for (const k of await db.getAllKeys("groups")) {
+    if (typeof k !== "string" || !k.startsWith("tt:")) continue;
+    const ttId = await db.get("groups", k);
+    if (activeGroupMemberKeys.has(k)) {
+      if (typeof ttId === "string") referencedTtIds.add(ttId);
+    } else {
+      if (typeof ttId === "string") candidateRemoveTtIds.add(ttId);
+      await db.delete("groups", k);
+      await recordRawDelete("groups", k);
+    }
+  }
+
+  for (const ttId of candidateRemoveTtIds) {
+    if (referencedTtIds.has(ttId)) continue;
+    await updateCollectionAtomic((c) =>
+      c.timetables.length > 1 && c.timetables.some((t) => t.id === ttId)
+        ? removeTimetableFromCollection(c, ttId)
+        : c,
+    );
+    await ShareStore.unfollow(ttId);
+  }
+
   return { failures };
 }

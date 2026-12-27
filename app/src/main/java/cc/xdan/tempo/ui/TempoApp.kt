@@ -45,12 +45,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.view.WindowCompat
 import android.app.Activity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -496,6 +498,7 @@ fun TempoApp(
                                     editBreak = editPause,
                                     update = model::update,
                                     groups = groups,
+                                    collection = state.collection,
                                     openTimetableSwitcher = { showTimetables = true },
                                     openDropPin = { _ -> pendingDropPin = true; destination = Destination.MEETUPS },
                                     openThread = { threadId -> pendingThreadId = threadId; destination = Destination.MEETUPS },
@@ -758,6 +761,7 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
     val scope = rememberCoroutineScope()
     val touchSlop = LocalViewConfiguration.current.touchSlop
     val density = LocalDensity.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
 
     var isScrubbing by remember { mutableStateOf(false) }
     var fingerLeanPx by remember { mutableFloatStateOf(0f) }
@@ -769,7 +773,9 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
     }.coerceAtLeast(0)
     val currentTabs by rememberUpdatedState(tabs)
     val currentSelectedIndex by rememberUpdatedState(selectedIndex)
+    val currentDestination by rememberUpdatedState(destination)
     val currentOnSelect by rememberUpdatedState(onSelect)
+    val currentIsRtl by rememberUpdatedState(isRtl)
 
     // Expressive squash-and-stretch + corner-radius morph pulse on every tab snap.
     val snapPulse = remember { Animatable(0f) }
@@ -851,6 +857,9 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                     label = "pillOffsetPx",
                 )
 
+                fun toLogicalX(rawX: Float, tW: Float): Float =
+                    if (currentIsRtl) (tW - rawX) else rawX
+
                 fun computeLean(pointerX: Float, slotIdx: Int, sW: Float, tW: Float): Float {
                     val slotCenter = slotIdx * sW + sW / 2f
                     val rawPull = (pointerX - slotCenter) * 0.22f
@@ -895,7 +904,7 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                                         isScrubbing = true
                                         val sW = currentSlotWidthPx
                                         val tW = currentTotalWidthPx
-                                        fingerLeanPx = computeLean(downX, currentSelectedIndex, sW, tW)
+                                        fingerLeanPx = computeLean(toLogicalX(downX, tW), currentSelectedIndex, sW, tW)
                                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     }
                                 }
@@ -909,10 +918,11 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                                         if (!change.pressed) {
                                             holdJob.cancel()
                                             if (!activeScrub) {
-                                                val tappedIdx = (change.position.x / sW).toInt().coerceIn(0, currentTabs.lastIndex)
-                                                if (tappedIdx != currentSelectedIndex) {
+                                                val tappedIdx = (toLogicalX(change.position.x, tW) / sW).toInt().coerceIn(0, currentTabs.lastIndex)
+                                                val tappedTab = currentTabs[tappedIdx]
+                                                if (tappedIdx != currentSelectedIndex || currentDestination != tappedTab) {
                                                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    currentOnSelect(currentTabs[tappedIdx])
+                                                    currentOnSelect(tappedTab)
                                                 }
                                             }
                                             break
@@ -926,11 +936,13 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                                         }
                                         if (activeScrub) {
                                             change.consume()
-                                            val idx = (change.position.x / sW).toInt().coerceIn(0, currentTabs.lastIndex)
-                                            fingerLeanPx = computeLean(change.position.x, idx, sW, tW)
-                                            if (idx != currentSelectedIndex) {
+                                            val logicalX = toLogicalX(change.position.x, tW)
+                                            val idx = (logicalX / sW).toInt().coerceIn(0, currentTabs.lastIndex)
+                                            fingerLeanPx = computeLean(logicalX, idx, sW, tW)
+                                            val targetTab = currentTabs[idx]
+                                            if (idx != currentSelectedIndex || currentDestination != targetTab) {
                                                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                currentOnSelect(currentTabs[idx])
+                                                currentOnSelect(targetTab)
                                             }
                                         }
                                     }
@@ -978,7 +990,7 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                                         selected = isSelected
                                         role = Role.Tab
                                         onClick {
-                                            if (!isSelected) currentOnSelect(item)
+                                            if (!isSelected || destination != item) currentOnSelect(item)
                                             true
                                         }
                                     },

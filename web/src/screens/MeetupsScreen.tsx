@@ -130,6 +130,8 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
     [threadsList, activeThreadId],
   );
   const resolvedThreadId = activeThread?.id ?? null;
+  const activeThreadIdRef = useRef<string | null>(null);
+  activeThreadIdRef.current = resolvedThreadId;
 
   const openThread = useCallback(
     (id: string) => {
@@ -510,17 +512,20 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
 
   const sendText = async () => {
     const clean = composer.trim();
-    if (!clean || !resolvedThreadId || sending) return;
+    const targetThreadId = resolvedThreadId;
+    if (!clean || !targetThreadId || sending) return;
     setSending(true);
     setError(null);
     try {
-      const key = await resolveThreadKey(accountId, vaultKey, resolvedThreadId);
+      const key = await resolveThreadKey(accountId, vaultKey, targetThreadId);
       if (!key)
           throw new Error(t("ws_meetups_waiting_keys"));
-      const sent = await sendThreadMessage(resolvedThreadId, key, { v: 1, type: "text", text: clean });
-      forceScrollNextRef.current = true;
-      isNearBottomRef.current = true;
-      setMessages((prev) => [...prev, sent]);
+      const sent = await sendThreadMessage(targetThreadId, key, { v: 1, type: "text", text: clean });
+      if (sent.threadId === activeThreadIdRef.current) {
+        forceScrollNextRef.current = true;
+        isNearBottomRef.current = true;
+        setMessages((prev) => mergeChatMessages(prev, [sent]));
+      }
       setComposer("");
     } catch (e) {
       setError(e instanceof Error ? e.message : t("ws_meetups_send_msg_error"));
@@ -540,10 +545,10 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
         text: pin.kind === "spot" ? t("ws_pin_default_spot", { name: pin.name }) : t("ws_pin_default_meetup", { name: pin.name }),
         pin,
       });
-      if (resolvedThreadId === targetThreadId) {
+      if (sent.threadId === activeThreadIdRef.current) {
         forceScrollNextRef.current = true;
         isNearBottomRef.current = true;
-        setMessages((prev) => [...prev, sent]);
+        setMessages((prev) => mergeChatMessages(prev, [sent]));
       } else {
         info(t("ws_meetups_dropped_pin_toast", { name: pin.name }));
         void loadThreads(undefined, { silent: true });
@@ -554,37 +559,43 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
   };
 
   const sendRsvp = async (pinId: string, rsvp: "going" | "maybe" | "cant_go") => {
-    if (!resolvedThreadId) return;
+    const targetThreadId = resolvedThreadId;
+    if (!targetThreadId) return;
     setError(null);
     try {
-      const key = await resolveThreadKey(accountId, vaultKey, resolvedThreadId);
+      const key = await resolveThreadKey(accountId, vaultKey, targetThreadId);
       if (!key) throw new Error(t("ws_meetups_missing_thread_key"));
-      const sent = await sendThreadMessage(resolvedThreadId, key, {
+      const sent = await sendThreadMessage(targetThreadId, key, {
         v: 1,
         type: "rsvp",
         text: "",
         replyToPinId: pinId,
         rsvp,
       });
-      setMessages((prev) => [...prev, sent]);
+      if (sent.threadId === activeThreadIdRef.current) {
+        setMessages((prev) => mergeChatMessages(prev, [sent]));
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : t("ws_meetups_send_rsvp_error"));
     }
   };
 
   const clearPin = async (pinId: string) => {
-    if (!resolvedThreadId) return;
+    const targetThreadId = resolvedThreadId;
+    if (!targetThreadId) return;
     setError(null);
     try {
-      const key = await resolveThreadKey(accountId, vaultKey, resolvedThreadId);
+      const key = await resolveThreadKey(accountId, vaultKey, targetThreadId);
       if (!key) throw new Error(t("ws_meetups_missing_thread_key"));
-      const sent = await sendThreadMessage(resolvedThreadId, key, {
+      const sent = await sendThreadMessage(targetThreadId, key, {
         v: 1,
         type: "pin_clear",
         text: "",
         replyToPinId: pinId,
       });
-      setMessages((prev) => [...prev, sent]);
+      if (sent.threadId === activeThreadIdRef.current) {
+        setMessages((prev) => mergeChatMessages(prev, [sent]));
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : t("ws_meetups_clear_pin_error"));
     }

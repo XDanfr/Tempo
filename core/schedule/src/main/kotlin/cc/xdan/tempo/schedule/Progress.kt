@@ -24,6 +24,7 @@ object Progress {
         val multiplier: Float = 1f)
 
     const val MAX_BONUS_DAYS = 10
+    private const val MAX_LOOKBACK_YEARS = 5L
     fun multiplierFor(streakBefore: Int) = 1f + 0.1f * streakBefore.coerceIn(0, MAX_BONUS_DAYS)
 
     fun levelGoal(level: Int) = 100 + 50 * (level - 1)
@@ -38,16 +39,26 @@ object Progress {
 
     fun summary(timetable: Timetable, today: LocalDate): Summary {
         val byDate = timetable.checkIns.groupBy { it.date }
-        val dates = byDate.keys.mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }.sorted()
+        val lowerBound = today.minusYears(MAX_LOOKBACK_YEARS)
+        val dates = byDate.keys
+            .mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
+            .filter { !it.isBefore(lowerBound) && !it.isAfter(today) }
+            .sorted()
         val frozen = timetable.frozenDays.toSet()
         val scheduledDay = { day: LocalDate -> day.toString() !in frozen && ScheduleResolver.resolve(timetable, day).any { it is ScheduleBlock.Lesson } }
+        fun attendedCount(day: LocalDate): Int {
+            val ids = byDate[day.toString()]?.mapTo(mutableSetOf()) { it.sessionId } ?: return 0
+            if (ids.isEmpty()) return 0
+            val lessons = ScheduleResolver.resolve(timetable, day).filterIsInstance<ScheduleBlock.Lesson>().map { it.session.id }
+            return lessons.count { it in ids }
+        }
         // Walk forward once, tracking the streak going into each day, so each day's XP gets the bonus it earned then.
         var xp = 0; var running = 0; var todayMultiplier = 1f; var xpToday = 0
         if (dates.isNotEmpty()) {
             var walk = dates.first()
             while (!walk.isAfter(today)) {
                 if (scheduledDay(walk)) {
-                    val base = xpForDay(timetable, walk)
+                    val base = xpForDay(timetable, walk, byDate[walk.toString()].orEmpty())
                     val multiplier = multiplierFor(running)
                     if (walk == today) todayMultiplier = multiplier
                     if (base > 0) {
@@ -63,7 +74,7 @@ object Progress {
         var level = 1; var remaining = xp
         while (remaining >= levelGoal(level)) { remaining -= levelGoal(level); level++ }
         val scheduled = scheduledDay
-        val attended = { day: LocalDate -> byDate[day.toString()].orEmpty().isNotEmpty() }
+        val attended = { day: LocalDate -> attendedCount(day) > 0 }
 
         // Current streak, walking back from today over scheduled days.
         var streak = 0; var misses = 0; var paused = false; var day = today
@@ -90,7 +101,7 @@ object Progress {
             day = day.plusDays(1)
         }
         return Summary(xp, level, remaining, levelGoal(level), streak, maxOf(best, streak), paused,
-            byDate[today.toString()].orEmpty().size, xpToday, if (dates.isEmpty()) 1f else todayMultiplier)
+            attendedCount(today), xpToday, if (dates.isEmpty()) 1f else todayMultiplier)
     }
 
     /** A finished week at a glance: check-ins out of scheduled sessions, XP earned, and the day with the most check-ins. */

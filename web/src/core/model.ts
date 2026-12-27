@@ -344,6 +344,15 @@ function assertUnique<T>(items: T[], msg: string): void {
   if (new Set(items).size !== items.length) throw new Error(msg);
 }
 
+function validateReasonableIsoDate(iso: string, label: string): void {
+  const ms = parseIsoDateUtcMs(iso);
+  const year = new Date(ms).getUTCFullYear();
+  const maxYear = Math.max(getNow().getFullYear(), new Date().getFullYear()) + 5;
+  if (year < 2000 || year > maxYear) {
+    throw new Error(`Invalid ${label} date out of range: ${iso}`);
+  }
+}
+
 export function validateTimetable(t: Timetable): void {
   if (!Number.isInteger(t.onboardingStep) || t.onboardingStep < 0 || t.onboardingStep > 3) {
     throw new Error("Invalid onboardingStep");
@@ -436,6 +445,13 @@ export function validateTimetable(t: Timetable): void {
     }
   }
   assertUnique(t.exceptions.map((e) => e.date), "Duplicate exception dates");
+
+  for (const c of t.checkIns) {
+    validateReasonableIsoDate(c.date, "check-in");
+  }
+  for (const d of t.frozenDays) {
+    validateReasonableIsoDate(d, "frozen day");
+  }
 
   if (
     t.schemaVersion !== 3 &&

@@ -257,4 +257,56 @@ describe("computeWeekSummary", () => {
       },
     ]);
   });
+
+  it("matches group member timetables using memberDisplayName fallbacks", () => {
+    const me = makeTable();
+    const sam = createTimetable({
+      onboarded: true,
+      person: "@sam_handle",
+      days: [{ day: 2, time: { start: 720, end: 780 } }],
+    });
+
+    const summary = computeWeekSummary({
+      timetable: me,
+      weekDates,
+      todayIso: tuesday,
+      minute: 720,
+      effectiveAhead: false,
+      people: [{ name: "@sam_handle", timetable: sam }],
+      hiddenFriends: [],
+      groups: [
+        {
+          id: "g1",
+          name: "Study Group",
+          ownerId: "acc-me",
+          isOwner: true,
+          rev: 1,
+          members: [
+            { accountId: "acc-me", entry: null, identityPub: null, handle: null, displayName: null },
+            {
+              accountId: "acc-sam",
+              entry: { name: "Member", link: { id: "share-sam", key: "k-sam" } },
+              identityPub: null,
+              handle: "sam_handle",
+              displayName: null,
+            },
+          ],
+        },
+      ],
+      accountId: "acc-me",
+    });
+
+    expect(summary.groupRows).toEqual([
+      {
+        groupName: "Study Group",
+        dateIso: tuesday,
+        dayName: "Tuesday",
+        start: 720,
+        end: 780,
+        freePeople: ["@sam_handle"],
+        totalMembers: 1,
+        everyone: true,
+      },
+    ]);
+  });
 });

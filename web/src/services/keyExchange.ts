@@ -149,7 +149,7 @@ async function postKeyWraps(
   if (res.status === 204) return wraps.map(() => true);
   try {
     const body = res.json<{ results?: unknown }>();
-    if (!Array.isArray(body.results)) return wraps.map(() => true);
+    if (!Array.isArray(body.results)) return null;
     const results = body.results as unknown[];
     return wraps.map((_, i) => {
       const r = results[i] as Record<string, unknown> | boolean | undefined;
@@ -164,7 +164,7 @@ async function postKeyWraps(
       return !r.error;
     });
   } catch {
-    return wraps.map(() => true);
+    return null;
   }
 }
 

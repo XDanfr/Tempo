@@ -265,4 +265,47 @@ class AccountPrfFallbackTest {
         assertFalse(payload.has("createOnly"))
         assertFalse(payload.has("credentialId"))
     }
+
+    @Test
+    fun addPasskeyEvaluatesPrfFallbackAndWrapsVault() = runBlocking {
+        val credId = b64.encodeToString(byteArrayOf(41, 42, 43, 44, 45, 46, 47, 48))
+        val prfBytes = ByteArray(32) { 11 }
+        var capturedPostBody: JSONObject? = null
+        Accounts.testHttpOverride = { method, path, json, _, _, _ ->
+            when {
+                method == "POST" && path == "/auth/challenge" -> Triple(
+                    200,
+                    JSONObject()
+                        .put("challengeId", "ch-add")
+                        .put("challenge", b64.encodeToString(ByteArray(16) { 4 }))
+                        .put("rpId", "tempo.xdan.cc")
+                        .put("userId", "user-add")
+                        .toString()
+                        .toByteArray(),
+                    emptyMap(),
+                )
+                method == "POST" && path == "/me/passkeys" -> {
+                    capturedPostBody = json
+                    Triple(
+                        201,
+                        JSONObject()
+                            .put("id", credId)
+                            .put("label", "Phone 2")
+                            .put("createdAt", 1_700_000_000_000L)
+                            .toString()
+                            .toByteArray(),
+                        emptyMap(),
+                    )
+                }
+                else -> throw AssertionError("Unexpected HTTP call: $method $path")
+            }
+        }
+        Accounts.testCreatePasskeyJsonOverride = { _, _ -> registrationJson(credId, prfEnabled = true) }
+        Accounts.testGetPasskeyJsonOverride = { _, _ -> assertionJson(credId, prfBytes) }
+
+        val info = Accounts.addPasskey(activity, SignedIn("acc-1", "sess-1", ShareCrypto.newKey()), "Phone 2")
+        assertTrue(info.hasWrappedVault)
+        val postBody = requireNotNull(capturedPostBody)
+        assertTrue(postBody.optString("wrappedVault").isNotEmpty())
+    }
 }

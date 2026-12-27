@@ -1,6 +1,7 @@
 package cc.xdan.tempo.account
 
 import android.net.Uri
+import cc.xdan.tempo.parseFriendInviteUri
 import cc.xdan.tempo.parseGroupInviteUri
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -43,5 +44,17 @@ class GroupInviteTest {
 
         val queryToken = parseGroupInviteUri(Uri.parse("https://tempo.xdan.cc/g/$groupId?t=$inviteToken#k=$groupKey"))
         assertEquals(inviteToken, queryToken?.inviteToken)
+    }
+
+    @Test
+    fun parseFriendInviteUriSupportsExtraFragmentParams() {
+        val plain = parseFriendInviteUri(Uri.parse("https://tempo.xdan.cc/f/$groupId#k=$groupKey"))
+        assertEquals(groupId to groupKey, plain)
+
+        val withExtra = parseFriendInviteUri(Uri.parse("https://tempo.xdan.cc/f/$groupId#k=$groupKey&v=2"))
+        assertEquals(groupId to groupKey, withExtra)
+
+        val reordered = parseFriendInviteUri(Uri.parse("https://tempo.xdan.cc/f/$groupId#src=qr&k=$groupKey"))
+        assertEquals(groupId to groupKey, reordered)
     }
 }

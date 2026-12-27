@@ -4,6 +4,8 @@ import { ApiError } from "../../services/api";
 
 const mocks = vi.hoisted(() => ({
   confirmSessionUnauthorized: vi.fn(),
+  createAccount: vi.fn(),
+  signInWithPasskey: vi.fn(),
   signOutAccount: vi.fn(),
   syncCloudVault: vi.fn(),
   getLastSyncedAt: vi.fn(),
@@ -19,14 +21,15 @@ const mocks = vi.hoisted(() => ({
   clearAccountSessionLocally: vi.fn(),
   refreshFromDb: vi.fn(),
   info: vi.fn(),
+  demoMode: false,
 }));
 
 vi.mock("../../services/accounts", () => ({
   confirmSessionUnauthorized: mocks.confirmSessionUnauthorized,
-  createAccount: vi.fn(),
+  createAccount: mocks.createAccount,
   deleteAccount: vi.fn(),
   publishIdentityKey: vi.fn(async () => "published"),
-  signInWithPasskey: vi.fn(),
+  signInWithPasskey: mocks.signInWithPasskey,
   signOutAccount: mocks.signOutAccount,
   unlockWithRecoveryCode: vi.fn(),
 }));
@@ -60,6 +63,7 @@ vi.mock("../../storage/keystore", () => ({
 vi.mock("../store", () => ({
   useTempoStore: {
     getState: () => ({
+      demoMode: mocks.demoMode,
       refreshFromDb: mocks.refreshFromDb,
       info: mocks.info,
     }),
@@ -107,6 +111,7 @@ describe("useAccountStore hardening", () => {
     mocks.getMeta.mockResolvedValue(undefined);
     mocks.getLastSyncedAt.mockResolvedValue(0);
     mocks.loadAccountSessionLocally.mockResolvedValue(null);
+    mocks.demoMode = false;
   });
 
   it("deduplicates back-to-back syncNow() calls into a single vault and share sync cycle", async () => {
@@ -216,5 +221,31 @@ describe("useAccountStore hardening", () => {
     } finally {
       peer.close();
     }
+  });
+
+  it("skips syncNow() when demoMode is active", async () => {
+    mocks.demoMode = true;
+    useAccountStore.setState({ accountReady: true, accountId: "acc-1", vaultKey: "key-1" });
+
+    await useAccountStore.getState().syncNow(false);
+
+    expect(mocks.shareFollowed).not.toHaveBeenCalled();
+    expect(mocks.syncCloudVault).not.toHaveBeenCalled();
+  });
+
+  it("returns false from registerPasskey() and signIn() when initial sync sets accountError", async () => {
+    mocks.createAccount.mockResolvedValueOnce({ accountId: "acc-1", vaultKey: "vk-1" });
+    mocks.syncCloudVault.mockRejectedValueOnce(new Error("Vault decrypt failed"));
+
+    const regOk = await useAccountStore.getState().registerPasskey("Dan");
+    expect(regOk).toBe(false);
+    expect(useAccountStore.getState().accountError).toBe("Vault decrypt failed");
+
+    mocks.signInWithPasskey.mockResolvedValueOnce({ accountId: "acc-1", vaultKey: "vk-1" });
+    mocks.syncCloudVault.mockRejectedValueOnce(new Error("Initial sync failed"));
+
+    const signOk = await useAccountStore.getState().signIn();
+    expect(signOk).toBe(false);
+    expect(useAccountStore.getState().accountError).toBe("Initial sync failed");
   });
 });

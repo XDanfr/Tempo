@@ -61,7 +61,7 @@ async function owner(env, request, id) {
   const token = (request.headers.get("authorization") || "").replace(/^Bearer /, "");
   const row = await env.DB.prepare("SELECT owner_hash, rev, deleted_at, account_id FROM shares WHERE id = ?").bind(id).first();
   if (!row || row.deleted_at) return null;
-  if (token && row.owner_hash === await sha256(token)) return row;
+  if (token && equalText(row.owner_hash, await sha256(token))) return row;
   // Account-owned links can also be managed with the account's session.
   const signedIn = row.account_id ? await account(env, request) : null;
   return signedIn && signedIn === row.account_id ? row : null;
@@ -72,7 +72,16 @@ const RP_ID = "tempo.xdan.cc";
 const SESSION_LIFETIME = 30 * DAY;
 const SESSION_ROTATION_GRACE_MS = 60_000;
 const CHALLENGE_LIFETIME = 5 * 60_000;
-const fromB64url = (text) => Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4)), (c) => c.charCodeAt(0));
+function fromB64url(text) {
+  if (typeof text !== "string" || text.length % 4 === 1 || !/^[A-Za-z0-9_-]*$/.test(text)) {
+    throw new Error("Invalid base64url");
+  }
+  return Uint8Array.from(
+    atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4)),
+    (c) => c.charCodeAt(0)
+  );
+}
+const isUniqueConstraintError = (e) => /UNIQUE constraint failed/i.test(String(e?.message || e || ""));
 /** X25519 identity public key: canonical base64url of exactly 32 bytes (43 chars). Encoding only; curve validity is the clients' concern. */
 const isIdentityPub = (value) =>
   typeof value === "string" && /^[A-Za-z0-9_-]{43}$/.test(value) && b64url(fromB64url(value)) === value;
@@ -361,11 +370,19 @@ async function auth(request, env, step) {
     if (step === "register" && pending.user_id && (!pending.kind || pending.kind === "register")) {
       const { credentialIdB64, jwk, alg, signCount } = await verifyAttestation(env, response, pending.challenge);
       const label = typeof body.label === "string" ? body.label.trim().slice(0, 40) || null : null;
-      await env.DB.batch([
-        env.DB.prepare("INSERT INTO accounts (id, created_at) VALUES (?, ?)").bind(pending.user_id, now),
-        env.DB.prepare("INSERT INTO passkeys (id, account_id, public_key, alg, sign_count, created_at, label) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .bind(credentialIdB64, pending.user_id, JSON.stringify(jwk), alg, signCount, now, label),
-      ]);
+      try {
+        await env.DB.batch([
+          env.DB.prepare("INSERT INTO accounts (id, created_at) VALUES (?, ?)").bind(pending.user_id, now),
+          env.DB.prepare("INSERT INTO passkeys (id, account_id, public_key, alg, sign_count, created_at, label) VALUES (?, ?, ?, ?, ?, ?, ?)")
+            .bind(credentialIdB64, pending.user_id, JSON.stringify(jwk), alg, signCount, now, label),
+        ]);
+      } catch (e) {
+        if (isUniqueConstraintError(e)) {
+          logEvent("warn", "auth_failed", { step, reason: "passkey_conflict", status: 409 });
+          return problem(409, "This passkey is already registered.");
+        }
+        throw e;
+      }
       const token = await newSession(env, pending.user_id, body.deviceName);
       if (wantsCookieAuth(request)) {
         return json({ accountId: pending.user_id, cookieSession: true }, 201, { "set-cookie": sessionCookieHeader(token) });
@@ -390,8 +407,14 @@ async function auth(request, env, step) {
       const signature = decodeWebAuthnBytes(response.signature, MAX_SIGNATURE_BYTES, "signature");
       const ok = await crypto.subtle.verify(es ? { name: "ECDSA", hash: "SHA-256" } : { name: "RSASSA-PKCS1-v1_5" }, publicKey, es ? derToRaw(signature) : signature, concat(raw, clientHash));
       if (!ok) throw new Error("Signature check failed");
-      if (data.signCount > 0 && data.signCount <= key.sign_count) throw new Error("Passkey counter went backwards");
-      await env.DB.prepare("UPDATE passkeys SET sign_count = ? WHERE id = ?").bind(data.signCount, credId).run();
+      if (key.sign_count > 0 && data.signCount <= key.sign_count) throw new Error("Passkey counter went backwards");
+      const upd = await env.DB.prepare(
+        "UPDATE passkeys SET sign_count = ? WHERE id = ? AND ((sign_count = 0 AND ? = 0) OR sign_count < ?)"
+      ).bind(data.signCount, credId, data.signCount, data.signCount).run();
+      if (!upd.meta?.changes) {
+        logEvent("warn", "auth_failed", { step, reason: "sign_count_conflict", status: 401 });
+        return problem(401, "Passkey counter check failed. Try again.");
+      }
       const recovery = await env.DB.prepare("SELECT recovery_vault FROM accounts WHERE id = ?").bind(key.account_id).first();
       const vault = await env.DB.prepare("SELECT rev FROM vaults WHERE account_id = ?").bind(key.account_id).first();
       const anyWrapped = await env.DB.prepare(
@@ -497,24 +520,38 @@ async function me(request, env, parts) {
       }
       const wrappedVault = typeof body.wrappedVault === "string" && body.wrappedVault.length > 0 && body.wrappedVault.length <= 200 ? body.wrappedVault : null;
       const label = typeof body.label === "string" ? body.label.trim().slice(0, 40) || null : null;
+      let attested;
       try {
-        const { credentialIdB64, jwk, alg, signCount } = await verifyAttestation(env, body.response || {}, pending.challenge);
-        await env.DB.prepare(
-          "INSERT INTO passkeys (id, account_id, public_key, alg, sign_count, created_at, wrapped_vault, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
-        ).bind(credentialIdB64, id, JSON.stringify(jwk), alg, signCount, now, wrappedVault, label).run();
-        return json({ id: credentialIdB64, label, createdAt: now }, 201);
+        attested = await verifyAttestation(env, body.response || {}, pending.challenge);
       } catch (e) {
         logEvent("warn", "auth_failed", { step: "add-passkey", reason: e.message, status: 400 });
         return problem(400, "Couldn't verify the passkey. " + e.message);
       }
+      const { credentialIdB64, jwk, alg, signCount } = attested;
+      try {
+        await env.DB.prepare(
+          "INSERT INTO passkeys (id, account_id, public_key, alg, sign_count, created_at, wrapped_vault, label) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+        ).bind(credentialIdB64, id, JSON.stringify(jwk), alg, signCount, now, wrappedVault, label).run();
+      } catch (e) {
+        if (isUniqueConstraintError(e)) {
+          logEvent("warn", "auth_failed", { step: "add-passkey", reason: "passkey_conflict", status: 409 });
+          return problem(409, "This passkey is already registered.");
+        }
+        throw e;
+      }
+      return json({ id: credentialIdB64, label, createdAt: now }, 201);
     }
     if (sub && request.method === "DELETE") {
       const limited = await rateLimit(env, "del_passkey", id, 15, 10 * 60_000);
       if (limited) return limited;
-      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM passkeys WHERE account_id = ?").bind(id).first();
-      if ((count?.n || 0) <= 1) return problem(409, "You must keep at least one passkey on your account.");
-      const res = await env.DB.prepare("DELETE FROM passkeys WHERE id = ? AND account_id = ?").bind(sub, id).run();
-      if (!res.meta?.changes) return problem(404, "Passkey not found");
+      const res = await env.DB.prepare(
+        "DELETE FROM passkeys WHERE id = ? AND account_id = ? AND (SELECT COUNT(*) FROM passkeys WHERE account_id = ?) > 1"
+      ).bind(sub, id, id).run();
+      if (!res.meta?.changes) {
+        const exists = await env.DB.prepare("SELECT 1 FROM passkeys WHERE id = ? AND account_id = ?").bind(sub, id).first();
+        if (exists) return problem(409, "You must keep at least one passkey on your account.");
+        return problem(404, "Passkey not found");
+      }
       return new Response(null, { status: 204 });
     }
     return problem(405, "Method not allowed");
@@ -570,7 +607,18 @@ async function me(request, env, parts) {
       const res = await env.DB.prepare(
         "UPDATE sessions SET token_hash = ?, expires_at = ?, last_used_at = ?, prev_token_hash = ?, prev_expires_at = ? WHERE token_hash = ? AND account_id = ?"
       ).bind(newHash, newExpires, now, sess.tokenHash, prevExpires, sess.tokenHash, id).run();
-      if (!res.meta?.changes) return problem(401, "Signed out");
+      if (!res.meta?.changes) {
+        const raced = await env.DB.prepare(
+          "SELECT expires_at FROM sessions WHERE prev_token_hash = ? AND account_id = ? AND prev_expires_at > ? AND expires_at > ?"
+        ).bind(sess.tokenHash, id, now, now).first();
+        if (raced) {
+          if (cookieMode) {
+            return json({ cookieSession: true, expiresAt: raced.expires_at, rotated: false });
+          }
+          return json({ expiresAt: raced.expires_at, rotated: false });
+        }
+        return problem(401, "Signed out");
+      }
       if (cookieMode) {
         return json({ cookieSession: true, expiresAt: newExpires }, 200, { "set-cookie": sessionCookieHeader(newToken) });
       }
@@ -598,6 +646,9 @@ async function me(request, env, parts) {
     const rawRev = request.headers.get("x-tempo-rev");
     if (rawRev !== null && !/^\d+$/.test(rawRev)) return problem(400, "Invalid revision header");
     const expected = rawRev === null ? 0 : Number(rawRev);
+    if (!Number.isSafeInteger(expected) || expected < 0 || expected >= Number.MAX_SAFE_INTEGER) {
+      return problem(400, "Invalid revision header");
+    }
     const rev = expected + 1;
     let res;
     if (expected === 0) {
@@ -755,9 +806,13 @@ const MAX_GROUP_MEMBERS = 30;
 const B64URL = /^[A-Za-z0-9_-]+$/;
 
 function decodeBlob(value, maxBytes) {
-  if (typeof value !== "string" || !value.length || value.length > maxBytes * 2 || !B64URL.test(value)) return null;
-  const bytes = fromB64url(value);
-  return bytes.length > 0 && bytes.length <= maxBytes ? bytes : null;
+  if (typeof value !== "string" || !value.length || value.length > maxBytes * 2 || value.length % 4 === 1 || !B64URL.test(value)) return null;
+  try {
+    const bytes = fromB64url(value);
+    return bytes.length > 0 && bytes.length <= maxBytes ? bytes : null;
+  } catch {
+    return null;
+  }
 }
 
 async function groups(request, env, parts) {
@@ -786,17 +841,17 @@ async function groups(request, env, parts) {
         }
       }
     }
-    const ids = groupRows.results.map((r) => r.id);
     const membersByGroup = new Map();
-    if (ids.length) {
-      const placeholders = ids.map(() => "?").join(",");
+    if (groupRows.results.length) {
       const memberRows = await env.DB.prepare(
         `SELECT m.group_id, m.account_id, m.entry_blob, a.identity_pub, h.handle, h.display_name
          FROM group_members m
+         JOIN group_members mine ON mine.group_id = m.group_id AND mine.account_id = ?
+         JOIN groups g ON g.id = m.group_id AND g.deleted_at IS NULL
          LEFT JOIN accounts a ON a.id = m.account_id
          LEFT JOIN handles h ON h.account_id = m.account_id
-         WHERE m.group_id IN (${placeholders}) ORDER BY m.joined_at ASC`
-      ).bind(...ids).all();
+         ORDER BY m.joined_at ASC`
+      ).bind(me).all();
       for (const m of memberRows.results) {
         if (!membersByGroup.has(m.group_id)) membersByGroup.set(m.group_id, []);
         membersByGroup.get(m.group_id).push({
@@ -854,14 +909,44 @@ async function groups(request, env, parts) {
       if (!group.invite_token || typeof body.inviteToken !== "string" || !equalText(body.inviteToken, group.invite_token)) {
         return problem(403, "Invalid or expired group invite");
       }
-      const count = await env.DB.prepare("SELECT COUNT(*) AS n FROM group_members WHERE group_id = ?").bind(id).first();
-      if (count.n >= MAX_GROUP_MEMBERS) return problem(409, "This group is full (30 members max).");
     }
-    const rev = group.rev + 1;
-    await env.DB.batch([
-      env.DB.prepare("INSERT OR REPLACE INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, ?, ?)").bind(id, me, entryBlob, now),
-      env.DB.prepare("UPDATE groups SET rev = rev + 1 WHERE id = ? AND deleted_at IS NULL").bind(id),
+    const [insRes, updRes] = await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO group_members (group_id, account_id, entry_blob, joined_at)
+         SELECT ?, ?, ?, ?
+         WHERE EXISTS (SELECT 1 FROM groups WHERE id = ? AND deleted_at IS NULL)
+           AND NOT EXISTS (SELECT 1 FROM group_revocations WHERE group_id = ? AND account_id = ?)
+           AND (
+             EXISTS (SELECT 1 FROM group_members WHERE group_id = ? AND account_id = ?)
+             OR (
+               EXISTS (SELECT 1 FROM groups WHERE id = ? AND invite_token IS NOT NULL AND invite_token = ?)
+               AND (SELECT COUNT(*) FROM group_members WHERE group_id = ?) < ?
+             )
+           )
+         ON CONFLICT(group_id, account_id) DO UPDATE SET entry_blob = excluded.entry_blob, joined_at = excluded.joined_at`
+      ).bind(id, me, entryBlob, now, id, id, me, id, me, id, typeof body.inviteToken === "string" ? body.inviteToken : "", id, MAX_GROUP_MEMBERS),
+      env.DB.prepare(
+        `UPDATE groups SET rev = rev + 1
+         WHERE id = ? AND deleted_at IS NULL
+           AND EXISTS (SELECT 1 FROM group_members WHERE group_id = ? AND account_id = ?)
+           AND NOT EXISTS (SELECT 1 FROM group_revocations WHERE group_id = ? AND account_id = ?)
+         RETURNING rev`
+      ).bind(id, id, me, id, me),
     ]);
+    if (!insRes.meta?.changes) {
+      const fresh = await env.DB.prepare("SELECT deleted_at, invite_token FROM groups WHERE id = ?").bind(id).first();
+      if (!fresh) return problem(404, "This group invite has expired or doesn't exist");
+      if (fresh.deleted_at) return problem(410, "The owner deleted this group");
+      const nowRevoked = await env.DB.prepare(
+        "SELECT 1 FROM group_revocations WHERE group_id = ? AND account_id = ?"
+      ).bind(id, me).first();
+      if (nowRevoked) return problem(403, "You were removed from this group");
+      if (!fresh.invite_token || typeof body.inviteToken !== "string" || !equalText(body.inviteToken, fresh.invite_token)) {
+        return problem(403, "Invalid or expired group invite");
+      }
+      return problem(409, "This group is full (30 members max).");
+    }
+    const rev = updRes.results?.[0]?.rev ?? (group.rev + 1);
     return json({ id, rev });
   }
   if (step === "entry" && request.method === "PUT") {
@@ -870,13 +955,26 @@ async function groups(request, env, parts) {
     const body = await request.json().catch(() => ({}));
     const entryBlob = decodeBlob(body.entryBlob, 2048);
     if (!entryBlob) return problem(400, "Bad request");
-    const existing = await env.DB.prepare("SELECT 1 FROM group_members WHERE group_id = ? AND account_id = ?").bind(id, me).first();
-    if (!existing) return problem(403, "Not in this group");
-    const rev = group.rev + 1;
-    await env.DB.batch([
-      env.DB.prepare("UPDATE group_members SET entry_blob = ? WHERE group_id = ? AND account_id = ?").bind(entryBlob, id, me),
-      env.DB.prepare("UPDATE groups SET rev = rev + 1 WHERE id = ? AND deleted_at IS NULL").bind(id),
+    const [updMember, updGroup] = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE group_members SET entry_blob = ?
+         WHERE group_id = ? AND account_id = ?
+           AND EXISTS (SELECT 1 FROM groups WHERE id = ? AND deleted_at IS NULL)`
+      ).bind(entryBlob, id, me, id),
+      env.DB.prepare(
+        `UPDATE groups SET rev = rev + 1
+         WHERE id = ? AND deleted_at IS NULL
+           AND EXISTS (SELECT 1 FROM group_members WHERE group_id = ? AND account_id = ?)
+         RETURNING rev`
+      ).bind(id, id, me),
     ]);
+    if (!updMember.meta?.changes) {
+      const fresh = await env.DB.prepare("SELECT deleted_at FROM groups WHERE id = ?").bind(id).first();
+      if (!fresh) return problem(404, "This group invite has expired or doesn't exist");
+      if (fresh.deleted_at) return problem(410, "The owner deleted this group");
+      return problem(403, "Not in this group");
+    }
+    const rev = updGroup.results?.[0]?.rev ?? (group.rev + 1);
     return json({ rev });
   }
   if (step === "leave" && request.method === "POST") {
@@ -1041,12 +1139,17 @@ async function chat(request, env, parts) {
     const limited = await rateLimit(env, "chat_get", me, 120, 60_000);
     if (limited) return limited;
     const after = Math.max(0, Number(url.searchParams.get("after") || 0) || 0);
-    const rows = await env.DB.prepare(
-      "SELECT id, sender_id, body_blob, created_at FROM messages WHERE thread_id = ? AND created_at > ? AND expires_at > ? ORDER BY created_at ASC LIMIT 50"
-    ).bind(threadId, after, now).all();
+    const afterId = (url.searchParams.get("afterId") || "").slice(0, 64);
+    const rows = afterId
+      ? await env.DB.prepare(
+          "SELECT id, sender_id, body_blob, created_at FROM messages WHERE thread_id = ? AND (created_at > ? OR (created_at = ? AND id > ?)) AND expires_at > ? ORDER BY created_at ASC, id ASC LIMIT 50"
+        ).bind(threadId, after, after, afterId, now).all()
+      : await env.DB.prepare(
+          "SELECT id, sender_id, body_blob, created_at FROM messages WHERE thread_id = ? AND created_at > ? AND expires_at > ? ORDER BY created_at ASC, id ASC LIMIT 50"
+        ).bind(threadId, after, now).all();
     const list = rows.results || [];
     const lastId = list.length ? list[list.length - 1].id : "empty";
-    const etag = `"${threadId}:${after}:${lastId}:${list.length}"`;
+    const etag = afterId ? `"${threadId}:${after}:${afterId}:${lastId}:${list.length}"` : `"${threadId}:${after}:${lastId}:${list.length}"`;
     if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: { etag } });
     return json({
       messages: list.map((r) => ({
@@ -1075,7 +1178,12 @@ async function chat(request, env, parts) {
 async function handles(request, env, parts) {
   const me = await account(env, request);
   if (!me) return problem(401, "Signed out");
-  const raw = decodeURIComponent(parts[2] || "");
+  let raw;
+  try {
+    raw = decodeURIComponent(parts[2] || "");
+  } catch {
+    return problem(400, "Bad request");
+  }
   if (!raw || parts.length > 3) return problem(404, "Not found");
   const now = Date.now();
   if (raw === "me") {
@@ -1092,10 +1200,15 @@ async function handles(request, env, parts) {
       const displayName = (typeof body.displayName === "string" ? body.displayName : "").trim().slice(0, 40) || "Tempo user";
       const existing = await env.DB.prepare("SELECT account_id FROM handles WHERE handle = ?").bind(h).first();
       if (existing && existing.account_id !== me) return problem(409, "That handle is already taken");
-      await env.DB.batch([
-        env.DB.prepare("DELETE FROM handles WHERE account_id = ?").bind(me),
-        env.DB.prepare("INSERT INTO handles (handle, account_id, display_name, updated_at) VALUES (?, ?, ?, ?)").bind(h, me, displayName, now),
-      ]);
+      try {
+        await env.DB.batch([
+          env.DB.prepare("DELETE FROM handles WHERE account_id = ?").bind(me),
+          env.DB.prepare("INSERT INTO handles (handle, account_id, display_name, updated_at) VALUES (?, ?, ?, ?)").bind(h, me, displayName, now),
+        ]);
+      } catch (e) {
+        if (isUniqueConstraintError(e)) return problem(409, "That handle is already taken");
+        throw e;
+      }
       return json({ handle: h, displayName });
     }
     return problem(405, "Method not allowed");
@@ -1174,10 +1287,15 @@ async function api(request, env, url) {
     if (!row) return problem(403, "Not the owner of this link");
     const body = await readBody(request);
     if (!body) return problem(413, "Snapshot missing or larger than 64 KB");
-    const rev = row.rev + 1;
-    await env.DB.prepare("UPDATE shares SET body = ?, size = ?, rev = ?, updated_at = ?, expires_at = ? WHERE id = ? AND deleted_at IS NULL")
-      .bind(body, body.length, rev, now, now + LIFETIME, id).run();
-    return json({ id, rev });
+    const upd = await env.DB.prepare(
+      "UPDATE shares SET body = ?, size = ?, rev = rev + 1, updated_at = ?, expires_at = ? WHERE id = ? AND deleted_at IS NULL RETURNING rev"
+    ).bind(body, body.length, now, now + LIFETIME, id).run();
+    if (!upd.meta?.changes || !upd.results?.length) {
+      const current = await env.DB.prepare("SELECT deleted_at FROM shares WHERE id = ?").bind(id).first();
+      if (current?.deleted_at) return problem(410, "The owner stopped sharing this timetable");
+      return problem(404, "This link has expired or never existed");
+    }
+    return json({ id, rev: upd.results[0].rev });
   }
   if (request.method === "DELETE") {
     const limited = await rateLimit(env, "share_mutate", await clientIpHash(request), 60, 10 * 60_000);
@@ -1332,21 +1450,29 @@ export default {
       if (env.ASSETS && !isCrawler && acceptsHtml) {
         return env.ASSETS.fetch(request);
       }
-      const limited = await rateLimit(env, "handle_page", await clientIpHash(request), 60, 60_000);
-      if (limited) return limited;
-      const h = cleanHandle(handlePage[1]);
-      const row = await env.DB.prepare("SELECT handle, display_name FROM handles WHERE handle = ?").bind(h).first();
-      return new Response(handlePreview(h, row?.display_name, !!row, url.origin), {
-        status: row ? 200 : 404,
-        headers: {
-          "content-type": "text/html; charset=utf-8",
-          "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'",
-          "referrer-policy": "no-referrer",
-          "x-content-type-options": "nosniff",
-          "x-robots-tag": "noindex",
-          "cache-control": "no-store",
-        },
-      });
+      try {
+        const limited = await rateLimit(env, "handle_page", await clientIpHash(request), 60, 60_000);
+        if (limited) return limited;
+        const h = cleanHandle(handlePage[1]);
+        const row = await env.DB.prepare("SELECT handle, display_name FROM handles WHERE handle = ?").bind(h).first();
+        return new Response(handlePreview(h, row?.display_name, !!row, url.origin), {
+          status: row ? 200 : 404,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'",
+            "referrer-policy": "no-referrer",
+            "x-content-type-options": "nosniff",
+            "x-robots-tag": "noindex",
+            "cache-control": "no-store",
+          },
+        });
+      } catch (e) {
+        logEvent("error", "db_error", { method: request.method, path: url.pathname, error: e?.message || "unknown" });
+        return new Response("Service temporarily unavailable. Try again later.", {
+          status: 503,
+          headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+        });
+      }
     }
     if (env.ASSETS) return env.ASSETS.fetch(request);
     const view = url.pathname.match(/^\/t\/([A-Za-z0-9_-]{22})$/);
@@ -1365,6 +1491,7 @@ export default {
       env.DB.prepare("DELETE FROM shares WHERE (deleted_at IS NULL AND expires_at < ?) OR (deleted_at IS NOT NULL AND deleted_at < ?)").bind(now, now - TOMBSTONE),
       env.DB.prepare("DELETE FROM groups WHERE deleted_at IS NOT NULL AND deleted_at < ?").bind(now - TOMBSTONE),
       env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(now),
+      env.DB.prepare("UPDATE sessions SET prev_token_hash = NULL, prev_expires_at = NULL WHERE prev_expires_at IS NOT NULL AND prev_expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM challenges WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM invites WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM messages WHERE expires_at < ?").bind(now),

@@ -159,13 +159,23 @@ describe("screens/FriendsScreen", () => {
     expect(navigate).toHaveBeenCalledWith("/meetups/dm%3Aacc-alex%3Aacc-me");
   });
 
-  it("computes shared profile level from ownTimetable even when a friend's timetable is active", async () => {
+  it("computes shared profile level and achievements from ownTimetable even when a friend's timetable is active", async () => {
     const today = todayIsoLocal();
     const mine = createTimetable({ name: "My Week", person: null, onboarded: true, checkIns: [] });
     const friend = createTimetable({
       name: "Alex's timetable",
       person: "Alex",
       onboarded: true,
+      subjects: [{ id: "cs", name: "CS", colour: 0xffb7f397, icon: "CODE", location: "" }],
+      sessions: Array.from({ length: 30 }, (_, i) => ({
+        id: `s-${i}`,
+        subjectId: "cs",
+        day: 1,
+        time: { start: 540 + i * 10, end: 550 + i * 10 },
+        location: "",
+        notes: "",
+        cycleWeek: null,
+      })),
       checkIns: Array.from({ length: 30 }, (_, i) => ({ date: today, sessionId: `s-${i}` })),
     });
     useTempoStore.setState({
@@ -207,12 +217,14 @@ describe("screens/FriendsScreen", () => {
     const shareSwitch = await screen.findByRole("switch");
     await user.click(shareSwitch);
 
+    // Own timetable earns 4 achievements (FIRST_TIMETABLE, SHARE_THE_LOVE, FRIEND_ADDED, FREE_TOGETHER) = 100 XP -> level 2.
     await waitFor(() => {
       expect(saveProfileSpy).toHaveBeenCalledWith(
         "vk-me",
         expect.objectContaining({
           name: "Dan",
-          level: 1,
+          level: 2,
+          achievements: 4,
         }),
       );
     });

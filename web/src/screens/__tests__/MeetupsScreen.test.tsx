@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createCollection, createTimetable, isoDayOfWeek, todayIsoLocal } from "../../core/model";
@@ -397,5 +397,83 @@ describe("screens/MeetupsScreen", () => {
     render(<MeetupsScreen navigate={vi.fn()} />);
 
     expect(await screen.findByText("Free 90m")).toBeInTheDocument();
+  });
+
+  it("deduplicates sent messages and drops in-flight sends when switching threads", async () => {
+    seedCollection();
+    useAccountStore.setState({ accountId: "acc-me", vaultKey: "vk-me", accountReady: true });
+
+    vi.spyOn(socialSvc, "fetchFriends").mockResolvedValue({ friends: [], incoming: [], outgoing: [] });
+    vi.spyOn(socialSvc, "fetchGroups").mockResolvedValue([
+      {
+        id: "grp-1",
+        name: "Group One",
+        ownerId: "acc-me",
+        isOwner: true,
+        rev: 1,
+        members: [{ accountId: "acc-me", entry: { name: "Dan", link: null }, identityPub: null, handle: null, displayName: null }],
+      },
+      {
+        id: "grp-2",
+        name: "Group Two",
+        ownerId: "acc-me",
+        isOwner: true,
+        rev: 1,
+        members: [{ accountId: "acc-me", entry: { name: "Dan", link: null }, identityPub: null, handle: null, displayName: null }],
+      },
+    ]);
+    vi.spyOn(chatSvc, "resolveThreadKey").mockResolvedValue("thread-key");
+
+    const dupMsg: chatSvc.ChatMessage = {
+      id: "msg-dup",
+      threadId: "grp-1",
+      senderId: "acc-me",
+      createdAt: Date.now(),
+      payload: { v: 1, type: "text", text: "No duplicates" },
+    };
+    vi.spyOn(chatSvc, "fetchThreadMessages").mockImplementation(async (tid) =>
+      tid === "grp-1" ? [dupMsg] : [],
+    );
+
+    let resolveSend!: (msg: chatSvc.ChatMessage) => void;
+    const sendSpy = vi.spyOn(chatSvc, "sendThreadMessage")
+      .mockResolvedValueOnce(dupMsg)
+      .mockImplementationOnce(
+        () =>
+          new Promise<chatSvc.ChatMessage>((resolve) => {
+            resolveSend = resolve;
+          }),
+      );
+
+    const user = userEvent.setup();
+    const { container, rerender } = render(<MeetupsScreen threadId="grp-1" navigate={vi.fn()} />);
+
+    const input = await screen.findByPlaceholderText("Message Group One...");
+    // 1. Sending a message whose ID is already in messages merges without duplicating
+    await user.type(input, "No duplicates");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(1));
+    const messagesList = container.querySelector(".tempo-chat-messages") as HTMLElement;
+    expect(within(messagesList).getAllByText("No duplicates")).toHaveLength(1);
+
+    // 2. Switching threads while a send is in-flight must not append it into the new thread
+    await user.type(input, "Stale thread message");
+    await user.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(sendSpy).toHaveBeenCalledTimes(2));
+
+    rerender(<MeetupsScreen threadId="grp-2" navigate={vi.fn()} />);
+    await screen.findByPlaceholderText("Message Group Two...");
+
+    resolveSend({
+      id: "msg-stale",
+      threadId: "grp-1",
+      senderId: "acc-me",
+      createdAt: Date.now(),
+      payload: { v: 1, type: "text", text: "Stale thread message" },
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("Stale thread message")).not.toBeInTheDocument();
+    });
   });
 });

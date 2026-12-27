@@ -27,6 +27,10 @@ function createD1(sqlite) {
       return { results, meta: { changes: 0 } };
     }
     async run() {
+      if (/\bRETURNING\b/i.test(this.sql)) {
+        const results = sqlite.prepare(this.sql).all(...this.params);
+        return { results, meta: { changes: results.length } };
+      }
       const info = sqlite.prepare(this.sql).run(...this.params);
       return { results: [], meta: { changes: Number(info.changes || 0) } };
     }
@@ -1638,6 +1642,377 @@ test("Instagram and Meta external crawlers receive handle preview HTML instead o
     assert.ok(html.includes(`<meta property="og:image" content="${ORIGIN}/og-card.png">`));
   }
   assert.deepEqual(assetCalls, []);
+});
+
+test("signCount rejects rollback to 0 when stored > 0, allows 0->0, and enforces atomic update", async () => {
+  const { env, sqlite } = makeEnv();
+  const user = await registerUser(env, "203.0.113.150"); // registered with sign_count = 1
+
+  // Rollback to 0 when stored sign_count > 0 must be rejected
+  const c0 = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.150" })).json();
+  const zeroRollback = await buildAssertion(user.passkey, c0.challenge, { flags: 0x05, signCount: 0 });
+  const r0 = await req(env, "POST", "/api/auth/login", {
+    ip: "203.0.113.150",
+    body: { challengeId: c0.challengeId, credentialId: user.passkey.credIdB64, response: zeroRollback },
+  });
+  assert.equal(r0.status, 400);
+
+  // Synced passkey with stored sign_count = 0 may sign in repeatedly with signCount = 0
+  sqlite.prepare("UPDATE passkeys SET sign_count = 0 WHERE id = ?").run(user.passkey.credIdB64);
+  const cZeroOk = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.150" })).json();
+  const zeroOk = await buildAssertion(user.passkey, cZeroOk.challenge, { flags: 0x05, signCount: 0 });
+  const rZeroOk = await req(env, "POST", "/api/auth/login", {
+    ip: "203.0.113.150",
+    body: { challengeId: cZeroOk.challengeId, credentialId: user.passkey.credIdB64, response: zeroOk },
+  });
+  assert.equal(rZeroOk.status, 200);
+
+  // Simulate concurrent signCount bump between SELECT and UPDATE -> atomic UPDATE fails with 401
+  const origPrepare = env.DB.prepare;
+  let bumped = false;
+  env.DB.prepare = (sql) => {
+    const stmt = origPrepare.call(env.DB, sql);
+    if (!bumped && sql.includes("UPDATE passkeys SET sign_count")) {
+      const origBind = stmt.bind.bind(stmt);
+      stmt.bind = (...params) => {
+        const bound = origBind(...params);
+        const origRun = bound.run.bind(bound);
+        bound.run = async () => {
+          bumped = true;
+          sqlite.prepare("UPDATE passkeys SET sign_count = 5 WHERE id = ?").run(user.passkey.credIdB64);
+          return origRun();
+        };
+        return bound;
+      };
+    }
+    return stmt;
+  };
+  const cRace = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" }, ip: "203.0.113.150" })).json();
+  const raceAssertion = await buildAssertion(user.passkey, cRace.challenge, { flags: 0x05, signCount: 3 });
+  const rRace = await req(env, "POST", "/api/auth/login", {
+    ip: "203.0.113.150",
+    body: { challengeId: cRace.challengeId, credentialId: user.passkey.credIdB64, response: raceAssertion },
+  });
+  assert.equal(rRace.status, 401);
+  assert.equal(sqlite.prepare("SELECT sign_count FROM passkeys WHERE id = ?").get(user.passkey.credIdB64).sign_count, 5);
+});
+
+test("Malformed base64url (len % 4 === 1) and invalid percent-encoding return 400 instead of 503", async () => {
+  const { env } = makeEnv();
+  const user = await registerUser(env, "203.0.113.151");
+
+  // len % 4 === 1 in decodeBlob (group creation & chat message)
+  const badGroup = await req(env, "POST", "/api/groups", {
+    session: user.session,
+    ip: "203.0.113.151",
+    body: { nameBlob: "A", entryBlob: b64url(new Uint8Array([1, 2])) },
+  });
+  assert.equal(badGroup.status, 400);
+
+  const g = await (await req(env, "POST", "/api/groups", {
+    session: user.session,
+    ip: "203.0.113.151",
+    body: { nameBlob: b64url(new Uint8Array([1])), entryBlob: b64url(new Uint8Array([2])) },
+  })).json();
+  const badChat = await req(env, "POST", `/api/chat/${g.id}`, {
+    session: user.session,
+    ip: "203.0.113.151",
+    body: { bodyBlob: "ABCDE" },
+  });
+  assert.equal(badChat.status, 400);
+
+  // Malformed percent-encoding in /api/handles/:raw returns 400, not 503
+  const badHandle = await req(env, "GET", "/api/handles/%E0%A4%A", {
+    session: user.session,
+    ip: "203.0.113.151",
+  });
+  assert.equal(badHandle.status, 400);
+});
+
+test("Atomic last-passkey deletion guard returns 409 for last key and 404 for nonexistent key", async () => {
+  const { env, sqlite } = makeEnv();
+  const user = await registerUser(env, "203.0.113.152");
+
+  // Deleting non-existent passkey returns 404 (not 409)
+  const delMissing = await req(env, "DELETE", "/api/me/passkeys/nonexistent_cred_id", {
+    session: user.session,
+    ip: "203.0.113.152",
+  });
+  assert.equal(delMissing.status, 404);
+
+  // Deleting the only passkey returns 409
+  const delLast = await req(env, "DELETE", `/api/me/passkeys/${user.passkey.credIdB64}`, {
+    session: user.session,
+    ip: "203.0.113.152",
+  });
+  assert.equal(delLast.status, 409);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM passkeys WHERE account_id = ?").get(user.accountId).n, 1);
+
+  // Add second passkey, then fire two concurrent DELETEs for both keys -> one succeeds (204), one fails (409), 1 remains
+  const c = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "add-passkey" }, session: user.session, ip: "203.0.113.152" })).json();
+  const pk2 = await makePasskey();
+  const addRes = await req(env, "POST", "/api/me/passkeys", {
+    session: user.session,
+    ip: "203.0.113.152",
+    body: { challengeId: c.challengeId, response: await buildRegistration(pk2, c.challenge) },
+  });
+  assert.equal(addRes.status, 201);
+
+  const [d1, d2] = await Promise.all([
+    req(env, "DELETE", `/api/me/passkeys/${user.passkey.credIdB64}`, { session: user.session, ip: "203.0.113.152" }),
+    req(env, "DELETE", `/api/me/passkeys/${pk2.credIdB64}`, { session: user.session, ip: "203.0.113.152" }),
+  ]);
+  assert.deepEqual([d1.status, d2.status].sort((a, b) => a - b), [204, 409]);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM passkeys WHERE account_id = ?").get(user.accountId).n, 1);
+});
+
+test("Group join enforces MAX_GROUP_MEMBERS, revocations, true RETURNING rev, and >100 groups listing", async () => {
+  const { env, sqlite } = makeEnv();
+  const owner = await registerUser(env, "203.0.113.153");
+  const member = await registerUser(env, "203.0.113.154");
+  const outsider = await registerUser(env, "203.0.113.155");
+
+  const g = await (await req(env, "POST", "/api/groups", {
+    session: owner.session,
+    ip: "203.0.113.153",
+    body: { nameBlob: b64url(new Uint8Array([1])), entryBlob: b64url(new Uint8Array([2])) },
+  })).json();
+
+  // Fill group to 30 members (owner + 29 synthetic members, including `member`)
+  const joinMember = await req(env, "POST", `/api/groups/${g.id}/join`, {
+    session: member.session,
+    ip: "203.0.113.154",
+    body: { entryBlob: b64url(new Uint8Array([3])), inviteToken: g.inviteToken },
+  });
+  assert.equal(joinMember.status, 200);
+  assert.equal((await joinMember.json()).rev, 2);
+
+  for (let i = 0; i < 28; i++) {
+    sqlite.prepare("INSERT INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, ?, ?)")
+      .run(g.id, `synthetic_member_${String(i).padStart(5, "0")}`, new Uint8Array([1]), Date.now());
+  }
+
+  // 31st member is rejected with 409 and rev is not bumped
+  const fullRes = await req(env, "POST", `/api/groups/${g.id}/join`, {
+    session: outsider.session,
+    ip: "203.0.113.155",
+    body: { entryBlob: b64url(new Uint8Array([4])), inviteToken: g.inviteToken },
+  });
+  assert.equal(fullRes.status, 409);
+  assert.equal(sqlite.prepare("SELECT rev FROM groups WHERE id = ?").get(g.id).rev, 2);
+
+  // Existing member can still re-join/update even at 30 members, and gets true rev
+  sqlite.prepare("UPDATE groups SET rev = 10 WHERE id = ?").run(g.id);
+  const rejoinRes = await req(env, "POST", `/api/groups/${g.id}/join`, {
+    session: member.session,
+    ip: "203.0.113.154",
+    body: { entryBlob: b64url(new Uint8Array([5])) },
+  });
+  assert.equal(rejoinRes.status, 200);
+  assert.equal((await rejoinRes.json()).rev, 11);
+
+  // Entry PUT also returns true incremented rev
+  const entryRes = await req(env, "PUT", `/api/groups/${g.id}/entry`, {
+    session: member.session,
+    ip: "203.0.113.154",
+    body: { entryBlob: b64url(new Uint8Array([6])) },
+  });
+  assert.equal(entryRes.status, 200);
+  assert.equal((await entryRes.json()).rev, 12);
+
+  // Concurrent revocation injected right before join batch fails with 403 and doesn't insert or bump rev
+  const revGroup = await (await req(env, "POST", "/api/groups", {
+    session: owner.session,
+    ip: "203.0.113.153",
+    body: { nameBlob: b64url(new Uint8Array([1])), entryBlob: b64url(new Uint8Array([2])) },
+  })).json();
+  const origBatch = env.DB.batch.bind(env.DB);
+  env.DB.batch = async (stmts) => {
+    env.DB.batch = origBatch;
+    sqlite.prepare("INSERT INTO group_revocations (group_id, account_id, revoked_at) VALUES (?, ?, ?)").run(revGroup.id, outsider.accountId, Date.now());
+    return origBatch(stmts);
+  };
+  const racedJoin = await req(env, "POST", `/api/groups/${revGroup.id}/join`, {
+    session: outsider.session,
+    ip: "203.0.113.155",
+    body: { entryBlob: b64url(new Uint8Array([9])), inviteToken: revGroup.inviteToken },
+  });
+  assert.equal(racedJoin.status, 403);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM group_members WHERE group_id = ? AND account_id = ?").get(revGroup.id, outsider.accountId).n, 0);
+  assert.equal(sqlite.prepare("SELECT rev FROM groups WHERE id = ?").get(revGroup.id).rev, 1);
+
+  // >100 groups listing works without hitting D1's 100-parameter limit
+  for (let i = 0; i < 110; i++) {
+    const gid = b64url(Buffer.alloc(16, (i % 200) + 1)).slice(0, 18) + String(i).padStart(4, "0");
+    sqlite.prepare("INSERT INTO groups (id, owner_id, name_blob, rev, created_at, invite_token) VALUES (?, ?, ?, 1, ?, ?)")
+      .run(gid, owner.accountId, new Uint8Array([1]), Date.now(), `tok_${String(i).padStart(18, "0")}`);
+    sqlite.prepare("INSERT INTO group_members (group_id, account_id, entry_blob, joined_at) VALUES (?, ?, ?, ?)")
+      .run(gid, owner.accountId, new Uint8Array([2]), Date.now());
+  }
+  const manyRes = await req(env, "GET", "/api/groups", { session: owner.session, ip: "203.0.113.153" });
+  assert.equal(manyRes.status, 200);
+  const many = await manyRes.json();
+  assert.ok(many.groups.length >= 112);
+});
+
+test("Concurrent session rotation race returns 200 { rotated: false } and scheduled() clears expired prev tokens", async () => {
+  const { env, sqlite } = makeEnv();
+  const user = await registerUser(env, "203.0.113.156");
+
+  // Intercept UPDATE sessions in rotate to simulate another tab rotating first between sessionInfo() and UPDATE
+  const origPrepare = env.DB.prepare;
+  let raced = false;
+  env.DB.prepare = (sql) => {
+    const stmt = origPrepare.call(env.DB, sql);
+    if (!raced && sql.includes("UPDATE sessions SET token_hash = ?")) {
+      const origBind = stmt.bind.bind(stmt);
+      stmt.bind = (...params) => {
+        const bound = origBind(...params);
+        const origRun = bound.run.bind(bound);
+        bound.run = async () => {
+          raced = true;
+          const oldHash = params[5];
+          const futurePrev = Date.now() + 60_000;
+          sqlite.prepare("UPDATE sessions SET token_hash = 'other_tab_hash', prev_token_hash = ?, prev_expires_at = ? WHERE token_hash = ?")
+            .run(oldHash, futurePrev, oldHash);
+          return origRun();
+        };
+        return bound;
+      };
+    }
+    return stmt;
+  };
+
+  const rotRes = await req(env, "POST", "/api/me/session/rotate", { session: user.session, ip: "203.0.113.156" });
+  assert.equal(rotRes.status, 200);
+  const body = await rotRes.json();
+  assert.equal(body.rotated, false);
+  assert.ok(body.expiresAt > Date.now());
+
+  // Expired prev_token_hash / prev_expires_at are cleared by scheduled()
+  sqlite.prepare("UPDATE sessions SET prev_expires_at = 1").run();
+  await worker.scheduled({}, env);
+  const row = sqlite.prepare("SELECT prev_token_hash, prev_expires_at FROM sessions WHERE account_id = ?").get(user.accountId);
+  assert.equal(row.prev_token_hash, null);
+  assert.equal(row.prev_expires_at, null);
+});
+
+test("Duplicate passkey or raced handle claim returns 409 Conflict instead of 503", async () => {
+  const { env, sqlite } = makeEnv();
+  const u1 = await registerUser(env, "203.0.113.157");
+  const u2 = await registerUser(env, "203.0.113.158");
+
+  // Re-registering an already-registered passkey credential returns 409
+  const cReg = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "register" }, ip: "203.0.113.157" })).json();
+  const dupReg = await req(env, "POST", "/api/auth/register", {
+    ip: "203.0.113.157",
+    body: { challengeId: cReg.challengeId, response: await buildRegistration(u1.passkey, cReg.challenge) },
+  });
+  assert.equal(dupReg.status, 409);
+
+  // Adding an already-registered passkey credential returns 409
+  const cAdd = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "add-passkey" }, session: u2.session, ip: "203.0.113.158" })).json();
+  const dupAdd = await req(env, "POST", "/api/me/passkeys", {
+    session: u2.session,
+    ip: "203.0.113.158",
+    body: { challengeId: cAdd.challengeId, response: await buildRegistration(u1.passkey, cAdd.challenge) },
+  });
+  assert.equal(dupAdd.status, 409);
+
+  // Raced handle claim (another account inserts between SELECT and batch) returns 409
+  const origBatch = env.DB.batch.bind(env.DB);
+  env.DB.batch = async (stmts) => {
+    env.DB.batch = origBatch;
+    sqlite.prepare("INSERT INTO handles (handle, account_id, display_name, updated_at) VALUES (?, ?, ?, ?)")
+      .run("raced_handle", u1.accountId, "User 1", Date.now());
+    return origBatch(stmts);
+  };
+  const racedHandle = await req(env, "PUT", "/api/handles/me", {
+    session: u2.session,
+    ip: "203.0.113.158",
+    body: { handle: "raced_handle", displayName: "User 2" },
+  });
+  assert.equal(racedHandle.status, 409);
+});
+
+test("Chat composite cursor (afterId), vault rev bounds, share PUT RETURNING rev, /@handle 503, and migration 0006 indexes", async () => {
+  const { env, sqlite } = makeEnv();
+  const u1 = await registerUser(env, "203.0.113.159");
+  const g = await (await req(env, "POST", "/api/groups", {
+    session: u1.session,
+    ip: "203.0.113.159",
+    body: { nameBlob: b64url(new Uint8Array([1])), entryBlob: b64url(new Uint8Array([2])) },
+  })).json();
+
+  // Two messages sharing identical created_at millisecond
+  const ts = Date.now();
+  sqlite.prepare("INSERT INTO messages (id, thread_id, sender_id, body_blob, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run("aaaaaaaaaaaaaaaaaaaaaa", g.id, u1.accountId, new Uint8Array([1]), ts, ts + 60_000);
+  sqlite.prepare("INSERT INTO messages (id, thread_id, sender_id, body_blob, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run("bbbbbbbbbbbbbbbbbbbbbb", g.id, u1.accountId, new Uint8Array([2]), ts, ts + 60_000);
+
+  const page2 = await req(env, "GET", `/api/chat/${g.id}?after=${ts}&afterId=aaaaaaaaaaaaaaaaaaaaaa`, {
+    session: u1.session,
+    ip: "203.0.113.159",
+  });
+  assert.equal(page2.status, 200);
+  const msgs = (await page2.json()).messages;
+  assert.equal(msgs.length, 1);
+  assert.equal(msgs[0].id, "bbbbbbbbbbbbbbbbbbbbbb");
+
+  // Vault rev bounds reject Number.MAX_SAFE_INTEGER and huge numbers
+  for (const badRev of [String(Number.MAX_SAFE_INTEGER), "99999999999999999999"]) {
+    const r = await req(env, "PUT", "/api/me/vault", {
+      session: u1.session,
+      ip: "203.0.113.159",
+      body: new Uint8Array([1, 2, 3]),
+      headers: { "x-tempo-rev": badRev },
+    });
+    assert.equal(r.status, 400);
+  }
+
+  // Share PUT uses atomic RETURNING rev and returns 410 if deleted concurrently
+  const created = await (await req(env, "POST", "/api/t", { body: new Uint8Array([1, 2]), ip: "203.0.113.159" })).json();
+  sqlite.prepare("UPDATE shares SET rev = 5 WHERE id = ?").run(created.id);
+  const putOk = await req(env, "PUT", `/api/t/${created.id}`, {
+    body: new Uint8Array([3, 4]),
+    headers: { authorization: `Bearer ${created.ownerToken}` },
+    ip: "203.0.113.159",
+  });
+  assert.equal(putOk.status, 200);
+  assert.equal((await putOk.json()).rev, 6);
+
+  // GET /@handle returns 503 when D1 throws
+  const brokenEnv = {
+    DB: { prepare() { throw new Error("D1 unavailable"); } },
+    ANDROID_CERT_FINGERPRINTS: "",
+    QA_CERT_FINGERPRINTS: "",
+  };
+  const handleErr = await req(brokenEnv, "GET", "/@alice_1", { ip: "203.0.113.159" });
+  assert.equal(handleErr.status, 503);
+
+  // Migration 0006 creates all 10 expected secondary indexes
+  const migDb = new DatabaseSync(":memory:");
+  const migrationsDir = path.resolve(import.meta.dirname, "../migrations");
+  for (const file of fs.readdirSync(migrationsDir).sort()) {
+    if (!file.endsWith(".sql")) continue;
+    migDb.exec(fs.readFileSync(path.join(migrationsDir, file), "utf8"));
+  }
+  const indexNames = new Set(migDb.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all().map((r) => r.name));
+  for (const expected of [
+    "challenges_expiry",
+    "challenges_user",
+    "friend_requests_to",
+    "friendships_friend",
+    "invites_expiry",
+    "invites_account",
+    "key_wraps_expiry",
+    "key_wraps_from",
+    "key_wraps_context",
+    "messages_sender",
+  ]) {
+    assert.ok(indexNames.has(expected), `missing index ${expected}`);
+  }
 });
 
 

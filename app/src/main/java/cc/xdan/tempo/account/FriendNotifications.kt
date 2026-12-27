@@ -103,10 +103,9 @@ class FriendRequestWorker(
         val account = AccountStore.current(applicationContext)?.takeIf { it.vaultKey != null }
             ?: return Result.success()
         return try {
-            val friends = Accounts.friends(account, FriendStore.keys(applicationContext))
-            FriendNotifications.notifyIncoming(applicationContext, friends.incoming)
+            val snapshot = SocialCache.refresh(applicationContext, account)
+            FriendNotifications.notifyIncoming(applicationContext, snapshot.friends.incoming)
             runCatching {
-                val snapshot = SocialCache.refresh(applicationContext, account)
                 ChatClient.refreshAll(applicationContext, account, snapshot)
                 ThreadNotifications.notifyForSnapshot(applicationContext, account, snapshot)
             }

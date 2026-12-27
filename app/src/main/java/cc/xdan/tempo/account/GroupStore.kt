@@ -106,7 +106,9 @@ object GroupStore {
 
         val activeKeys = mutableSetOf<String>()
         for (group in groups) {
-            saveGroupName(context, group.id, group.name)
+            if (keyFor(context, group.id) != null) {
+                saveGroupName(context, group.id, group.name)
+            }
             for (member in group.members) {
                 if (member.accountId == myAccountId) continue
                 val link = member.entry?.link ?: continue

@@ -47,7 +47,9 @@ EXTRA_ORIGINS = "https://web.tempo.xdan.cc"
 [env.preview]
 name = "tempo-share-preview"
 workers_dev = false
-routes = [{ pattern = "web.tempo.xdan.cc", custom_domain = true }]
+# TODO: Assign a dedicated preview custom domain (e.g. preview.tempo.xdan.cc) before deploying;
+# production already owns web.tempo.xdan.cc.
+# routes = [{ pattern = "web.tempo.xdan.cc", custom_domain = true }]
 
 [env.preview.assets]
 directory = "../../web/dist"
@@ -55,11 +57,27 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*", "/.well-known/*", "/@*"]
 
+# Intentionally shares the production D1 database for quick QA testing with existing accounts.
 [[env.preview.d1_databases]]
 binding = "DB"
 database_name = "tempo-share-eu"
 database_id = "3508e43b-6b4a-43b6-bd98-390bb9e154f1"
 migrations_dir = "migrations"
+
+[env.preview.observability]
+enabled = true
+head_sampling_rate = 1
+
+[env.preview.observability.logs]
+enabled = true
+invocation_logs = true
+
+[env.preview.observability.traces]
+enabled = true
+
+# Cron cleanup runs on production only so it isn't duplicated against the shared D1 database.
+[env.preview.triggers]
+crons = []
 
 [env.preview.vars]
 ANDROID_CERT_FINGERPRINTS = "FC:EB:6F:CC:4D:FD:F3:C0:2F:14:06:81:5D:7F:89:69:78:1E:EA:8A:37:AC:11:B7:52:8C:FE:D2:85:F7:69:B1"

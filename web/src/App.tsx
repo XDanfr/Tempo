@@ -309,10 +309,10 @@ export function App() {
             {(params) => <ShareViewScreen shareId={params.id} navigate={setLocation} />}
           </Route>
           <Route path="/f/:id">
-            {(params) => <FriendInviteScreen inviteId={params.id} navigate={setLocation} />}
+            {(params) => <FriendInviteScreen key={params.id} inviteId={params.id} navigate={setLocation} />}
           </Route>
           <Route path="/g/:id">
-            {(params) => <GroupJoinScreen groupId={params.id} navigate={setLocation} />}
+            {(params) => <GroupJoinScreen key={params.id} groupId={params.id} navigate={setLocation} />}
           </Route>
           <Route>
             {() => {
@@ -402,12 +402,15 @@ export function App() {
             className="tempo-pill-btn"
             onClick={() => {
               if (readOnly) return;
-              void update(isFrozenToday ? t("wy_unfroze_today") : t("wy_froze_today"), (t) => ({
-                ...t,
-                frozenDays: isFrozenToday
-                  ? t.frozenDays.filter((d) => d !== todayIso)
-                  : [...t.frozenDays, todayIso],
-              }));
+              void update(isFrozenToday ? t("wy_unfroze_today") : t("wy_froze_today"), (table) => {
+                const alreadyFrozen = table.frozenDays.includes(todayIso);
+                return {
+                  ...table,
+                  frozenDays: alreadyFrozen
+                    ? table.frozenDays.filter((d) => d !== todayIso)
+                    : [...table.frozenDays, todayIso],
+                };
+              });
               setShowProgress(false);
             }}
           >

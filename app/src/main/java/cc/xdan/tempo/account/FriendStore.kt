@@ -122,9 +122,15 @@ object FriendStore {
     suspend fun syncTimetables(context: Context, friends: List<Accounts.Person>) {
         val repository = TimetableRepository(context)
         val current = friends.map { it.accountId }.toSet()
-        // No longer friends: remove the timetable this device added for them.
+        val groupTimetableIds = GroupStore.exportRaw(context).filterKeys { it.startsWith("tt:") }.values.toSet()
+        // No longer friends: remove the timetable this device added for them, unless still referenced by a group.
         prefs(context).all.keys.filter { it.startsWith("tt:") }.map { it.removePrefix("tt:") }.filter { it !in current }.forEach { gone ->
-            timetableFor(context, gone)?.let { id -> repository.updateCollection { c -> if (c.timetables.size > 1) c.remove(id) else c }; ShareStore.unfollow(context, id) }
+            timetableFor(context, gone)?.let { id ->
+                if (id !in groupTimetableIds) {
+                    repository.updateCollection { c -> if (c.timetables.size > 1) c.remove(id) else c }
+                    ShareStore.unfollow(context, id)
+                }
+            }
             val p = prefs(context)
             val key = "tt:$gone"
             val editor = p.edit().remove(key)

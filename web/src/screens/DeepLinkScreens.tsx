@@ -42,11 +42,17 @@ export function FriendInviteScreen({ inviteId, navigate }: { inviteId: string; n
   const { t } = useI18n();
   const { info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
-  const [key] = useState(() => readAndPreserveFragmentKey(`tempo-f-${inviteId}`));
+  const [key, setKey] = useState(() => readAndPreserveFragmentKey(`tempo-f-${inviteId}`));
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+
+  useEffect(() => {
+    setKey(readAndPreserveFragmentKey(`tempo-f-${inviteId}`));
+    setDone(false);
+    setError(null);
+  }, [inviteId]);
 
   const acceptInvite = async () => {
     if (!key || !vaultKey) return;
@@ -117,13 +123,20 @@ export function GroupJoinScreen({ groupId, navigate }: { groupId: string; naviga
   const { t } = useI18n();
   const { collection, info } = useTempoStore();
   const { accountId, vaultKey, syncNow } = useAccountStore();
-  const [key] = useState(() => readAndPreserveFragmentKey(`tempo-g-${groupId}`));
-  const [inviteToken] = useState(() => readAndPreserveFragmentParam(`tempo-gt-${groupId}`, "t", true));
+  const [key, setKey] = useState(() => readAndPreserveFragmentKey(`tempo-g-${groupId}`));
+  const [inviteToken, setInviteToken] = useState(() => readAndPreserveFragmentParam(`tempo-gt-${groupId}`, "t", true));
   const [shareTimetable, setShareTimetable] = useState(true);
   const [busy, setBusy] = useState(false);
   const [joinedName, setJoinedName] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+
+  useEffect(() => {
+    setKey(readAndPreserveFragmentKey(`tempo-g-${groupId}`));
+    setInviteToken(readAndPreserveFragmentParam(`tempo-gt-${groupId}`, "t", true));
+    setJoinedName(null);
+    setError(null);
+  }, [groupId]);
 
   const handleJoin = async () => {
     if (!key || !vaultKey) return;

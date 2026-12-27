@@ -168,6 +168,41 @@ describe("Progress XP, streaks & frozen days", () => {
     expect(s.levelXp).toBe(0);
     expect(s.levelGoal).toBe(150);
   });
+
+  it("bounds day-walk loops against ancient check-in dates and ignores stale check-ins for deleted sessions", () => {
+    const tt = baseTable({
+      days: [1, 2].map((day) => ({ day, time: { start: 540, end: 780 } })),
+      sessions: [
+        { id: "m", subjectId: "cs", day: 1, time: { start: 540, end: 600 }, location: "", notes: "", cycleWeek: null },
+        { id: "t", subjectId: "cs", day: 2, time: { start: 540, end: 600 }, location: "", notes: "", cycleWeek: null },
+      ],
+      checkIns: [
+        { date: "0001-01-01", sessionId: "m" },
+        { date: "2026-01-05", sessionId: "deleted-session" },
+        { date: "2026-01-06", sessionId: "deleted-session" },
+      ],
+    });
+
+    const s = Progress.summary(tt, "2026-01-06", 0);
+    expect(s.xp).toBe(0);
+    expect(s.streak).toBe(0);
+    expect(s.bestStreak).toBe(0);
+    expect(s.checkedInToday).toBe(0);
+
+    // Valid check-in alongside an ancient date still works cleanly and fast
+    const ttWithValid = {
+      ...tt,
+      checkIns: [
+        { date: "0001-01-01", sessionId: "m" },
+        { date: "2026-01-06", sessionId: "t" },
+      ],
+    };
+    const s2 = Progress.summary(ttWithValid, "2026-01-06", 0);
+    expect(s2.xp).toBe(15);
+    expect(s2.streak).toBe(1);
+    expect(s2.bestStreak).toBe(1);
+    expect(s2.checkedInToday).toBe(1);
+  });
 });
 
 describe("newTimetableForCollection", () => {

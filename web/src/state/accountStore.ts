@@ -142,7 +142,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
         // Surface initial-sync failures instead of swallowing them.
         await get().syncNow(false);
       }
-      return true;
+      return !get().accountError;
     } catch (e) {
       set({
         syncing: false,
@@ -196,7 +196,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
         // silently leaving the user on a stuck login screen.
         await get().syncNow(false);
       }
-      return true;
+      return !get().accountError;
     } catch (e) {
       set({
         syncing: false,
@@ -240,6 +240,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
   },
 
   async syncNow(silent = false) {
+    if (useTempoStore.getState().demoMode) return;
     if (activeSyncPromise) return activeSyncPromise;
     const { accountId, vaultKey, syncing } = get();
     // Covers register / sign-in / recovery-unlock (all funnel into syncNow)

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { encryptShare, newKey, profileKey, seal, toBase64Url } from "../../core/crypto";
 import { createTimetable } from "../../core/model";
-import { readCollection } from "../../storage/db";
+import { getTempoDb, readCollection } from "../../storage/db";
 import { ShareStore } from "../shareSync";
 import {
   acceptFriendRequest,
@@ -204,5 +204,61 @@ describe("services/social", () => {
     const col2 = await readCollection();
     expect(col2.timetables.some((t) => t.id === ttId)).toBe(false);
     expect(await FriendStore.timetableFor("acc-alex")).toBeNull();
+  });
+
+  it("cleans up group member timetables for left/deleted groups while preserving shared friend references", async () => {
+    const alexKey = newKey();
+    const bobKey = newKey();
+    const alexEnc = await encryptShare("Alex", createTimetable({ name: "Alex Week", onboarded: true }), { rooms: true, notes: false }, alexKey);
+    const bobEnc = await encryptShare("Bob", createTimetable({ name: "Bob Week", onboarded: true }), { rooms: true, notes: false }, bobKey);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === "/api/t/sh-alex") return bytesResponse(alexEnc, 200);
+      if (url === "/api/t/sh-bob") return bytesResponse(bobEnc, 200);
+      return emptyResponse(404);
+    });
+
+    const alexFriend = {
+      accountId: "acc-alex",
+      profile: { name: "Alex", level: 1, achievements: 0, link: { id: "sh-alex", key: alexKey } },
+      handle: "alex",
+      displayName: "Alex",
+      identityPub: null,
+    };
+    const grp = {
+      id: "grp-1",
+      name: "Study Group",
+      ownerId: "acc-me",
+      isOwner: true,
+      rev: 1,
+      members: [
+        { accountId: "acc-me", entry: null, identityPub: null, handle: null, displayName: null },
+        { accountId: "acc-alex", entry: { name: "Alex", link: { id: "sh-alex", key: alexKey } }, identityPub: null, handle: "alex", displayName: "Alex" },
+        { accountId: "acc-bob", entry: { name: "Bob", link: { id: "sh-bob", key: bobKey } }, identityPub: null, handle: "bob", displayName: "Bob" },
+      ],
+    };
+
+    await syncFriendAndGroupTimetables([alexFriend], [grp], "acc-me");
+
+    const db = await getTempoDb();
+    const alexTtId = await db.get("groups", "tt:grp-1:acc-alex");
+    const bobTtId = await db.get("groups", "tt:grp-1:acc-bob");
+    expect(typeof alexTtId).toBe("string");
+    expect(typeof bobTtId).toBe("string");
+
+    // Leave/delete grp-1 while remaining friends with Alex
+    await syncFriendAndGroupTimetables([alexFriend], [], "acc-me");
+
+    expect(await db.get("groups", "tt:grp-1:acc-alex")).toBeUndefined();
+    expect(await db.get("groups", "tt:grp-1:acc-bob")).toBeUndefined();
+
+    const col = await readCollection();
+    // Alex's timetable stays because Alex is still a friend; Bob's is removed & unfollowed
+    expect(col.timetables.some((t) => t.id === alexTtId)).toBe(true);
+    expect(col.timetables.some((t) => t.id === bobTtId)).toBe(false);
+    const followed = await ShareStore.followed();
+    expect(followed[alexTtId as string]).toBeTruthy();
+    expect(followed[bobTtId as string]).toBeUndefined();
   });
 });

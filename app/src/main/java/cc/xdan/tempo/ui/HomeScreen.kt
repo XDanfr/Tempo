@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -87,6 +86,7 @@ import cc.xdan.tempo.model.ScheduledBreak
 import cc.xdan.tempo.model.Session
 import cc.xdan.tempo.model.TimeSpan
 import cc.xdan.tempo.model.Timetable
+import cc.xdan.tempo.model.TimetableCollection
 import cc.xdan.tempo.model.minuteLabel
 import cc.xdan.tempo.model.sessionWord
 import cc.xdan.tempo.schedule.Progress
@@ -120,6 +120,7 @@ fun HomeScreen(
     editBreak: (ScheduledBreak) -> Unit,
     update: ((Timetable) -> Timetable) -> Unit = {},
     groups: List<GroupSnapshot> = emptyList(),
+    collection: TimetableCollection? = null,
     openTimetableSwitcher: () -> Unit = {},
     openDropPin: (TimeSpan?) -> Unit = { openFriends() },
     openThread: (String) -> Unit = { openFriends() },
@@ -138,7 +139,10 @@ fun HomeScreen(
     val favouriteIds = remember(snapshot, people) { FriendStore.favourites(context) }
     val threadMap = ChatClient.threads.toMap()
     val allActivePins = remember(threadMap) {
-        threadMap.values.flatMap { ChatClient.activePins(it) }.sortedByDescending { it.createdAt }
+        threadMap.values
+            .flatMap { ChatClient.activePins(it) }
+            .sortedByDescending { it.createdAt }
+            .distinctBy { it.threadId to it.pin.id }
     }
     val memberNames = remember(snapshot, profileName) {
         buildMap {
@@ -342,11 +346,22 @@ fun HomeScreen(
                             }
                         }
                     }
-                    val favPeople = people.filter { (name, _) ->
-                        snapshot?.friends?.friends?.any {
-                            it.profile?.name == name && "f:${it.accountId}" in favouriteIds
-                        } == true
-                    }
+                    val favPeople = snapshot?.friends?.friends.orEmpty()
+                        .filter { "f:${it.accountId}" in favouriteIds }
+                        .mapNotNull { friend ->
+                            val ttId = showcaseSession?.friendTimetableIds?.get(friend.accountId)
+                                ?: FriendStore.timetableFor(context, friend.accountId)
+                                ?: return@mapNotNull null
+                            val saved = collection?.timetables?.firstOrNull {
+                                it.id == ttId && it.id != collection.activeId && it.timetable.onboarded
+                            } ?: return@mapNotNull null
+                            val displayName = saved.timetable.person
+                                ?: friend.profile?.name?.ifBlank { null }
+                                ?: friend.displayName?.ifBlank { null }
+                                ?: friend.handle?.let { "@$it" }
+                                ?: return@mapNotNull null
+                            Triple(friend.accountId, displayName, saved.timetable)
+                        }
                     val favGroups = groups.filter { "g:${it.id}" in favouriteIds }
 
                     if (favPeople.isEmpty() && favGroups.isEmpty()) {
@@ -374,7 +389,7 @@ fun HomeScreen(
                         }
                     } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            itemsIndexed(favPeople, key = { index, (personName, _) -> "p:$index:$personName" }) { _, (personName, tt) ->
+                            items(favPeople, key = { (accountId, _, _) -> "f:$accountId" }) { (_, personName, tt) ->
                                 val ov = remember(tt, now) { overview(tt, now) }
                                 val cur = ov.current
                                 val endedForPerson = remember(tt, now, cur) {
@@ -480,7 +495,7 @@ fun HomeScreen(
                     }
                 } else {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(allActivePins, key = { it.pin.id }) { ap ->
+                        items(allActivePins, key = { "${it.threadId}:${it.pin.id}" }) { ap ->
                             LiveSpotCard(
                                 activePin = ap,
                                 creatorName = memberNames[ap.creatorId] ?: stringResource(R.string.ah_friend),

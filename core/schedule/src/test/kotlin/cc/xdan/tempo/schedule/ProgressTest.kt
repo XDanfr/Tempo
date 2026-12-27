@@ -65,4 +65,17 @@ class ProgressTest {
         assertEquals(1.2f, frozen.multiplier, 0.001f)
         assertEquals(3, frozen.streak)
     }
+
+    @Test fun corruptedOldCheckInIsBoundedAndStaleCheckInsDoNotCount() {
+        val corrupted = listOf(
+            CheckIn("0001-01-01", "a1"),
+            CheckIn(monday.toString(), "deleted-session"),
+            CheckIn(monday.plusDays(1).toString(), "deleted-session"),
+        )
+        val s = Progress.summary(table.copy(checkIns = corrupted), monday.plusDays(1))
+        assertEquals(0, s.xp)
+        assertEquals(0, s.streak)
+        assertEquals(0, s.bestStreak)
+        assertEquals(0, s.checkedInToday)
+    }
 }

@@ -104,7 +104,10 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
     return (
       <ModalSheet
         open={open}
-        onClose={dismissNewRecoveryCode}
+        onClose={() => {
+          dismissNewRecoveryCode();
+          onClose();
+        }}
         title={t("wy_acc_save_recovery_title")}
         subtitle={t("wy_acc_save_recovery_subtitle")}
         footer={
@@ -280,6 +283,11 @@ export function AccountFlowModal({ open, onClose }: AccountFlowModalProps) {
           </>
         }
       >
+        {combinedError && (
+          <div style={{ padding: "8px 12px", borderRadius: 12, background: "var(--md-sys-color-error-container)", color: "var(--md-sys-color-on-error-container)", fontSize: 13 }}>
+            {combinedError}
+          </div>
+        )}
         <p className="tempo-muted" style={{ margin: 0, fontSize: 14, lineHeight: 1.5 }}>
           {t("wy_acc_qr_locked_p1")}
         </p>

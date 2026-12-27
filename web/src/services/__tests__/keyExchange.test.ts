@@ -412,4 +412,55 @@ describe("key-exchange reconciler", () => {
     await clearKeyExchangeStateForPeer("alice", "bob", alice.deps);
     expect((await run([friend("bob", bobPub)])).deposited).toBe(1);
   });
+
+  it("retries later instead of marking sent when POST /key-wraps returns non-array results or invalid JSON", async () => {
+    const aliceVault = newKey();
+    const bobPub = await identityPublicKey(newKey());
+    const alice = makeDevice(nowRef);
+    server.currentAccount = "alice";
+
+    // 1. 200 with missing/non-array results
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/key-wraps" && init?.method === "POST") {
+        return {
+          status: 200,
+          headers: new Headers(),
+          arrayBuffer: async () => new TextEncoder().encode(JSON.stringify({ ok: true })).buffer,
+        } as unknown as Response;
+      }
+      return server.handler(url, init);
+    });
+    const r1 = await runKeyExchange("alice", aliceVault, [friend("bob", bobPub)], [], {
+      force: true,
+      deps: alice.deps,
+    });
+    expect(r1.deposited).toBe(0);
+    expect(alice.meta.size).toBe(0);
+
+    // 2. 200 with invalid JSON
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/key-wraps" && init?.method === "POST") {
+        return {
+          status: 200,
+          headers: new Headers(),
+          arrayBuffer: async () => new TextEncoder().encode("<html>proxy error</html>").buffer,
+        } as unknown as Response;
+      }
+      return server.handler(url, init);
+    });
+    const r2 = await runKeyExchange("alice", aliceVault, [friend("bob", bobPub)], [], {
+      force: true,
+      deps: alice.deps,
+    });
+    expect(r2.deposited).toBe(0);
+    expect(alice.meta.size).toBe(0);
+
+    // 3. Normal server succeeds on retry because no sent-marker was recorded
+    vi.stubGlobal("fetch", server.handler);
+    const r3 = await runKeyExchange("alice", aliceVault, [friend("bob", bobPub)], [], {
+      force: true,
+      deps: alice.deps,
+    });
+    expect(r3.deposited).toBe(1);
+  });
 });

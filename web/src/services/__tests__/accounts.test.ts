@@ -520,4 +520,37 @@ describe("services/accounts", () => {
     await expect(maybeRotateSession()).rejects.toMatchObject({ status: 401 });
     expect(await loadAccountSessionLocally()).toBeNull();
   });
+
+  it("evaluates PRF fallback during addPasskey when prf.enabled is true without creation-time results", async () => {
+    const vaultKey = newKey();
+    const credId = toBase64Url(new Uint8Array([21, 22, 23, 24, 25, 26, 27, 28]));
+    const prf = new Uint8Array(32).fill(19);
+    const createCred = vi.fn().mockResolvedValue(makeFakeCredential({ id: credId, prfEnabled: true }));
+    const getCred = vi.fn().mockResolvedValue(makeFakeCredential({ id: credId, prfFirst: prf }));
+    stubWebAuthn(createCred, getCred);
+
+    const postBodies: Array<Record<string, unknown>> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === "/api/auth/challenge") {
+        return jsonResponse({
+          challengeId: "ch-add-prf",
+          challenge: toBase64Url(new Uint8Array(16).fill(8)),
+          rpId: "tempo.xdan.cc",
+          userId: "acc-1",
+          excludeCredentials: [],
+        });
+      }
+      if (url === "/api/me/passkeys" && init?.method === "POST") {
+        postBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return jsonResponse({ id: credId, label: "Phone", createdAt: 100 }, 201);
+      }
+      return emptyResponse(404);
+    });
+
+    const added = await addPasskey("acc-1", vaultKey, "Phone");
+    expect(getCred).toHaveBeenCalledTimes(1);
+    expect(postBodies[0]?.wrappedVault).toBeTruthy();
+    expect(added).toEqual({ id: credId, label: "Phone", createdAt: 100, hasWrappedVault: true });
+  });
 });

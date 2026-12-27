@@ -136,14 +136,25 @@ private fun shareLinkOf(intent: android.content.Intent): String? = intent.data?.
     (it.scheme == "https" && it.host == "tempo.xdan.cc" && it.path?.startsWith("/t/") == true) || (it.scheme == "tempo" && it.host == "t")
 }?.toString()
 
+private fun parseFragmentParams(fragment: String?): Map<String, String> =
+    fragment?.split("&")
+        ?.mapNotNull { part ->
+            val idx = part.indexOf('=')
+            if (idx <= 0) null else part.substring(0, idx) to android.net.Uri.decode(part.substring(idx + 1))
+        }
+        ?.toMap()
+        .orEmpty()
+
 /** A friend invite: tempo.xdan.cc/f/<invite>#k=<their profile key>. */
-private fun inviteOf(intent: android.content.Intent): Pair<String, String>? = intent.data?.takeIf {
+internal fun parseFriendInviteUri(uri: android.net.Uri?): Pair<String, String>? = uri?.takeIf {
     it.scheme == "https" && it.host == "tempo.xdan.cc" && it.path?.startsWith("/f/") == true
-}?.let { uri ->
-    val id = uri.path!!.removePrefix("/f/").takeIf { it.matches(Regex("[A-Za-z0-9_-]{22}")) } ?: return null
-    val key = uri.fragment?.removePrefix("k=")?.takeIf { it.length in 40..50 } ?: return null
+}?.let { u ->
+    val id = u.path!!.removePrefix("/f/").takeIf { it.matches(Regex("[A-Za-z0-9_-]{22}")) } ?: return null
+    val key = parseFragmentParams(u.fragment)["k"]?.takeIf { it.length in 40..50 } ?: return null
     id to key
 }
+
+private fun inviteOf(intent: android.content.Intent): Pair<String, String>? = parseFriendInviteUri(intent.data)
 
 /** A short friend link: tempo.xdan.cc/@<handle> or tempo://add/@<handle>. */
 private fun handleLinkOf(intent: android.content.Intent): String? = intent.data?.let { uri ->
@@ -165,13 +176,7 @@ internal fun parseGroupInviteUri(uri: android.net.Uri?): GroupInvite? = uri?.tak
     it.scheme == "https" && it.host == "tempo.xdan.cc" && it.path?.startsWith("/g/") == true
 }?.let { u ->
     val id = u.path!!.removePrefix("/g/").takeIf { it.matches(Regex("[A-Za-z0-9_-]{22}")) } ?: return null
-    val fragmentParams = u.fragment?.split("&")
-        ?.mapNotNull { part ->
-            val idx = part.indexOf('=')
-            if (idx <= 0) null else part.substring(0, idx) to android.net.Uri.decode(part.substring(idx + 1))
-        }
-        ?.toMap()
-        .orEmpty()
+    val fragmentParams = parseFragmentParams(u.fragment)
     val key = fragmentParams["k"]?.takeIf { it.length in 40..50 } ?: return null
     val token = (fragmentParams["t"] ?: u.getQueryParameter("t"))
         ?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{22}")) }

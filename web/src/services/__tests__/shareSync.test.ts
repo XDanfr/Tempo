@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { encryptShare, newKey } from "../../core/crypto";
 import { addTimetableToCollection, createCollection, createTimetable } from "../../core/model";
+import { setDemoModeActive } from "../../demo/demoMode";
 import { readCollection, updateCollectionAtomic } from "../../storage/db";
 import {
   createShareForTimetable,
@@ -160,5 +161,23 @@ describe("services/shareSync", () => {
     expect(storedCol.timetables.some((t) => t.id === "friend-sam")).toBe(false);
     expect((await ShareStore.followed())["friend-alex"]?.rev).toBe(2);
     expect((await ShareStore.followed())["friend-sam"]).toBeUndefined();
+  });
+
+  it("returns empty object from ShareStore.exportRaw() while demo mode is active", async () => {
+    await ShareStore.saveOwned("tt-demo-guard", {
+      id: "sh-demo",
+      key: "k-demo",
+      token: "tok-demo",
+      rooms: true,
+      notes: false,
+    });
+    expect(Object.keys(await ShareStore.exportRaw())).toContain("own:tt-demo-guard");
+
+    setDemoModeActive(true);
+    try {
+      expect(await ShareStore.exportRaw()).toEqual({});
+    } finally {
+      setDemoModeActive(false);
+    }
   });
 });

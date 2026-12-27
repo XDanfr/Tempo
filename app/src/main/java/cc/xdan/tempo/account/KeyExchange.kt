@@ -224,14 +224,15 @@ object KeyExchange {
     ): Result {
         val vaultKey = account.vaultKey ?: return Result(skipped = true)
         synchronized(inFlight) {
-            if (!inFlight.add(account.accountId)) return Result(skipped = true)
-        }
-        try {
+            if (account.accountId in inFlight) return Result(skipped = true)
             val now = System.currentTimeMillis()
             if (!force && now - (lastRunAt[account.accountId] ?: 0L) < MIN_RUN_INTERVAL_MS) {
                 return Result(skipped = true)
             }
+            inFlight.add(account.accountId)
             lastRunAt[account.accountId] = now
+        }
+        try {
             return runCatching {
                 runInner(account.accountId, vaultKey, friends, groups, deps(context, account))
             }.getOrDefault(Result())

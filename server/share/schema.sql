@@ -61,6 +61,8 @@ CREATE TABLE IF NOT EXISTS challenges (
   expires_at INTEGER NOT NULL,
   kind TEXT
 );
+CREATE INDEX IF NOT EXISTS challenges_expiry ON challenges (expires_at);
+CREATE INDEX IF NOT EXISTS challenges_user ON challenges (user_id);
 
 CREATE TABLE IF NOT EXISTS vaults (
   account_id TEXT PRIMARY KEY,
@@ -74,6 +76,8 @@ CREATE TABLE IF NOT EXISTS invites (
   account_id TEXT NOT NULL,
   expires_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS invites_expiry ON invites (expires_at);
+CREATE INDEX IF NOT EXISTS invites_account ON invites (account_id);
 
 CREATE TABLE IF NOT EXISTS friend_requests (
   id TEXT PRIMARY KEY,
@@ -83,6 +87,7 @@ CREATE TABLE IF NOT EXISTS friend_requests (
   created_at INTEGER NOT NULL,
   UNIQUE (from_account, to_account)
 );
+CREATE INDEX IF NOT EXISTS friend_requests_to ON friend_requests (to_account);
 
 CREATE TABLE IF NOT EXISTS friendships (
   account_id TEXT NOT NULL,
@@ -90,6 +95,7 @@ CREATE TABLE IF NOT EXISTS friendships (
   created_at INTEGER NOT NULL,
   PRIMARY KEY (account_id, friend_id)
 );
+CREATE INDEX IF NOT EXISTS friendships_friend ON friendships (friend_id);
 
 CREATE TABLE IF NOT EXISTS groups (
   id TEXT PRIMARY KEY,
@@ -130,6 +136,7 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS messages_thread_time ON messages (thread_id, created_at);
 CREATE INDEX IF NOT EXISTS messages_expiry ON messages (expires_at);
+CREATE INDEX IF NOT EXISTS messages_sender ON messages (sender_id);
 
 CREATE TABLE IF NOT EXISTS handles (
   handle TEXT PRIMARY KEY,      -- lowercase 3..24 [a-z0-9_]
@@ -151,6 +158,9 @@ CREATE TABLE IF NOT EXISTS key_wraps (
   UNIQUE (to_account, from_account, kind, context_id)
 );
 CREATE INDEX IF NOT EXISTS key_wraps_to ON key_wraps (to_account);
+CREATE INDEX IF NOT EXISTS key_wraps_expiry ON key_wraps (expires_at);
+CREATE INDEX IF NOT EXISTS key_wraps_from ON key_wraps (from_account);
+CREATE INDEX IF NOT EXISTS key_wraps_context ON key_wraps (context_id);
 
 CREATE TABLE IF NOT EXISTS rate_limits (
   key TEXT PRIMARY KEY,

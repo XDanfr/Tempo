@@ -575,6 +575,7 @@ export const Progress = {
   XP_PER_CHECK_IN: 10,
   FULL_DAY_BONUS: 5,
   MAX_BONUS_DAYS: 10,
+  MAX_HISTORY_DAYS: 3650,
 
   multiplierFor(streakBefore: number): number {
     const clamped = Math.max(0, Math.min(Progress.MAX_BONUS_DAYS, streakBefore));
@@ -596,6 +597,9 @@ export const Progress = {
   },
 
   summary(timetable: Timetable, todayIso: string, bonusXp = 0): ProgressSummary {
+    const todayMs = parseIsoDateUtcMs(todayIso);
+    const minWalkMs = parseIsoDateUtcMs(addDaysIso(todayIso, -Progress.MAX_HISTORY_DAYS));
+
     const byDate = new Map<string, typeof timetable.checkIns>();
     for (const c of timetable.checkIns) {
       const list = byDate.get(c.date);
@@ -604,15 +608,36 @@ export const Progress = {
     }
     const dates = Array.from(byDate.keys())
       .filter((d) => {
-        try { parseIsoDateUtcMs(d); return true; } catch { return false; }
+        try {
+          const ms = parseIsoDateUtcMs(d);
+          return ms >= minWalkMs && ms <= todayMs;
+        } catch {
+          return false;
+        }
       })
       .sort();
 
     const frozen = new Set(timetable.frozenDays);
+    const lessonIdsCache = new Map<string, string[]>();
+    const lessonIdsForDay = (dayIso: string): string[] => {
+      let cached = lessonIdsCache.get(dayIso);
+      if (cached !== undefined) return cached;
+      cached = ScheduleResolver.resolveDate(timetable, dayIso)
+        .filter((b): b is Extract<ScheduleBlock, { kind: "lesson" }> => b.kind === "lesson")
+        .map((b) => b.session.id);
+      lessonIdsCache.set(dayIso, cached);
+      return cached;
+    };
     const scheduledDay = (dayIso: string) =>
-      !frozen.has(dayIso) && ScheduleResolver.resolveDate(timetable, dayIso).some((b) => b.kind === "lesson");
+      !frozen.has(dayIso) && lessonIdsForDay(dayIso).length > 0;
+    const attendedCount = (dayIso: string): number => {
+      const dayCheckIns = byDate.get(dayIso);
+      if (!dayCheckIns || dayCheckIns.length === 0) return 0;
+      const ids = new Set(dayCheckIns.map((c) => c.sessionId));
+      return lessonIdsForDay(dayIso).filter((id) => ids.has(id)).length;
+    };
+    const attended = (dayIso: string) => attendedCount(dayIso) > 0;
 
-    const todayMs = parseIsoDateUtcMs(todayIso);
     let xp = 0;
     let running = 0;
     let todayMultiplier = 1;
@@ -620,9 +645,13 @@ export const Progress = {
 
     if (dates.length > 0) {
       let walk = dates[0];
-      while (parseIsoDateUtcMs(walk) <= todayMs) {
+      for (let steps = 0; steps <= Progress.MAX_HISTORY_DAYS && parseIsoDateUtcMs(walk) <= todayMs; steps++) {
         if (scheduledDay(walk)) {
-          const base = Progress.xpForDay(timetable, walk);
+          const lessons = lessonIdsForDay(walk);
+          const count = attendedCount(walk);
+          const base =
+            count * Progress.XP_PER_CHECK_IN +
+            (lessons.length > 0 && count === lessons.length ? Progress.FULL_DAY_BONUS : 0);
           const multiplier = Progress.multiplierFor(running);
           if (walk === todayIso) todayMultiplier = multiplier;
           if (base > 0) {
@@ -646,7 +675,6 @@ export const Progress = {
       level++;
     }
 
-    const attended = (dayIso: string) => (byDate.get(dayIso)?.length ?? 0) > 0;
     const earliest = dates[0] ?? todayIso;
     const earliestMs = parseIsoDateUtcMs(earliest);
 
@@ -654,7 +682,7 @@ export const Progress = {
     let misses = 0;
     let paused = false;
     let day = todayIso;
-    while (parseIsoDateUtcMs(day) >= earliestMs) {
+    for (let steps = 0; steps <= Progress.MAX_HISTORY_DAYS && parseIsoDateUtcMs(day) >= earliestMs; steps++) {
       if (scheduledDay(day)) {
         if (attended(day)) {
           streak++;
@@ -673,7 +701,7 @@ export const Progress = {
     let run = 0;
     let gap = 0;
     day = earliest;
-    while (parseIsoDateUtcMs(day) <= todayMs) {
+    for (let steps = 0; steps <= Progress.MAX_HISTORY_DAYS && parseIsoDateUtcMs(day) <= todayMs; steps++) {
       if (scheduledDay(day)) {
         if (attended(day)) {
           run++;
@@ -698,7 +726,7 @@ export const Progress = {
       streak,
       bestStreak: Math.max(best, streak),
       paused,
-      checkedInToday: byDate.get(todayIso)?.length ?? 0,
+      checkedInToday: attendedCount(todayIso),
       xpToday,
       multiplier: dates.length === 0 ? 1 : todayMultiplier,
     };
