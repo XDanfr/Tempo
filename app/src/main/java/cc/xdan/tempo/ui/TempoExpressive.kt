@@ -13,6 +13,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,7 +37,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.contentColorFor
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -45,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurScope
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -88,6 +89,7 @@ import cc.xdan.tempo.design.subjectForeground
 import cc.xdan.tempo.model.BreakKind
 import cc.xdan.tempo.model.ExpressiveFeel
 import cc.xdan.tempo.model.SubjectIcon
+import java.util.concurrent.ConcurrentHashMap
 
 /** Semantic teal accent used by Tempo Stitch redesign for live meet-up pins and shared free windows. */
 @Composable
@@ -110,10 +112,94 @@ fun rememberAnimationsEnabled(): Boolean {
     }
 }
 
-/** Deterministic curated Material 3 Expressive polygon for subjects. */
+/** Zero-recomposition [Shape] backed directly by a normalized [RoundedPolygon]'s cubics. */
+private class CachedPolygonShape(polygon: RoundedPolygon) : Shape {
+    private val cubics = polygon.cubics
+    private val centerOffsetX: Float
+    private val centerOffsetY: Float
+
+    init {
+        val bounds = polygon.calculateBounds(FloatArray(4), approximate = false)
+        centerOffsetX = 0.5f - (bounds[0] + bounds[2]) * 0.5f
+        centerOffsetY = 0.5f - (bounds[1] + bounds[3]) * 0.5f
+    }
+
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        if (cubics.isEmpty()) return Outline.Generic(Path())
+        val path = Path()
+        val w = size.width
+        val h = size.height
+        val dx = centerOffsetX * w
+        val dy = centerOffsetY * h
+        for (i in cubics.indices) {
+            val c = cubics[i]
+            if (i == 0) {
+                path.moveTo(c.anchor0X * w + dx, c.anchor0Y * h + dy)
+            }
+            path.cubicTo(
+                c.control0X * w + dx, c.control0Y * h + dy,
+                c.control1X * w + dx, c.control1Y * h + dy,
+                c.anchor1X * w + dx, c.anchor1Y * h + dy,
+            )
+        }
+        path.close()
+        return Outline.Generic(path)
+    }
+}
+
+/**
+ * Lazily cached, composition-independent [Shape] wrappers for commonly used [MaterialShapes]
+ * polygons, avoiding per-recomposition `remember`/`toShape()` allocations.
+ */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
-fun subjectExpressivePolygon(seed: String, icon: SubjectIcon = SubjectIcon.NONE): RoundedPolygon {
-    val curated = listOf(
+internal object CachedExpressiveShapes {
+    val Arch: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Arch) }
+    val Bun: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Bun) }
+    val Circle: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Circle) }
+    val Clover4Leaf: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Clover4Leaf) }
+    val Clover8Leaf: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Clover8Leaf) }
+    val Cookie4Sided: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Cookie4Sided) }
+    val Cookie6Sided: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Cookie6Sided) }
+    val Cookie7Sided: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Cookie7Sided) }
+    val Cookie9Sided: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Cookie9Sided) }
+    val Cookie12Sided: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Cookie12Sided) }
+    val Flower: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Flower) }
+    val Gem: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Gem) }
+    val Pentagon: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Pentagon) }
+    val Pill: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Pill) }
+    val Puffy: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Puffy) }
+    val Slanted: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Slanted) }
+    val SoftBurst: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.SoftBurst) }
+    val Sunny: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Sunny) }
+
+    private val fallbackCache = ConcurrentHashMap<RoundedPolygon, Shape>()
+
+    fun of(polygon: RoundedPolygon): Shape = when (polygon) {
+        MaterialShapes.Arch -> Arch
+        MaterialShapes.Bun -> Bun
+        MaterialShapes.Circle -> Circle
+        MaterialShapes.Clover4Leaf -> Clover4Leaf
+        MaterialShapes.Clover8Leaf -> Clover8Leaf
+        MaterialShapes.Cookie4Sided -> Cookie4Sided
+        MaterialShapes.Cookie6Sided -> Cookie6Sided
+        MaterialShapes.Cookie7Sided -> Cookie7Sided
+        MaterialShapes.Cookie9Sided -> Cookie9Sided
+        MaterialShapes.Cookie12Sided -> Cookie12Sided
+        MaterialShapes.Flower -> Flower
+        MaterialShapes.Gem -> Gem
+        MaterialShapes.Pentagon -> Pentagon
+        MaterialShapes.Pill -> Pill
+        MaterialShapes.Puffy -> Puffy
+        MaterialShapes.Slanted -> Slanted
+        MaterialShapes.SoftBurst -> SoftBurst
+        MaterialShapes.Sunny -> Sunny
+        else -> fallbackCache.getOrPut(polygon) { CachedPolygonShape(polygon) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private val curatedSubjectPolygons: List<RoundedPolygon> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    listOf(
         MaterialShapes.Clover4Leaf,
         MaterialShapes.Cookie6Sided,
         MaterialShapes.Cookie9Sided,
@@ -127,8 +213,13 @@ fun subjectExpressivePolygon(seed: String, icon: SubjectIcon = SubjectIcon.NONE)
         MaterialShapes.Clover8Leaf,
         MaterialShapes.Cookie12Sided,
     )
-    val hash = Math.floorMod("${seed.lowercase()}:${icon.name}".hashCode(), curated.size)
-    return curated[hash]
+}
+
+/** Deterministic curated Material 3 Expressive polygon for subjects. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+fun subjectExpressivePolygon(seed: String, icon: SubjectIcon = SubjectIcon.NONE): RoundedPolygon {
+    val hash = Math.floorMod("${seed.lowercase()}:${icon.name}".hashCode(), curatedSubjectPolygons.size)
+    return curatedSubjectPolygons[hash]
 }
 
 /** Smoothly compatible polygon pair for subtle ambient shape morphing. */
@@ -192,7 +283,7 @@ fun rememberAmbientMorphShape(
     val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     val animationsOn = rememberAnimationsEnabled()
     if (!enabled || !expressive || !animationsOn) {
-        return start.toShape()
+        return CachedExpressiveShapes.of(start)
     }
     val morph = remember(start, end) { Morph(start, end) }
     val transition = rememberInfiniteTransition(label = "ambientMorph")
@@ -214,7 +305,7 @@ fun rememberAmbientMorphShape(
 fun subjectExpressiveShape(seed: String, icon: SubjectIcon = SubjectIcon.NONE): Shape {
     val feel = LocalExpressiveFeel.current
     if (feel != ExpressiveFeel.EXPRESSIVE) return RoundedCornerShape(14.dp)
-    return subjectExpressivePolygon(seed, icon).toShape()
+    return CachedExpressiveShapes.of(subjectExpressivePolygon(seed, icon))
 }
 
 /** Expressive shape assigned to scheduled break kinds. */
@@ -224,10 +315,10 @@ fun breakExpressiveShape(kind: BreakKind): Shape {
     val feel = LocalExpressiveFeel.current
     if (feel != ExpressiveFeel.EXPRESSIVE) return CircleShape
     return when (kind) {
-        BreakKind.LUNCH -> MaterialShapes.Bun.toShape()
-        BreakKind.BREAK -> MaterialShapes.Cookie4Sided.toShape()
-        BreakKind.CHANGEOVER -> MaterialShapes.Slanted.toShape()
-        BreakKind.CUSTOM -> MaterialShapes.Flower.toShape()
+        BreakKind.LUNCH -> CachedExpressiveShapes.Bun
+        BreakKind.BREAK -> CachedExpressiveShapes.Cookie4Sided
+        BreakKind.CHANGEOVER -> CachedExpressiveShapes.Slanted
+        BreakKind.CUSTOM -> CachedExpressiveShapes.Flower
     }
 }
 
@@ -281,8 +372,8 @@ fun ExpressiveShapeMedallion(
             Box(
                 Modifier
                     .matchParentSize()
-                    .clip(shape)
-                    .background(Color.Transparent),
+                    .graphicsLayer { rotationZ = rotation }
+                    .border(border, shape),
             )
         }
         CompositionLocalProvider(LocalContentColor provides contentColor) {
@@ -325,6 +416,11 @@ fun ExpressiveWatermarkShape(
     )
 }
 
+private class ProgressiveBlurSpecCache {
+    var lastHeight: Dp = Dp.Unspecified
+    var lastSpec: BlurRadiusSpec? = null
+}
+
 /**
  * Native Compose 1.13 progressive vertical blur fading toward the bottom edge behind floating
  * chrome (bottom nav bar, chat composer). Silently no-ops on API < 33, Robolectric, or Calm feel.
@@ -340,21 +436,34 @@ fun Modifier.expressiveBottomProgressiveBlur(
         !Build.FINGERPRINT.equals("robolectric", ignoreCase = true) &&
         LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     if (!active) return this
-    return this.blur {
-        val h = size.height
-        if (h > blurHeight && h > 0.dp) {
-            val startFrac = ((h - blurHeight) / h).coerceIn(0f, 1f)
-            val midFrac = ((h - blurHeight * 0.52f) / h).coerceIn(0f, 1f)
-            blurRadiusSpec = BlurRadiusSpec.verticalGradient(
-                stops = listOf(
-                    BlurStop(0f, 0.dp),
-                    BlurStop(startFrac, 0.dp),
-                    BlurStop(midFrac, maxRadius * 0.35f),
-                    BlurStop(1f, maxRadius),
-                ),
-            )
+    val block = remember(blurHeight, maxRadius) {
+        val cache = ProgressiveBlurSpecCache()
+        val blurBlock: BlurScope.() -> Unit = {
+            val h = size.height
+            if (h > blurHeight && h > 0.dp) {
+                val spec = if (h == cache.lastHeight && cache.lastSpec != null) {
+                    cache.lastSpec!!
+                } else {
+                    val startFrac = ((h - blurHeight) / h).coerceIn(0f, 1f)
+                    val midFrac = ((h - blurHeight * 0.52f) / h).coerceIn(0f, 1f)
+                    BlurRadiusSpec.verticalGradient(
+                        stops = listOf(
+                            BlurStop(0f, 0.dp),
+                            BlurStop(startFrac, 0.dp),
+                            BlurStop(midFrac, maxRadius * 0.35f),
+                            BlurStop(1f, maxRadius),
+                        ),
+                    ).also {
+                        cache.lastHeight = h
+                        cache.lastSpec = it
+                    }
+                }
+                blurRadiusSpec = spec
+            }
         }
+        blurBlock
     }
+    return this.blur(block)
 }
 
 /** Native Compose 1.13 progressive vertical blur fading toward the top edge behind floating top chrome. */
@@ -369,21 +478,34 @@ fun Modifier.expressiveTopProgressiveBlur(
         !Build.FINGERPRINT.equals("robolectric", ignoreCase = true) &&
         LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     if (!active) return this
-    return this.blur {
-        val h = size.height
-        if (h > blurHeight && h > 0.dp) {
-            val midFrac = ((blurHeight * 0.48f) / h).coerceIn(0f, 1f)
-            val endFrac = (blurHeight / h).coerceIn(0f, 1f)
-            blurRadiusSpec = BlurRadiusSpec.verticalGradient(
-                stops = listOf(
-                    BlurStop(0f, maxRadius),
-                    BlurStop(midFrac, maxRadius * 0.35f),
-                    BlurStop(endFrac, 0.dp),
-                    BlurStop(1f, 0.dp),
-                ),
-            )
+    val block = remember(blurHeight, maxRadius) {
+        val cache = ProgressiveBlurSpecCache()
+        val blurBlock: BlurScope.() -> Unit = {
+            val h = size.height
+            if (h > blurHeight && h > 0.dp) {
+                val spec = if (h == cache.lastHeight && cache.lastSpec != null) {
+                    cache.lastSpec!!
+                } else {
+                    val midFrac = ((blurHeight * 0.48f) / h).coerceIn(0f, 1f)
+                    val endFrac = (blurHeight / h).coerceIn(0f, 1f)
+                    BlurRadiusSpec.verticalGradient(
+                        stops = listOf(
+                            BlurStop(0f, maxRadius),
+                            BlurStop(midFrac, maxRadius * 0.35f),
+                            BlurStop(endFrac, 0.dp),
+                            BlurStop(1f, 0.dp),
+                        ),
+                    ).also {
+                        cache.lastHeight = h
+                        cache.lastSpec = it
+                    }
+                }
+                blurRadiusSpec = spec
+            }
         }
+        blurBlock
     }
+    return this.blur(block)
 }
 
 /** Soft translucent bottom gradient scrim paired under [FloatingNavBar] (graceful fallback on API 26–32). */
@@ -640,7 +762,7 @@ fun ScallopedInitial(
     contentColor: Color = subjectForeground(containerColor),
 ) {
     val feel = LocalExpressiveFeel.current
-    val shape = if (feel == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Cookie9Sided.toShape() else CircleShape
+    val shape = if (feel == ExpressiveFeel.EXPRESSIVE) CachedExpressiveShapes.Cookie9Sided else CircleShape
     Box(
         Modifier
             .size(size)
@@ -676,6 +798,7 @@ fun ExpressiveSurface(
     val interaction = remember { MutableInteractionSource() }
     var shed by remember { mutableIntStateOf(0) }
     val catchSnow = color != Color.Transparent
+    val snowSeed = remember { shape::class.java.name.hashCode() }
     Surface(
         onClick = { shed++; onClick() },
         modifier = modifier
@@ -685,7 +808,7 @@ fun ExpressiveSurface(
                     cornerInset = 18.dp,
                     maxHeight = 6.dp,
                     shedVersion = shed,
-                    seedBias = shape.hashCode(),
+                    seedBias = snowSeed,
                     catchChance = 0.62f,
                 ) else Modifier
             ),

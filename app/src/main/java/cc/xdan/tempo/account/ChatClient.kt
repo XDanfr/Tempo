@@ -3,6 +3,11 @@ package cc.xdan.tempo.account
 import android.content.Context
 import androidx.compose.runtime.mutableStateMapOf
 import cc.xdan.tempo.data.ShareCrypto
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONObject
@@ -24,6 +29,7 @@ object ChatClient {
 
     /** Reactive cache keyed by `threadId` so Home, Meet-ups, and Thread views stay in sync. */
     val threads = mutableStateMapOf<String, List<ChatMessage>>()
+    private val threadsLock = Any()
     private val etags = ConcurrentHashMap<String, String>()
     private val hydratedThreads = ConcurrentHashMap.newKeySet<String>()
 
@@ -36,7 +42,9 @@ object ChatClient {
         ts > thanTs || (ts == thanTs && id > thanId)
 
     fun clear() {
-        threads.clear()
+        synchronized(threadsLock) {
+            threads.clear()
+        }
         etags.clear()
         hydratedThreads.clear()
     }
@@ -97,7 +105,7 @@ object ChatClient {
         val prefs = syncPrefs(context)
         val accountId = account.accountId
         val hydratedKey = "$accountId|$threadId"
-        val cached = threads[threadId].orEmpty()
+        val cached = synchronized(threadsLock) { threads[threadId].orEmpty() }
         val persistedAfter = prefs.getLong(cursorTsKey(accountId, threadId), 0L).coerceAtLeast(0L)
         val persistedAfterId = prefs.getString(cursorIdKey(accountId, threadId), "").orEmpty()
 
@@ -172,8 +180,11 @@ object ChatClient {
             }
             return cached
         }
-        val merged = (cached + fresh).distinctBy { it.id }.sortedWith(messageOrder)
-        threads[threadId] = merged
+        val merged = synchronized(threadsLock) {
+            val next = (threads[threadId].orEmpty() + fresh).distinctBy { it.id }.sortedWith(messageOrder)
+            threads[threadId] = next
+            next
+        }
         val latest = merged.last()
         if (isNewerCursor(latest.createdAt, latest.id, persistedAfter, persistedAfterId)) {
             prefs.edit()
@@ -206,20 +217,30 @@ object ChatClient {
             createdAt = obj.getLong("createdAt"),
             payload = payload,
         )
-        val updated = (threads[threadId].orEmpty() + msg).distinctBy { it.id }.sortedWith(messageOrder)
-        threads[threadId] = updated
+        synchronized(threadsLock) {
+            val updated = (threads[threadId].orEmpty() + msg).distinctBy { it.id }.sortedWith(messageOrder)
+            threads[threadId] = updated
+        }
         return msg
     }
 
     /** Refreshes all visible groups & DM threads in the social snapshot so Home, Meet-ups, and notifications stay current. */
     suspend fun refreshAll(context: Context, account: SignedIn, snapshot: SocialSnapshot, hydrate: Boolean = false) {
         if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return
-        snapshot.groups.forEach { group ->
-            runCatching { fetch(context, account, group.id, hydrate = hydrate) }
-        }
-        snapshot.friends.friends.forEach { friend ->
-            val dmId = dmThreadId(account.accountId, friend.accountId)
-            runCatching { fetch(context, account, dmId, hydrate = hydrate) }
+        val threadIds = buildList {
+            snapshot.groups.forEach { add(it.id) }
+            snapshot.friends.friends.forEach { add(dmThreadId(account.accountId, it.accountId)) }
+        }.distinct()
+        if (threadIds.isEmpty()) return
+        val semaphore = Semaphore(4)
+        coroutineScope {
+            threadIds.map { threadId ->
+                async {
+                    semaphore.withPermit {
+                        runCatching { fetch(context, account, threadId, hydrate = hydrate) }
+                    }
+                }
+            }.awaitAll()
         }
     }
 

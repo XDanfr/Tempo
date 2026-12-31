@@ -71,6 +71,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -354,23 +355,25 @@ fun FriendsScreen(
             .firstOrNull { it.time.end > minuteNow }
     }
 
-    val activeThreadEntries = remember(groups, friends, ChatClient.threads.toMap()) {
-        val groupEntries = groups.orEmpty().mapNotNull { g ->
-            val msgs = ChatClient.threads[g.id].orEmpty()
-            val pins = ChatClient.activePins(msgs)
-            val recent = msgs.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }.takeLast(2)
-            if (pins.isEmpty() && recent.isEmpty()) null
-            else Triple(g.id, g.name, pins to recent)
+    val activeThreadEntries by remember(groups, friends, account, context) {
+        derivedStateOf {
+            val groupEntries = groups.orEmpty().mapNotNull { g ->
+                val msgs = ChatClient.threads[g.id].orEmpty()
+                val pins = ChatClient.activePins(msgs)
+                val recent = msgs.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }.takeLast(2)
+                if (pins.isEmpty() && recent.isEmpty()) null
+                else Triple(g.id, g.name, pins to recent)
+            }
+            val dmEntries = if (account != null) friends?.friends.orEmpty().mapNotNull { f ->
+                val dmId = ChatClient.dmThreadId(account.accountId, f.accountId)
+                val msgs = ChatClient.threads[dmId].orEmpty()
+                val pins = ChatClient.activePins(msgs)
+                val recent = msgs.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }.takeLast(2)
+                if (pins.isEmpty() && recent.isEmpty()) null
+                else Triple(dmId, f.profile?.name?.ifBlank { null } ?: context.getString(R.string.as_friend), pins to recent)
+            } else emptyList()
+            groupEntries + dmEntries
         }
-        val dmEntries = if (account != null) friends?.friends.orEmpty().mapNotNull { f ->
-            val dmId = ChatClient.dmThreadId(account.accountId, f.accountId)
-            val msgs = ChatClient.threads[dmId].orEmpty()
-            val pins = ChatClient.activePins(msgs)
-            val recent = msgs.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }.takeLast(2)
-            if (pins.isEmpty() && recent.isEmpty()) null
-            else Triple(dmId, f.profile?.name?.ifBlank { null } ?: context.getString(R.string.as_friend), pins to recent)
-        } else emptyList()
-        (groupEntries + dmEntries)
     }
 
     val peopleCount = (friends?.friends?.size ?: 0) + (groups?.size ?: 0)
@@ -732,8 +735,10 @@ fun FriendsScreen(
                                         }
                                     }
 
-                                    val allThreadMsgs = remember(ChatClient.threads.toMap(), threadId) {
-                                        ChatClient.threads[threadId].orEmpty().filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }
+                                    val allThreadMsgs by remember(threadId) {
+                                        derivedStateOf {
+                                            ChatClient.threads[threadId].orEmpty().filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }
+                                        }
                                     }
                                     ThreadCardActions(
                                         threadId = threadId,

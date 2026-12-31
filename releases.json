@@ -1,6 +1,33 @@
 {
   "releases": [
     {
+      "versionName": "0.9.1",
+      "androidVersionCode": 18,
+      "date": "2026-12-31",
+      "headline": "Improved performance, improved stability & minor general bug fixes",
+      "compatibility": "Tempo requires Android 8.0 or newer and works offline on Android and Tempo Web. Existing timetables, accounts, and shared links stay compatible.",
+      "highlights": [
+        {
+          "icon": "new_releases",
+          "title": "Improved performance",
+          "detail": "Faster timetable loading, progression calculations, and schedule resolution, cached expressive shapes and account lookups, bounded parallel chat refreshes, and fewer Compose recompositions across Home, Schedule, Week, and Friends.",
+          "platforms": "android"
+        },
+        {
+          "icon": "shield",
+          "title": "Improved stability",
+          "detail": "Guarded map lifecycle cleanup and late callbacks, thread-safe chat state updates, synchronized place-search rate limiting, and safer saved-spots caching.",
+          "platforms": "android"
+        },
+        {
+          "icon": "shield",
+          "title": "Minor general bug fixes",
+          "detail": "Seasonal Touches now auto-disable on January 1 and re-enable in December, medallion borders render properly, and switching timetables locally no longer triggers unnecessary cloud syncs.",
+          "platforms": "all"
+        }
+      ]
+    },
+    {
       "versionName": "0.9.0",
       "androidVersionCode": 17,
       "date": "2026-12-27",

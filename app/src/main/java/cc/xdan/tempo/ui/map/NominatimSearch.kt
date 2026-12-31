@@ -2,6 +2,8 @@ package cc.xdan.tempo.ui.map
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -19,6 +21,8 @@ private data class NominatimResult(
 
 private val nominatimJson = Json { ignoreUnknownKeys = true }
 
+private val nominatimThrottle = Mutex()
+
 /** Last search time, for the client-side throttle. Nominatim allows at most
  *  1 request/second in aggregate, so never call this per keystroke. */
 private var lastSearchAtMs = 0L
@@ -33,10 +37,12 @@ suspend fun searchPlaces(
     nearby: MapPlace = LONDON_CENTRE,
     limit: Int = 5,
 ): List<MapPlace> = withContext(Dispatchers.IO) {
-    val now = System.currentTimeMillis()
-    val waitMs = 1_100L - (now - lastSearchAtMs)
-    if (waitMs > 0) delay(waitMs)
-    lastSearchAtMs = System.currentTimeMillis()
+    nominatimThrottle.withLock {
+        val now = System.currentTimeMillis()
+        val waitMs = 1_100L - (now - lastSearchAtMs)
+        if (waitMs > 0) delay(waitMs)
+        lastSearchAtMs = System.currentTimeMillis()
+    }
 
     val encoded = URLEncoder.encode(query, Charsets.UTF_8.name())
     val url = URL(

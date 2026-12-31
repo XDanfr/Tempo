@@ -341,7 +341,7 @@ private fun WeekGrid(timetable: Timetable, days: List<WeekDay>, now: LocalDateTi
                         Box(Modifier.offset(y = ((free.time.start - start) * MinuteHeight).dp).fillMaxWidth().height((free.time.minutes * MinuteHeight).dp)
                             .background(MaterialTheme.colorScheme.tertiary.copy(alpha = .28f)))
                     }
-                    val lanes = laneOf(day.blocks.filterNot { it is ScheduleBlock.Free })
+                    val lanes = clusteredScheduleLanes(day.blocks)
                     lanes.forEach { (block, lane, laneCount) ->
                         val colour = when (block) { is ScheduleBlock.Lesson -> Color(block.subject.colour); is ScheduleBlock.Break -> breakColour(block.scheduled.kind); else -> Color.Transparent }
                         val fill = colour.compositeOver(surface)
@@ -376,25 +376,6 @@ private fun WeekGrid(timetable: Timetable, days: List<WeekDay>, now: LocalDateTi
     }
 }
 
-
-/** Greedy lanes for overlapping blocks: returns each block with its lane and the lane count of its cluster. */
-private fun laneOf(blocks: List<ScheduleBlock>): List<Triple<ScheduleBlock, Int, Int>> {
-    val sorted = blocks.sortedBy { it.time.start }
-    val result = mutableListOf<Triple<ScheduleBlock, Int, Int>>()
-    var cluster = mutableListOf<Pair<ScheduleBlock, Int>>()
-    var clusterEnd = -1
-    fun flush() { val count = (cluster.maxOfOrNull { it.second } ?: 0) + 1; cluster.forEach { result += Triple(it.first, it.second, count) }; cluster = mutableListOf() }
-    val laneEnds = mutableListOf<Int>()
-    sorted.forEach { block ->
-        if (block.time.start >= clusterEnd) { flush(); laneEnds.clear() }
-        val lane = laneEnds.indexOfFirst { it <= block.time.start }.let { if (it == -1) { laneEnds += 0; laneEnds.lastIndex } else it }
-        laneEnds[lane] = block.time.end
-        cluster += block to lane
-        clusterEnd = maxOf(clusterEnd, block.time.end)
-    }
-    flush()
-    return result
-}
 
 /** XP earned this week so far and how far it is to the next level. */
 @Composable

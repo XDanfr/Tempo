@@ -9,17 +9,23 @@ data class ScheduleOverview(val current: ScheduleBlock?, val next: UpcomingLesso
 
 fun overview(timetable: Timetable, now: LocalDateTime): ScheduleOverview {
     val minute = now.hour * 60 + now.minute
-    val today = ScheduleResolver.resolve(timetable, now.toLocalDate())
+    val todayDate = now.toLocalDate()
+    val today = ScheduleResolver.resolve(timetable, todayDate)
     val current = ScheduleResolver.current(today, minute)
-    val next = (0..366).firstNotNullOfOrNull { offset ->
-        val date = now.toLocalDate().plusDays(offset.toLong())
-        ScheduleResolver.resolve(timetable, date).filterIsInstance<ScheduleBlock.Lesson>()
-            .firstOrNull { offset > 0 || it.time.start > minute }
-            ?.let { UpcomingLesson(it, date.atStartOfDay().plusMinutes(it.time.start.toLong())) }
+    val next = if (timetable.sessions.isEmpty() && timetable.exceptions.none { it.sessions.isNotEmpty() }) {
+        null
+    } else {
+        (0..366).firstNotNullOfOrNull { offset ->
+            val date = todayDate.plusDays(offset.toLong())
+            val blocks = if (offset == 0) today else ScheduleResolver.resolve(timetable, date)
+            blocks.filterIsInstance<ScheduleBlock.Lesson>()
+                .firstOrNull { offset > 0 || it.time.start > minute }
+                ?.let { UpcomingLesson(it, date.atStartOfDay().plusMinutes(it.time.start.toLong())) }
+        }
     }
     val boundaryMinute = today.flatMap { listOf(it.time.start, it.time.end) }.filter { it > minute }.minOrNull()
-    val boundary = boundaryMinute?.let { now.toLocalDate().atStartOfDay().plusMinutes(it.toLong()) }
-        ?: now.toLocalDate().plusDays(1).atStartOfDay()
+    val boundary = boundaryMinute?.let { todayDate.atStartOfDay().plusMinutes(it.toLong()) }
+        ?: todayDate.plusDays(1).atStartOfDay()
     return ScheduleOverview(current, next, boundary)
 }
 
@@ -70,6 +76,40 @@ fun scheduleLanes(blocks: List<ScheduleBlock>): List<LaneBlock> {
         block to lane
     }
     return assigned.map { LaneBlock(it.first, it.second, ends.size.coerceAtLeast(1)) }
+}
+
+/** Greedy lanes for overlapping blocks: returns each block with its lane and the lane count of its cluster. */
+fun clusteredScheduleLanes(blocks: List<ScheduleBlock>): List<LaneBlock> {
+    val sorted = blocks.filterNot { it is ScheduleBlock.Free }.sortedBy { it.time.start }
+    if (sorted.isEmpty()) return emptyList()
+    val result = ArrayList<LaneBlock>(sorted.size)
+    val cluster = mutableListOf<Pair<ScheduleBlock, Int>>()
+    var clusterEnd = -1
+    fun flush() {
+        if (cluster.isEmpty()) return
+        val count = (cluster.maxOfOrNull { it.second } ?: 0) + 1
+        for ((block, lane) in cluster) result += LaneBlock(block, lane, count)
+        cluster.clear()
+    }
+    val laneEnds = mutableListOf<Int>()
+    for (block in sorted) {
+        if (block.time.start >= clusterEnd) {
+            flush()
+            laneEnds.clear()
+        }
+        val available = laneEnds.indexOfFirst { it <= block.time.start }
+        val lane = if (available == -1) {
+            laneEnds += 0
+            laneEnds.lastIndex
+        } else {
+            available
+        }
+        laneEnds[lane] = block.time.end
+        cluster += block to lane
+        clusterEnd = maxOf(clusterEnd, block.time.end)
+    }
+    flush()
+    return result
 }
 
 /** An interval where you and [people] are all free. */

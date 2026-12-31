@@ -61,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -100,6 +101,7 @@ import cc.xdan.tempo.model.minuteLabel
 import cc.xdan.tempo.model.sessionWord
 import cc.xdan.tempo.schedule.Progress
 import cc.xdan.tempo.schedule.ScheduleBlock
+import cc.xdan.tempo.schedule.ScheduleOverview
 import cc.xdan.tempo.schedule.ScheduleResolver
 import cc.xdan.tempo.schedule.overview
 import cc.xdan.tempo.schedule.sharedFrees
@@ -146,12 +148,13 @@ fun HomeScreen(
     val account = showcaseSession?.account ?: remember(profileName) { AccountStore.current(context) }
     val snapshot = showcaseSession?.socialSnapshot ?: account?.takeIf { it.vaultKey != null }?.let { SocialCache.forAccount(it.accountId) }
     val favouriteIds = remember(snapshot, people) { FriendStore.favourites(context) }
-    val threadMap = ChatClient.threads.toMap()
-    val allActivePins = remember(threadMap) {
-        threadMap.values
-            .flatMap { ChatClient.activePins(it) }
-            .sortedByDescending { it.createdAt }
-            .distinctBy { Triple(it.creatorId, it.pin.name.trim().lowercase(), it.pin.note.trim()) }
+    val allActivePins by remember {
+        derivedStateOf {
+            ChatClient.threads.values
+                .flatMap { ChatClient.activePins(it) }
+                .sortedByDescending { it.createdAt }
+                .distinctBy { Triple(it.creatorId, it.pin.name.trim().lowercase(), it.pin.note.trim()) }
+        }
     }
     val memberNames = remember(snapshot, profileName) {
         buildMap {
@@ -167,33 +170,51 @@ fun HomeScreen(
         }
     }
 
-    val freeRightNowNames = remember(people, minute, now, profileName) {
+    val peopleOverviews = remember(people, today, minute) {
+        val minuteNow = today.atTime(now.hour, now.minute)
+        java.util.IdentityHashMap<Timetable, ScheduleOverview>(people.size).apply {
+            people.forEach { (_, tt) ->
+                if (!containsKey(tt)) put(tt, overview(tt, minuteNow))
+            }
+        }
+    }
+    val freeRightNowNames = remember(people, peopleOverviews, profileName) {
         people.filter { (name, tt) ->
             (profileName.isBlank() || !name.equals(profileName, ignoreCase = true)) &&
-                overview(tt, now).current is ScheduleBlock.Free
+                peopleOverviews[tt]?.current is ScheduleBlock.Free
         }.map { it.first }.distinct()
     }
     val unlockedAchievements = remember(timetable, now, achievementsEnabled) {
         if (achievementsEnabled && timetable.progress != ProgressMode.OFF) Achievements.unlocked(context) else emptyMap()
     }
-    val youOverview = remember(timetable, now) { overview(timetable, now) }
+    val youOverview = remember(timetable, today, minute) { overview(timetable, now) }
     val isDayDoneForYou = remember(blocks, minute, youOverview) {
         youOverview.current == null && blocks.any { it is ScheduleBlock.Lesson || it is ScheduleBlock.Break } && blocks.none { it.time.end > minute }
     }
-    val anyoneActiveOrFree = remember(people, now, allActivePins) {
+    val anyoneActiveOrFree = remember(people, peopleOverviews, allActivePins) {
         allActivePins.isNotEmpty() || people.any { (_, tt) ->
-            when (overview(tt, now).current) {
+            when (peopleOverviews[tt]?.current) {
                 is ScheduleBlock.Lesson, is ScheduleBlock.Break, is ScheduleBlock.Free -> true
                 null -> false
             }
         }
     }
 
-    val liveThreadSnapshot = remember(snapshot, threadMap) {
-        snapshot?.groups.orEmpty().firstNotNullOfOrNull { g ->
-            val msgs = threadMap[g.id].orEmpty().filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }
-            val pin = ChatClient.activePins(threadMap[g.id].orEmpty()).firstOrNull()
-            if (msgs.isEmpty() && pin == null) null else Triple(g, pin, msgs.takeLast(2))
+    val liveThreadSnapshot by remember(snapshot) {
+        derivedStateOf {
+            snapshot?.groups.orEmpty().firstNotNullOfOrNull { g ->
+                val raw = ChatClient.threads[g.id].orEmpty()
+                val msgs = raw.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }
+                val pin = ChatClient.activePins(raw).firstOrNull()
+                if (msgs.isEmpty() && pin == null) null else Triple(g, pin, msgs.takeLast(2))
+            }
+        }
+    }
+    val liveThreadId = liveThreadSnapshot?.first?.id
+    val liveThreadMsgs by remember(liveThreadId) {
+        derivedStateOf {
+            if (liveThreadId == null) emptyList()
+            else ChatClient.threads[liveThreadId].orEmpty().filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }
         }
     }
 
@@ -428,9 +449,11 @@ fun HomeScreen(
                     } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(favPeople, key = { (accountId, _, _) -> "f:$accountId" }) { (_, personName, tt) ->
-                                val ov = remember(tt, now) { overview(tt, now) }
+                                val ov = remember(peopleOverviews, tt, today, minute) {
+                                    peopleOverviews[tt] ?: overview(tt, today.atTime(now.hour, now.minute))
+                                }
                                 val cur = ov.current
-                                val endedForPerson = remember(tt, now, cur) {
+                                val endedForPerson = remember(tt, today, minute, cur) {
                                     cur == null && ScheduleResolver.resolve(tt, today).let { bs ->
                                         bs.any { it is ScheduleBlock.Lesson || it is ScheduleBlock.Break } && bs.none { it.time.end > minute }
                                     }
@@ -655,14 +678,11 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        val threadMsgs = remember(threadMap, group.id) {
-                            threadMap[group.id].orEmpty().filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }
-                        }
                         ThreadCardActions(
                             threadId = group.id,
                             activePin = pin,
                             account = account?.takeIf { it.vaultKey != null },
-                            messages = threadMsgs,
+                            messages = liveThreadMsgs,
                             memberNames = memberNames,
                             onOpenThread = { openThread(group.id) },
                         )

@@ -174,17 +174,26 @@ data class Timetable(
         require(setupStep == null || setupStep in 0 until SETUP_STEPS)
         require(schemaVersion in 2..3) { "Unsupported timetable version" }
         require(name.isNotBlank())
-        require(subjects.map { it.id }.distinct().size == subjects.size)
-        require(sessions.map { it.id }.distinct().size == sessions.size)
-        require(breaks.map { it.id }.distinct().size == breaks.size)
-        require(days.map { it.day }.distinct().size == days.size)
-        require(periods.map { it.id }.distinct().size == periods.size)
-        require(sessions.all { s -> subjects.any { it.id == s.subjectId } }) { "Unknown session subject" }
+        val subjectIds = HashSet<String>(subjects.size * 2 + 1)
+        for (s in subjects) require(subjectIds.add(s.id))
+        val sessionIds = HashSet<String>(sessions.size * 2 + 1)
+        for (s in sessions) require(sessionIds.add(s.id))
+        val breakIds = HashSet<String>(breaks.size * 2 + 1)
+        for (b in breaks) require(breakIds.add(b.id))
+        val dayNumbers = HashSet<Int>(days.size * 2 + 1)
+        for (d in days) require(dayNumbers.add(d.day))
+        val periodIds = HashSet<String>(periods.size * 2 + 1)
+        for (p in periods) require(periodIds.add(p.id))
+        for (s in sessions) require(s.subjectId in subjectIds) { "Unknown session subject" }
         require(sessions.all { it.cycleWeek == null || it.cycleWeek <= cycle.weeks })
         require(breaks.all { it.cycleWeek == null || it.cycleWeek <= cycle.weeks })
-        require(holidays.map { it.id }.distinct().size == holidays.size)
-        require(exceptions.map { it.date }.distinct().size == exceptions.size)
-        require(exceptions.flatMap { it.sessions }.all { s -> subjects.any { it.id == s.subjectId } }) { "Unknown exception subject" }
+        val holidayIds = HashSet<String>(holidays.size * 2 + 1)
+        for (h in holidays) require(holidayIds.add(h.id))
+        val exceptionDates = HashSet<String>(exceptions.size * 2 + 1)
+        for (e in exceptions) require(exceptionDates.add(e.date))
+        for (e in exceptions) {
+            for (s in e.sessions) require(s.subjectId in subjectIds) { "Unknown exception subject" }
+        }
         require(schemaVersion == 3 || (cycle.weeks == 1 && holidays.isEmpty() && exceptions.isEmpty() && sessions.all { it.cycleWeek == null } && breaks.all { it.cycleWeek == null }))
     }
 }

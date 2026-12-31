@@ -37,71 +37,128 @@ object Progress {
         return attended * XP_PER_CHECK_IN + if (lessons.isNotEmpty() && attended == lessons.size) FULL_DAY_BONUS else 0
     }
 
+    private data class DayStats(val hasLessons: Boolean, val attended: Int, val baseXp: Int)
+
+    private fun resolveDayStats(
+        timetable: Timetable,
+        date: LocalDate,
+        dayCheckIns: List<CheckIn>?,
+        cachedLessonIds: Set<String>? = null,
+    ): DayStats {
+        if (cachedLessonIds != null) {
+            if (cachedLessonIds.isEmpty()) return DayStats(false, 0, 0)
+            if (dayCheckIns.isNullOrEmpty()) return DayStats(true, 0, 0)
+            val ids = HashSet<String>(dayCheckIns.size * 2)
+            for (checkIn in dayCheckIns) ids.add(checkIn.sessionId)
+            var attended = 0
+            for (id in cachedLessonIds) if (id in ids) attended++
+            val base = if (attended == 0) 0 else attended * XP_PER_CHECK_IN + if (attended == cachedLessonIds.size) FULL_DAY_BONUS else 0
+            return DayStats(true, attended, base)
+        }
+        val blocks = ScheduleResolver.resolve(timetable, date)
+        if (dayCheckIns.isNullOrEmpty()) {
+            for (block in blocks) {
+                if (block is ScheduleBlock.Lesson) return DayStats(true, 0, 0)
+            }
+            return DayStats(false, 0, 0)
+        }
+        val ids = HashSet<String>(dayCheckIns.size * 2)
+        for (checkIn in dayCheckIns) ids.add(checkIn.sessionId)
+        var lessonCount = 0
+        var attended = 0
+        for (block in blocks) {
+            if (block is ScheduleBlock.Lesson) {
+                lessonCount++
+                if (block.session.id in ids) attended++
+            }
+        }
+        val base = if (attended == 0) 0 else attended * XP_PER_CHECK_IN + if (lessonCount > 0 && attended == lessonCount) FULL_DAY_BONUS else 0
+        return DayStats(lessonCount > 0, attended, base)
+    }
+
+    private fun earliestCheckInDate(byDate: Map<String, List<CheckIn>>, endDate: LocalDate): LocalDate? {
+        val lowerBound = endDate.minusYears(MAX_LOOKBACK_YEARS)
+        var earliest: LocalDate? = null
+        for (key in byDate.keys) {
+            val parsed = runCatching { LocalDate.parse(key) }.getOrNull() ?: continue
+            if (!parsed.isBefore(lowerBound) && !parsed.isAfter(endDate)) {
+                if (earliest == null || parsed.isBefore(earliest)) earliest = parsed
+            }
+        }
+        return earliest
+    }
+
     fun summary(timetable: Timetable, today: LocalDate): Summary {
         val byDate = timetable.checkIns.groupBy { it.date }
-        val lowerBound = today.minusYears(MAX_LOOKBACK_YEARS)
-        val dates = byDate.keys
-            .mapNotNull { runCatching { LocalDate.parse(it) }.getOrNull() }
-            .filter { !it.isBefore(lowerBound) && !it.isAfter(today) }
-            .sorted()
-        val frozen = timetable.frozenDays.toSet()
-        val scheduledDay = { day: LocalDate -> day.toString() !in frozen && ScheduleResolver.resolve(timetable, day).any { it is ScheduleBlock.Lesson } }
-        fun attendedCount(day: LocalDate): Int {
-            val ids = byDate[day.toString()]?.mapTo(mutableSetOf()) { it.sessionId } ?: return 0
-            if (ids.isEmpty()) return 0
-            val lessons = ScheduleResolver.resolve(timetable, day).filterIsInstance<ScheduleBlock.Lesson>().map { it.session.id }
-            return lessons.count { it in ids }
-        }
-        // Walk forward once, tracking the streak going into each day, so each day's XP gets the bonus it earned then.
-        var xp = 0; var running = 0; var todayMultiplier = 1f; var xpToday = 0
-        if (dates.isNotEmpty()) {
-            var walk = dates.first()
+        val earliest = earliestCheckInDate(byDate, today)
+        var xp = 0
+        var running = 0
+        var todayMultiplier = 1f
+        var xpToday = 0
+        var checkedInToday = 0
+        var run = 0
+        var gap = 0
+        var best = 0
+
+        if (earliest != null) {
+            val frozen = timetable.frozenDays.toSet()
+            var walk: LocalDate = earliest
             while (!walk.isAfter(today)) {
-                if (scheduledDay(walk)) {
-                    val base = xpForDay(timetable, walk, byDate[walk.toString()].orEmpty())
-                    val multiplier = multiplierFor(running)
-                    if (walk == today) todayMultiplier = multiplier
-                    if (base > 0) {
-                        val earned = kotlin.math.round(base * multiplier).toInt()
-                        xp += earned; if (walk == today) xpToday = earned
-                        running++
-                    } else if (walk != today) { running = 0 } // A missed day resets the bonus.
+                val walkStr = walk.toString()
+                val dayCheckIns = byDate[walkStr]
+                if (walkStr in frozen) {
+                    if (walk == today) {
+                        checkedInToday = resolveDayStats(timetable, walk, dayCheckIns).attended
+                    }
+                } else {
+                    val stats = resolveDayStats(timetable, walk, dayCheckIns)
+                    if (walk == today) checkedInToday = stats.attended
+                    if (stats.hasLessons) {
+                        val multiplier = multiplierFor(running)
+                        if (walk == today) todayMultiplier = multiplier
+                        if (stats.baseXp > 0) {
+                            val earned = kotlin.math.round(stats.baseXp * multiplier).toInt()
+                            xp += earned
+                            if (walk == today) xpToday = earned
+                            running++
+                            run++
+                            gap = 0
+                            if (run > best) best = run
+                        } else if (walk != today) {
+                            running = 0
+                            gap++
+                            if (gap >= 2) {
+                                run = 0
+                                gap = 0
+                            }
+                        }
+                    }
                 }
                 walk = walk.plusDays(1)
             }
         }
+
         xp += timetable.bonusXp
-        var level = 1; var remaining = xp
-        while (remaining >= levelGoal(level)) { remaining -= levelGoal(level); level++ }
-        val scheduled = scheduledDay
-        val attended = { day: LocalDate -> attendedCount(day) > 0 }
-
-        // Current streak, walking back from today over scheduled days.
-        var streak = 0; var misses = 0; var paused = false; var day = today
-        val earliest = dates.firstOrNull() ?: today
-        while (!day.isBefore(earliest)) {
-            if (scheduled(day)) {
-                when {
-                    attended(day) -> { streak++; misses = 0 }
-                    day == today -> Unit
-                    else -> { misses++; if (streak == 0 && misses == 1) paused = true; if (misses >= 2) break }
-                }
-            }
-            day = day.minusDays(1)
+        var level = 1
+        var remaining = xp
+        while (remaining >= levelGoal(level)) {
+            remaining -= levelGoal(level)
+            level++
         }
-        if (streak == 0) paused = false
-
-        // Best streak, walking forward with the same rule.
-        var best = 0; var run = 0; var gap = 0; day = earliest
-        while (!day.isAfter(today)) {
-            if (scheduled(day)) {
-                if (attended(day)) { run++; gap = 0; best = maxOf(best, run) }
-                else if (day != today) { gap++; if (gap >= 2) { run = 0; gap = 0 } }
-            }
-            day = day.plusDays(1)
-        }
-        return Summary(xp, level, remaining, levelGoal(level), streak, maxOf(best, streak), paused,
-            attendedCount(today), xpToday, if (dates.isEmpty()) 1f else todayMultiplier)
+        val streak = run
+        val paused = streak > 0 && gap == 1
+        return Summary(
+            xp = xp,
+            level = level,
+            levelXp = remaining,
+            levelGoal = levelGoal(level),
+            streak = streak,
+            bestStreak = best,
+            paused = paused,
+            checkedInToday = checkedInToday,
+            xpToday = xpToday,
+            multiplier = if (earliest == null) 1f else todayMultiplier,
+        )
     }
 
     /** A finished week at a glance: check-ins out of scheduled sessions, XP earned, and the day with the most check-ins. */
@@ -109,9 +166,61 @@ object Progress {
 
     fun weekRecap(timetable: Timetable, monday: LocalDate): WeekRecap {
         val days = (0L..6L).map { monday.plusDays(it) }
-        val lessons = days.associateWith { day -> ScheduleResolver.resolve(timetable, day).filterIsInstance<ScheduleBlock.Lesson>().map { it.session.id }.toSet() }
-        val checked = days.associateWith { day -> timetable.checkIns.count { it.date == day.toString() && it.sessionId in lessons.getValue(day) } }
-        val xp = summary(timetable.copy(bonusXp = 0), days.last()).xp - summary(timetable.copy(bonusXp = 0), monday.minusDays(1)).xp
-        return WeekRecap(checked.values.sum(), lessons.values.sumOf { it.size }, xp, checked.filterValues { it > 0 }.maxByOrNull { it.value }?.key)
+        val sunday = days.last()
+        val dayBeforeMonday = monday.minusDays(1)
+        val byDate = timetable.checkIns.groupBy { it.date }
+        val weekLessons = HashMap<LocalDate, Set<String>>(14)
+
+        var attendedTotal = 0
+        var scheduledTotal = 0
+        var bestDay: LocalDate? = null
+        var bestDayCount = 0
+
+        for (day in days) {
+            val lessonIds = HashSet<String>()
+            for (block in ScheduleResolver.resolve(timetable, day)) {
+                if (block is ScheduleBlock.Lesson) lessonIds.add(block.session.id)
+            }
+            weekLessons[day] = lessonIds
+            scheduledTotal += lessonIds.size
+            val dayCheckIns = byDate[day.toString()]
+            if (!dayCheckIns.isNullOrEmpty()) {
+                val count = dayCheckIns.count { it.sessionId in lessonIds }
+                attendedTotal += count
+                if (count > bestDayCount) {
+                    bestDayCount = count
+                    bestDay = day
+                }
+            }
+        }
+
+        val earliest = earliestCheckInDate(byDate, sunday)
+        var weekXp = 0
+        if (earliest != null) {
+            val frozen = timetable.frozenDays.toSet()
+            var xp = 0
+            var xpBeforeWeek = 0
+            var running = 0
+            var walk: LocalDate = earliest
+            while (!walk.isAfter(sunday)) {
+                val walkStr = walk.toString()
+                if (walkStr !in frozen) {
+                    val stats = resolveDayStats(timetable, walk, byDate[walkStr], weekLessons[walk])
+                    if (stats.hasLessons) {
+                        val multiplier = multiplierFor(running)
+                        if (stats.baseXp > 0) {
+                            xp += kotlin.math.round(stats.baseXp * multiplier).toInt()
+                            running++
+                        } else if (walk != sunday) {
+                            running = 0
+                        }
+                    }
+                }
+                if (walk == dayBeforeMonday) xpBeforeWeek = xp
+                walk = walk.plusDays(1)
+            }
+            weekXp = xp - xpBeforeWeek
+        }
+        return WeekRecap(attendedTotal, scheduledTotal, weekXp, bestDay)
     }
 }

@@ -38,15 +38,27 @@ object SavedSpotsStore {
     private const val PREF = "saved_spots"
     private const val KEY = "spots_v1"
 
+    private data class CachedSpots(val rawJson: String, val spots: List<MapPlace>)
+
+    @Volatile
+    private var cache: CachedSpots? = null
+
     private fun prefs(context: Context) = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
 
     fun all(context: Context): List<MapPlace> {
         val raw = prefs(context).getString(KEY, null) ?: return emptyList()
-        return runCatching { json.decodeFromString<List<MapPlace>>(raw) }.getOrDefault(emptyList())
+        val cached = cache
+        if (cached != null && cached.rawJson == raw) return cached.spots
+        val decoded = runCatching { json.decodeFromString<List<MapPlace>>(raw) }.getOrDefault(emptyList())
+        cache = CachedSpots(raw, decoded)
+        return decoded
     }
 
     private fun save(context: Context, spots: List<MapPlace>) {
-        prefs(context).edit().putString(KEY, json.encodeToString(spots)).apply()
+        val snapshot = spots.toList()
+        val encoded = json.encodeToString(snapshot)
+        prefs(context).edit().putString(KEY, encoded).apply()
+        cache = CachedSpots(encoded, snapshot)
     }
 
     fun isSaved(context: Context, id: String): Boolean = all(context).any { it.id == id }

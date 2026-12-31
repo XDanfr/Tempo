@@ -124,7 +124,7 @@ fun ScheduleScreen(timetable: Timetable, now: LocalDateTime, date: LocalDate, se
             scaleX = 1f - .04f * hidden; scaleY = scaleX
         }) { ScheduleHeader(timetable, date, today, selectDate) }
         HorizontalPager(pager, Modifier.fillMaxSize(), beyondViewportPageCount = 1, key = { it }) { page ->
-            val pageDate = dateOf(page)
+            val pageDate = remember(anchor, page) { dateOf(page) }
             DayTimeline(timetable, pageDate, now, today, edit, { editFree(pageDate, it) }, editBreak, selectDate, { session, on -> checkIn(pageDate, session, on) }, people,
                 onTopChanged = { if (page == pager.settledPage) onTopChanged(it) })
         }
@@ -350,12 +350,29 @@ private fun DayTimeline(timetable: Timetable, date: LocalDate, now: LocalDateTim
     checkIn: (Session, Boolean) -> Unit, people: List<Pair<String, Timetable>>,
     onTopChanged: (Boolean) -> Unit) {
     val blocks = remember(timetable, date) { ScheduleResolver.resolve(timetable, date) }
-    val lessons = blocks.filterIsInstance<ScheduleBlock.Lesson>()
+    val lessons = remember(blocks) { blocks.filterIsInstance<ScheduleBlock.Lesson>() }
+    val dateStr = remember(date) { date.toString() }
+    val checkedSessionIds = remember(timetable.checkIns, dateStr) {
+        if (timetable.checkIns.isEmpty()) emptySet()
+        else timetable.checkIns.filter { it.date == dateStr }.mapTo(HashSet()) { it.sessionId }
+    }
     val isToday = date == today
+    val isPastDay = date < today
+    val isCheckableDate = remember(date, today) { !date.isAfter(today) && date.isAfter(today.minusDays(3)) }
+    val checkInEnabled = timetable.progress == ProgressMode.STREAKS && isCheckableDate
     val minute = now.hour * 60 + now.minute
     val conflicts = remember(timetable, date) { ScheduleResolver.blockConflicts(ScheduleResolver.resolvedTemplate(timetable, date), date.dayOfWeek.value).isNotEmpty() }
     val shared = remember(timetable, people, date) { if (people.isEmpty()) emptyList() else sharedFrees(timetable, people, date) }
     val together = remember(timetable, people, date) { if (people.isEmpty()) emptyMap() else cc.xdan.tempo.schedule.sharedLessons(timetable, people, date) }
+    val alsoFreeByKey: Map<String, List<String>> = remember(blocks, shared, together) {
+        if (shared.isEmpty() && together.isEmpty()) emptyMap()
+        else blocks.associate { block ->
+            blockKey(block) to when (block) {
+                is ScheduleBlock.Lesson -> together[block.session.id].orEmpty()
+                else -> if (shared.isEmpty()) emptyList() else shared.filter { it.time.start < block.time.end && it.time.end > block.time.start }.flatMap { it.people }.distinct()
+            }
+        }
+    }
     val list = rememberLazyListState()
     val streakBonus = remember(timetable, today) { if (timetable.progress == ProgressMode.STREAKS) Progress.summary(timetable, today).multiplier else 1f }
     val latestTop by rememberUpdatedState(onTopChanged)
@@ -378,16 +395,16 @@ private fun DayTimeline(timetable: Timetable, date: LocalDate, now: LocalDateTim
         val afterDay = isToday && blocks.isNotEmpty() && minute >= blocks.last().time.end
         if (beforeDay) item(key = "now-line-start") { NowLine(minute) }
         items(blocks, key = { blockKey(it) }) { block ->
-            val past = date < today || (isToday && block.time.end <= minute)
+            val key = blockKey(block)
+            val past = isPastDay || (isToday && block.time.end <= minute)
             val current = isToday && minute >= block.time.start && minute < block.time.end
             val progress = if (current) (minute - block.time.start).toFloat() / block.time.minutes else 0f
             // Check-ins: only with streaks on, for lessons that have started, today or in the last two days.
-            val checkable = timetable.progress == ProgressMode.STREAKS && block is ScheduleBlock.Lesson && !date.isAfter(today) &&
-                date.isAfter(today.minusDays(3)) && (date < today || block.time.start <= minute)
-            val checked = block is ScheduleBlock.Lesson && timetable.checkIns.any { it.date == date.toString() && it.sessionId == block.session.id }
+            val checkable = checkInEnabled && block is ScheduleBlock.Lesson && (isPastDay || block.time.start <= minute)
+            val checked = block is ScheduleBlock.Lesson && block.session.id in checkedSessionIds
             TimelineRow(block, timetable.appearance, past, current, progress, Modifier.animateItem(
                 fadeInSpec = TempoMotion.effects(), placementSpec = TempoMotion.spatial(), fadeOutSpec = TempoMotion.exit()),
-                edit, editFree, editBreak, if (checkable) checked else null, alsoFree = if (block is ScheduleBlock.Lesson) together[block.session.id].orEmpty() else shared.filter { it.time.start < block.time.end && it.time.end > block.time.start }.flatMap { it.people }.distinct(), toggleCheckIn = { on -> (block as? ScheduleBlock.Lesson)?.let { checkIn(it.session, on) } })
+                edit, editFree, editBreak, if (checkable) checked else null, alsoFree = alsoFreeByKey[key].orEmpty(), toggleCheckIn = { on -> (block as? ScheduleBlock.Lesson)?.let { checkIn(it.session, on) } })
         }
         if (afterDay) item(key = "now-line-end") { NowLine(minute) }
     }
@@ -405,11 +422,16 @@ private fun blockKey(block: ScheduleBlock) = when (block) {
 
 @Composable
 private fun DaySummary(timetable: Timetable, date: LocalDate, lessons: List<ScheduleBlock.Lesson>, sharedCount: Int = 0) {
-    val minutes = lessons.sumOf { it.time.minutes }
-    val exception = timetable.exceptions.firstOrNull { it.date == date.toString() }
-    val holiday = if (exception == null) timetable.holidays.firstOrNull {
-        !date.isBefore(LocalDate.parse(it.startDate)) && !date.isAfter(LocalDate.parse(it.endDate))
-    } else null
+    val minutes = remember(lessons) { lessons.sumOf { it.time.minutes } }
+    val exception = remember(timetable.exceptions, date) {
+        val dateStr = date.toString()
+        timetable.exceptions.firstOrNull { it.date == dateStr }
+    }
+    val holiday = remember(timetable.holidays, date, exception) {
+        if (exception == null) timetable.holidays.firstOrNull {
+            !date.isBefore(LocalDate.parse(it.startDate)) && !date.isAfter(LocalDate.parse(it.endDate))
+        } else null
+    }
     if (lessons.isEmpty() && timetable.cycle.weeks <= 1 && exception == null && holiday == null && sharedCount == 0) return
     FlowRow(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
@@ -451,7 +473,10 @@ fun durationLabel(minutes: Int): String = when {
 
 @Composable
 private fun EmptyDay(timetable: Timetable, date: LocalDate) {
-    val closed = timetable.exceptions.firstOrNull { it.date == date.toString() }?.closed == true
+    val closed = remember(timetable.exceptions, date) {
+        val dateStr = date.toString()
+        timetable.exceptions.firstOrNull { it.date == dateStr }?.closed == true
+    }
     val owner = timetable.person?.ifBlank { null }
     val title = when {
         owner != null && closed -> stringResource(R.string.ah_person_is_off, owner)
@@ -752,7 +777,8 @@ internal fun NowCard(timetable: Timetable, blocks: List<ScheduleBlock>, date: Lo
     if (clock.toLocalDate() != date) return
     val seconds = clock.toLocalTime().toSecondOfDay()
     val minute = seconds / 60
-    val lessons = blocks.filterIsInstance<ScheduleBlock.Lesson>()
+    val lessons = remember(blocks) { blocks.filterIsInstance<ScheduleBlock.Lesson>() }
+    val finishedAt = remember(lessons) { lessons.maxOfOrNull { it.time.end } ?: 0 }
     val currentBlock = ScheduleResolver.current(blocks, minute)
     val next = ScheduleResolver.nextLesson(blocks, minute)
     val nextDay = remember(timetable, date) { firstLessonAfter(timetable, date) }
@@ -762,7 +788,7 @@ internal fun NowCard(timetable: Timetable, blocks: List<ScheduleBlock>, date: Lo
         // Free time or a break after the last session means the day is done, not "free".
         currentBlock is ScheduleBlock.Lesson || (currentBlock != null && next != null) -> NowState.During(currentBlock, next)
         next != null -> NowState.Upcoming(next)
-        else -> NowState.Done(date, lessons.maxOf { it.time.end }, nextDay)
+        else -> NowState.Done(date, finishedAt, nextDay)
     }
     val colour = when (state) {
         is NowState.During -> when (val b = state.block) { is ScheduleBlock.Lesson -> Color(b.subject.colour); is ScheduleBlock.Break -> breakColour(b.scheduled.kind); else -> null }
@@ -781,8 +807,6 @@ internal fun NowCard(timetable: Timetable, blocks: List<ScheduleBlock>, date: Lo
         is NowState.Done -> state.nextDay?.let { (day, _) -> { selectDate(day) } }
         is NowState.Nothing -> ({ selectDate(state.nextDay.first) })
     }
-    val confettiColours = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.secondary) +
-        lessons.map { Color(it.subject.colour) }.distinct()
     val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     val duringCurrent = (state as? NowState.During)?.block
     val duringProgress = if (duringCurrent != null && duringCurrent.time.minutes > 0) {
@@ -807,7 +831,15 @@ internal fun NowCard(timetable: Timetable, blocks: List<ScheduleBlock>, date: Lo
             ambientSway = true,
             modifier = Modifier.align(Alignment.TopEnd).offset(x = 34.dp, y = (-30).dp),
         )
-        if (state is NowState.Done && timetable.progress != ProgressMode.OFF) DayCompleteConfetti(date, confettiColours, Modifier.matchParentSize())
+        if (state is NowState.Done && timetable.progress != ProgressMode.OFF) {
+            val primary = MaterialTheme.colorScheme.primary
+            val tertiary = MaterialTheme.colorScheme.tertiary
+            val secondary = MaterialTheme.colorScheme.secondary
+            val confettiColours = remember(primary, tertiary, secondary, lessons) {
+                listOf(primary, tertiary, secondary) + lessons.map { Color(it.subject.colour) }.distinct()
+            }
+            DayCompleteConfetti(date, confettiColours, Modifier.matchParentSize())
+        }
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 AnimatedContent(state::class to nowTitle(state), label = "now title", transitionSpec = {
@@ -822,16 +854,25 @@ internal fun NowCard(timetable: Timetable, blocks: List<ScheduleBlock>, date: Lo
                     Text(it, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium), color = content.copy(alpha = 0.90f))
                 }
                 // "Alex is free too": the social moment, only while you're actually free.
-                if (state is NowState.During && state.block is ScheduleBlock.Free) shared.filter { minute >= it.time.start && minute < it.time.end }
-                    .flatMap { s -> s.people.map { it to s.time.end } }.distinctBy { it.first }.takeIf { it.isNotEmpty() }?.let { free ->
+                if (state is NowState.During && state.block is ScheduleBlock.Free) {
+                    val freeNow = remember(shared, minute) {
+                        if (shared.isEmpty()) null
+                        else shared.filter { minute >= it.time.start && minute < it.time.end }
+                            .flatMap { s -> s.people.map { it to s.time.end } }
+                            .distinctBy { it.first }
+                            .takeIf { it.isNotEmpty() }
+                            ?.let { list -> list.map { it.first } to list.minOf { it.second } }
+                    }
+                    freeNow?.let { (names, minEnd) ->
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            PeopleFree(free.map { it.first }, showText = false)
+                            PeopleFree(names, showText = false)
                             Text(
-                                if (free.size == 1) stringResource(R.string.ah_free_too_one, localizedPeopleList(free.map { it.first }), minuteLabel(free.minOf { it.second }))
-                                else stringResource(R.string.ah_free_too_many, localizedPeopleList(free.map { it.first }), minuteLabel(free.minOf { it.second })),
+                                if (names.size == 1) stringResource(R.string.ah_free_too_one, localizedPeopleList(names), minuteLabel(minEnd))
+                                else stringResource(R.string.ah_free_too_many, localizedPeopleList(names), minuteLabel(minEnd)),
                                 style = MaterialTheme.typography.titleSmall)
                         }
                     }
+                }
                 nowFollowing(state)?.let {
                     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = content.copy(alpha = .2f))
                     Text(it, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -975,7 +1016,7 @@ internal fun DayCompleteConfetti(date: LocalDate, colours: List<Color>, modifier
     val haptics = rememberTempoHaptics()
     val shapes = listOf(MaterialShapes.Cookie4Sided, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny,
         MaterialShapes.Pill, MaterialShapes.Circle, MaterialShapes.Triangle, MaterialShapes.Gem).map { it.toShape() }
-    val pieces = remember {
+    val pieces = remember(date) {
         val random = kotlin.random.Random(date.toEpochDay())
         List(46) {
             // Mostly up and to the left, away from the badge on the right edge.
@@ -993,26 +1034,31 @@ internal fun DayCompleteConfetti(date: LocalDate, colours: List<Color>, modifier
     }
     val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val outlines = remember(pieces, layoutDirection, density) {
+        pieces.map { piece ->
+            val side = with(density) { piece.size.dp.toPx() }
+            piece.shape.createOutline(Size(side, side), layoutDirection, density)
+        }
+    }
     androidx.compose.foundation.Canvas(modifier) {
         val t = progress.value
         if (t <= 0f || t >= 1f) return@Canvas
         // Burst origin: the completion badge, centred vertically near the right edge.
         val origin = Offset(size.width - 62.dp.toPx(), size.height / 2f)
         val reach = size.width * .9f
-        pieces.forEach { piece ->
+        pieces.forEachIndexed { index, piece ->
             val local = ((t - piece.delay) / (1f - piece.delay)).coerceIn(0f, 1f)
-            if (local <= 0f) return@forEach
+            if (local <= 0f) return@forEachIndexed
             // Fast launch that eases out, then gravity takes over.
             val travel = reach * piece.speed * (1f - (1f - local) * (1f - local))
             val x = origin.x + kotlin.math.cos(piece.angle) * travel
             val y = origin.y - kotlin.math.sin(piece.angle) * travel * .9f + 210.dp.toPx() * local * local
             val alpha = if (local > .7f) (1f - local) / .3f else 1f
             val side = piece.size.dp.toPx()
-            val outline = piece.shape.createOutline(Size(side, side), layoutDirection, density)
             drawContext.canvas.save()
             drawContext.transform.translate(x - side / 2, y - side / 2)
             drawContext.transform.rotate(piece.spin * local, Offset(side / 2, side / 2))
-            drawOutline(outline, piece.colour, alpha = alpha.coerceIn(0f, 1f))
+            drawOutline(outlines[index], piece.colour, alpha = alpha.coerceIn(0f, 1f))
             drawContext.canvas.restore()
         }
     }

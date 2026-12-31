@@ -49,36 +49,74 @@ object AccountStore {
     private const val ENC_SESSION = "enc_session"
     private const val ENC_VAULT_KEY = "enc_vaultKey"
     private const val ROTATED_AT = "sessionRotatedAt"
+
+    private class CachedAccount(
+        val accountId: String,
+        val rawSession: String?,
+        val rawVaultKey: String?,
+        val signedIn: SignedIn?,
+    )
+
+    @Volatile
+    private var cached: CachedAccount? = null
+
     private fun prefs(context: Context) = context.getSharedPreferences("account", Context.MODE_PRIVATE)
     fun current(context: Context): SignedIn? = prefs(context).let { p ->
-        val id = p.getString("accountId", null) ?: return null
-        val session = SecretPrefs.getOrMigrate(p, ENC_SESSION, "session") ?: return null
-        val vaultKey = SecretPrefs.getOrMigrate(p, ENC_VAULT_KEY, "vaultKey")
-        SignedIn(id, session, vaultKey)
+        val id = p.getString("accountId", null) ?: run {
+            cached = null
+            return null
+        }
+        val rawSession = p.getString(ENC_SESSION, null)
+        val rawVaultKey = p.getString(ENC_VAULT_KEY, null)
+        if (!p.contains("session") && !p.contains("vaultKey")) {
+            cached?.let { entry ->
+                if (entry.accountId == id && entry.rawSession == rawSession && entry.rawVaultKey == rawVaultKey) {
+                    return entry.signedIn
+                }
+            }
+        }
+        val session = SecretPrefs.getOrMigrate(p, ENC_SESSION, "session")
+        val vaultKey = if (session != null) SecretPrefs.getOrMigrate(p, ENC_VAULT_KEY, "vaultKey") else null
+        val signedIn = session?.let { SignedIn(id, it, vaultKey) }
+        val finalRawSession = p.getString(ENC_SESSION, null)
+        val finalRawVaultKey = if (session != null) p.getString(ENC_VAULT_KEY, null) else rawVaultKey
+        cached = CachedAccount(id, finalRawSession, finalRawVaultKey, signedIn)
+        signedIn
     }
     fun save(context: Context, account: SignedIn) {
-        prefs(context).edit().apply {
+        val p = prefs(context)
+        val sealedSession = SecretPrefs.seal(ENC_SESSION, account.session)
+        val sealedVaultKey = account.vaultKey?.let { SecretPrefs.seal(ENC_VAULT_KEY, it) }
+        p.edit().apply {
             putString("accountId", account.accountId)
-            SecretPrefs.putSealed(this, ENC_SESSION, account.session, "session")
-            SecretPrefs.putSealed(this, ENC_VAULT_KEY, account.vaultKey, "vaultKey")
-            if (!prefs(context).contains(ROTATED_AT)) putLong(ROTATED_AT, System.currentTimeMillis())
+            putString(ENC_SESSION, sealedSession)
+            remove("session")
+            if (sealedVaultKey == null) remove(ENC_VAULT_KEY) else putString(ENC_VAULT_KEY, sealedVaultKey)
+            remove("vaultKey")
+            if (!p.contains(ROTATED_AT)) putLong(ROTATED_AT, System.currentTimeMillis())
             remove("profileKey")
         }.apply()
+        cached = CachedAccount(account.accountId, sealedSession, sealedVaultKey, account)
         ShareClient.session = account.session
         FriendNotifications.ensureScheduled(context)
     }
     fun sessionRotatedAt(context: Context): Long = prefs(context).getLong(ROTATED_AT, 0L)
     fun updateSession(context: Context, newSession: String) {
         val current = current(context) ?: return
-        prefs(context).edit().apply {
-            SecretPrefs.putSealed(this, ENC_SESSION, newSession, "session")
+        val sealedSession = SecretPrefs.seal(ENC_SESSION, newSession)
+        val p = prefs(context)
+        p.edit().apply {
+            putString(ENC_SESSION, sealedSession)
+            remove("session")
             putLong(ROTATED_AT, System.currentTimeMillis())
         }.apply()
+        val updated = current.copy(session = newSession)
+        cached = CachedAccount(updated.accountId, sealedSession, p.getString(ENC_VAULT_KEY, null), updated)
         ShareClient.session = newSession
-        val _unused = current
     }
     fun clear(context: Context) {
         val accountId = prefs(context).getString("accountId", null)
+        cached = null
         prefs(context).edit().clear().apply(); ShareClient.session = null
         SocialCache.clear()
         if (accountId != null) {

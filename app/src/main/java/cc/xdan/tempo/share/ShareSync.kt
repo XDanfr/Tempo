@@ -71,25 +71,33 @@ object ShareSync {
     suspend fun pullFollowed(context: Context, repository: TimetableRepository): List<String> {
         if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return emptyList()
         val removed = mutableListOf<String>()
-        ShareStore.followed(context).forEach { (timetableId, followed) ->
-            val local = repository.collection.first().timetables.firstOrNull { it.id == timetableId }
+        val followedEntries = ShareStore.followed(context)
+        if (followedEntries.isEmpty()) return emptyList()
+        var collection = repository.collection.first()
+        followedEntries.forEach { (timetableId, followed) ->
+            val local = collection.timetables.firstOrNull { it.id == timetableId }
             if (local == null) { ShareStore.unfollow(context, timetableId); return@forEach }
             try {
                 val (rev, data) = ShareClient.fetchIfChanged(followed.link.id, followed.rev) ?: return@forEach
                 val shared = ShareCrypto.decrypt(data, followed.link.key)
-                repository.updateCollection { collection ->
-                    collection.update(timetableId) { old ->
+                var nextCollection = collection
+                repository.updateCollection { current ->
+                    current.update(timetableId) { old ->
                         // Their schedule, your labels: keep the person's name and the local name you see.
                         shared.timetable.copy(onboarded = true, person = old.person ?: shared.sharer.ifBlank { null }, name = old.name)
-                    }
+                    }.also { nextCollection = it }
                 }
+                collection = nextCollection
                 ShareStore.follow(context, timetableId, followed.link, rev)
             } catch (e: ShareException) {
                 if (e.gone) {
                     removed += local.timetable.person ?: local.timetable.name
-                    repository.updateCollection { collection ->
-                        if (collection.timetables.size > 1) collection.remove(timetableId) else collection
+                    var nextCollection = collection
+                    repository.updateCollection { current ->
+                        (if (current.timetables.size > 1) current.remove(timetableId) else current)
+                            .also { nextCollection = it }
                     }
+                    collection = nextCollection
                     ShareStore.unfollow(context, timetableId)
                 }
             } catch (e: IllegalArgumentException) { /* Damaged or wrong key: leave the copy as it is. */ }

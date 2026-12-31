@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PointF
+import android.util.LruCache
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,9 +43,12 @@ private const val PLACES_SOURCE_ID = "tempo-places"
 private const val PLACES_LAYER_ID = "tempo-places-layer"
 private const val PIN_IMAGE_ID = "tempo-pin"
 
+private val pinBitmapCache = LruCache<Int, Bitmap>(8)
+
 /** Draws the lime pin used for places. Swap the colour for your Forest
  *  lime token from the design system when integrating. */
 private fun drawPinBitmap(pinColor: Int): Bitmap {
+    pinBitmapCache.get(pinColor)?.let { return it }
     val size = 96
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -63,6 +67,7 @@ private fun drawPinBitmap(pinColor: Int): Bitmap {
     canvas.drawPath(point, paint)
     paint.color = Color.WHITE
     canvas.drawCircle(48f, 40f, 11f, paint)
+    pinBitmapCache.put(pinColor, bitmap)
     return bitmap
 }
 
@@ -120,6 +125,13 @@ fun TempoMapView(
     var mapView by remember { mutableStateOf<MapView?>(null) }
     var hasAnimatedInitialCamera by remember { mutableStateOf(false) }
 
+    fun destroyMapView() {
+        val view = mapView ?: return
+        mapView = null
+        map = null
+        view.onDestroy()
+    }
+
     // Forward the lifecycle to the MapView, the way MapLibre requires.
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -128,14 +140,14 @@ fun TempoMapView(
                 Lifecycle.Event.ON_RESUME -> mapView?.onResume()
                 Lifecycle.Event.ON_PAUSE -> mapView?.onPause()
                 Lifecycle.Event.ON_STOP -> mapView?.onStop()
-                Lifecycle.Event.ON_DESTROY -> mapView?.onDestroy()
+                Lifecycle.Event.ON_DESTROY -> destroyMapView()
                 else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            mapView?.onDestroy()
+            destroyMapView()
         }
     }
 
@@ -147,6 +159,7 @@ fun TempoMapView(
                 mapView = view
                 view.onCreate(null)
                 view.getMapAsync { readyMap ->
+                    if (mapView !== view) return@getMapAsync
                     map = readyMap
                     readyMap.addOnMapClickListener { latLng ->
                         // Did the tap land on a pin? Query the places layer

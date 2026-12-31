@@ -128,12 +128,33 @@ object Achievements {
     }
 }
 
+private val achievementBadgeShapes: List<androidx.compose.ui.graphics.Shape> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    listOf(
+        CachedExpressiveShapes.Cookie9Sided,
+        CachedExpressiveShapes.Clover4Leaf,
+        CachedExpressiveShapes.Sunny,
+        CachedExpressiveShapes.Cookie6Sided,
+        CachedExpressiveShapes.Gem,
+        CachedExpressiveShapes.Flower,
+    )
+}
+
+private val confettiShapes: List<androidx.compose.ui.graphics.Shape> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    listOf(
+        CachedExpressiveShapes.Cookie4Sided,
+        CachedExpressiveShapes.Clover4Leaf,
+        CachedExpressiveShapes.Sunny,
+        CachedExpressiveShapes.Pill,
+        CachedExpressiveShapes.Circle,
+        CachedExpressiveShapes.Gem,
+    )
+}
+
 /** A badge in a Material shape; locked badges are muted with a lock. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun AchievementBadge(achievement: Achievement, unlocked: Boolean, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 56.dp) {
-    val shapes = listOf(MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Cookie6Sided, MaterialShapes.Gem, MaterialShapes.Flower)
-    val shape = shapes[achievement.ordinal % shapes.size].toShape()
+    val shape = achievementBadgeShapes[achievement.ordinal % achievementBadgeShapes.size]
     val colour = if (unlocked) personColour(achievement.name) else MaterialTheme.colorScheme.surfaceContainerHighest
     Box(modifier.size(size).clip(shape).background(colour), contentAlignment = Alignment.Center) {
         Icon(if (unlocked) achievement.icon else Icons.Outlined.Lock, null, Modifier.size(size * .42f),
@@ -205,7 +226,9 @@ fun AchievementNotices(queue: List<Celebration>, consumed: () -> Unit, modifier:
         exit = slideOutVertically(TempoMotion.slide) { -it * 2 } + fadeOut(TempoMotion.exit())) {
         val shown = current ?: return@AnimatedVisibility
         val scheme = MaterialTheme.colorScheme
-        val confetti = listOf(scheme.primary, scheme.secondary, scheme.tertiary, scheme.inversePrimary, scheme.tertiaryContainer, scheme.secondaryContainer)
+        val confetti = remember(scheme) {
+            listOf(scheme.primary, scheme.secondary, scheme.tertiary, scheme.inversePrimary, scheme.tertiaryContainer, scheme.secondaryContainer)
+        }
         val dismissLabel = stringResource(R.string.ap_common_dismiss)
         val swipe = Modifier
             .graphicsLayer { translationY = drag.value; alpha = 1f - (-drag.value / 400f).coerceIn(0f, .6f) }
@@ -255,7 +278,7 @@ fun AchievementNotices(queue: List<Celebration>, consumed: () -> Unit, modifier:
                     Column(Modifier.padding(horizontal = 32.dp, vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(contentAlignment = Alignment.Center, modifier = Modifier.size(88.dp).graphicsLayer { scaleX = pulse; scaleY = pulse }) {
-                            Box(Modifier.matchParentSize().graphicsLayer { rotationZ = angle }.clip(MaterialShapes.Sunny.toShape()).background(scheme.tertiary))
+                            Box(Modifier.matchParentSize().graphicsLayer { rotationZ = angle }.clip(CachedExpressiveShapes.Sunny).background(scheme.tertiary))
                             Text(shown.level.toString(), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Black, color = scheme.onTertiary)
                         }
                         Text(stringResource(R.string.ap_level_up_title), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -337,8 +360,7 @@ fun FallingConfetti(colours: List<androidx.compose.ui.graphics.Color>, modifier:
     val context = LocalContext.current
     val animationsOn = remember { android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
     if (!animationsOn) return
-    val shapes = listOf(MaterialShapes.Cookie4Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Pill, MaterialShapes.Circle, MaterialShapes.Gem).map { it.toShape() }
-    val pieces = remember {
+    val pieces = remember(count, colours.size) {
         val random = kotlin.random.Random(System.nanoTime())
         List(count) { index ->
             // A real mix of sizes: mostly small pieces, some medium, and a few big shapes that spin and sink slowly.
@@ -347,19 +369,27 @@ fun FallingConfetti(colours: List<androidx.compose.ui.graphics.Color>, modifier:
             val size = when { big -> 26f + random.nextFloat() * 18f; medium -> 11f + random.nextFloat() * 6f; else -> 4f + random.nextFloat() * 5f }
             val speed = if (big) 0.4f + random.nextFloat() * 0.2f else 0.6f + random.nextFloat() * 0.9f
             val spin = (random.nextFloat() - .5f) * (if (big) 200f else 620f)
-            listOf(random.nextFloat(), 0f, size, spin, random.nextFloat() * .55f, random.nextInt(shapes.size).toFloat(),
-                random.nextInt(colours.size).toFloat(), if (big) 1f else 0f, speed)
+            floatArrayOf(
+                random.nextFloat(), 0f, size, spin, random.nextFloat() * .55f, random.nextInt(confettiShapes.size).toFloat(),
+                random.nextInt(colours.size).toFloat(), if (big) 1f else 0f, speed,
+            )
         }
     }
     // Pieces are released over the first part, each falls at its own speed, and the animation lasts
     // exactly until the slowest piece has left the bottom, so nothing vanishes mid-air.
     val releaseMillis = durationMillis * .5f
     val baseFallMillis = durationMillis * .5f
-    val totalMillis = remember(pieces) { pieces.maxOf { it[4] * releaseMillis / .55f + baseFallMillis / it[8] } }
+    val totalMillis = remember(pieces, releaseMillis, baseFallMillis) { pieces.maxOf { it[4] * releaseMillis / .55f + baseFallMillis / it[8] } }
     val progress = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) { progress.animateTo(1f, androidx.compose.animation.core.tween(totalMillis.toInt(), easing = androidx.compose.animation.core.LinearEasing)) }
     val layout = androidx.compose.ui.platform.LocalLayoutDirection.current
     val density = androidx.compose.ui.platform.LocalDensity.current
+    val outlines = remember(pieces, layout, density) {
+        pieces.map { piece ->
+            val side = with(density) { piece[2].dp.toPx() }
+            confettiShapes[piece[5].toInt()].createOutline(androidx.compose.ui.geometry.Size(side, side), layout, density)
+        }
+    }
     androidx.compose.foundation.Canvas(modifier) {
         val elapsed = progress.value * totalMillis
         if (progress.value <= 0f || progress.value >= 1f) return@Canvas
@@ -368,15 +398,15 @@ fun FallingConfetti(colours: List<androidx.compose.ui.graphics.Color>, modifier:
             addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, androidx.compose.ui.geometry.CornerRadius(corner?.toPx() ?: (size.height / 2))))
         }
         clipPath(pill) {
-            pieces.forEach { piece ->
+            pieces.forEachIndexed { index, piece ->
                 val start = piece[4] * releaseMillis / .55f
                 val local = ((elapsed - start) / (baseFallMillis / piece[8])).coerceIn(0f, 1f)
-                if (local <= 0f || local >= 1f) return@forEach
+                if (local <= 0f || local >= 1f) return@forEachIndexed
                 val side = piece[2].dp.toPx()
                 // Straight down, easing in like gravity, from above the top edge to below the bottom.
                 val px = size.width * piece[0]
                 val py = -side + (size.height + side * 2) * (local * (0.35f + 0.65f * local))
-                val outline = shapes[piece[5].toInt()].createOutline(androidx.compose.ui.geometry.Size(side, side), layout, density)
+                val outline = outlines[index]
                 drawContext.canvas.save()
                 drawContext.transform.translate(px - side / 2, py)
                 drawContext.transform.rotate(piece[3] * local, androidx.compose.ui.geometry.Offset(side / 2, side / 2))

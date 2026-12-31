@@ -10,15 +10,25 @@ object TimetableCollectionCodec {
     fun decode(text: String): TimetableCollection {
         val root = json.parseToJsonElement(text).jsonObject
         return if (root["format"] == null) {
-            TimetableCollection(timetables = listOf(SavedTimetable("local", TimetableCodec.decode(text))))
+            TimetableCollection(timetables = listOf(SavedTimetable("local", TimetableCodec.decodeElement(root))))
         } else {
             require(root["format"]?.jsonPrimitive?.content == "cc.xdan.tempo.library") { "Unsupported saved format" }
-            val migrated = JsonObject(root.toMutableMap().apply {
-                this["timetables"] = JsonArray(root.getValue("timetables").jsonArray.map { entry ->
-                    JsonObject(entry.jsonObject.toMutableMap().apply {
-                        this["timetable"] = json.parseToJsonElement(TimetableCodec.encode(TimetableCodec.decode(getValue("timetable").toString())))
-                    })
-                })
+            val originalArray = root.getValue("timetables").jsonArray
+            var changed = false
+            val migratedArray = ArrayList<JsonElement>(originalArray.size)
+            for (entry in originalArray) {
+                val entryObj = entry.jsonObject
+                val timetableObj = entryObj.getValue("timetable").jsonObject
+                val migratedTimetable = TimetableCodec.migrateElement(timetableObj)
+                if (migratedTimetable === timetableObj) {
+                    migratedArray.add(entryObj)
+                } else {
+                    changed = true
+                    migratedArray.add(JsonObject(entryObj.toMutableMap().apply { this["timetable"] = migratedTimetable }))
+                }
+            }
+            val migrated = if (!changed) root else JsonObject(root.toMutableMap().apply {
+                this["timetables"] = JsonArray(migratedArray)
             })
             json.decodeFromJsonElement<TimetableCollection>(migrated)
         }

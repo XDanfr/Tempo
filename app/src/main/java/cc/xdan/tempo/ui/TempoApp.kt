@@ -40,6 +40,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
@@ -652,8 +653,9 @@ fun TempoApp(
                     ?.let { cc.xdan.tempo.account.Accounts.publishIdentity(it, shareContext) }
                 runCatching { cc.xdan.tempo.account.CloudSync.sync(shareContext) }
             }
-            LaunchedEffect(state.collection, showcaseActive) {
-                if (showcaseActive || state.collection == null) return@LaunchedEffect
+            val cloudSyncKey = state.collection?.let { it.copy(activeId = it.timetables.first().id) }
+            LaunchedEffect(cloudSyncKey, showcaseActive) {
+                if (showcaseActive || cloudSyncKey == null) return@LaunchedEffect
                 delay(15_000); runCatching { cc.xdan.tempo.account.CloudSync.sync(shareContext) }
             }
             // Sync shared timetables: on open, and shortly after your edits settle.
@@ -784,7 +786,7 @@ internal fun TimetableChip(name: String, open: () -> Unit) {
             Box(
                 Modifier
                     .size(26.dp)
-                    .clip(if (expressive) MaterialShapes.Cookie6Sided.toShape() else CircleShape)
+                    .clip(if (expressive) CachedExpressiveShapes.Cookie6Sided else CircleShape)
                     .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
@@ -894,32 +896,27 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
         }
     }
 
-    val pillColor by animateColorAsState(
+    val pillColorState = animateColorAsState(
         targetValue = if (isScrubbing) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer,
         animationSpec = TempoMotion.effects(),
         label = "pillColor",
     )
-    val baseScaleX by animateFloatAsState(
+    val baseScaleXState = animateFloatAsState(
         targetValue = if (isScrubbing) 1.03f else 1f,
         animationSpec = TempoMotion.fastSpatial(feel),
         label = "pillBaseScaleX",
     )
-    val baseScaleY by animateFloatAsState(
+    val baseScaleYState = animateFloatAsState(
         targetValue = if (isScrubbing) 1.10f else 1f,
         animationSpec = TempoMotion.fastSpatial(feel),
         label = "pillBaseScaleY",
     )
-    val pillElevation by animateDpAsState(
+    val pillElevationState = animateDpAsState(
         targetValue = if (isScrubbing) 8.dp else 0.dp,
         animationSpec = TempoMotion.fastSpatial(feel),
         label = "pillElevation",
     )
-
-    val pulse = snapPulse.value
-    val morph = (abs(pulse) + if (isScrubbing) 0.4f else 0f).coerceIn(0f, 1f)
-    val pillCorner = (29f - 9f * morph).dp
-    val pillScaleX = (baseScaleX + 0.08f * pulse).coerceIn(0.92f, 1.14f)
-    val pillScaleY = (baseScaleY - 0.09f * pulse).coerceIn(0.88f, 1.16f)
+    val currentIsScrubbing = rememberUpdatedState(isScrubbing)
 
     Box(
         modifier
@@ -953,7 +950,7 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                 val maxOffPx = (totalWidthPx - slotWidthPx).coerceAtLeast(0f)
                 val targetOffsetPx = (slotWidthPx * selectedIndex + if (isScrubbing) fingerLeanPx else 0f)
                     .coerceIn(0f, maxOffPx)
-                val animatedOffsetPx by animateFloatAsState(
+                val animatedOffsetPxState = animateFloatAsState(
                     targetValue = targetOffsetPx,
                     animationSpec = spring(dampingRatio = 0.78f, stiffness = 480f),
                     label = "pillOffsetPx",
@@ -975,19 +972,25 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                 }
 
                 // Opaque M3 Expressive pill: magnetically snaps to each tab with squash-and-stretch + corner morph.
-                Surface(
-                    shape = RoundedCornerShape(pillCorner),
-                    color = pillColor,
-                    shadowElevation = pillElevation,
+                // State reads are deferred into offset/graphicsLayer/drawBehind so tab labels and icons do not recompose.
+                Box(
                     modifier = Modifier
-                        .offset { IntOffset(x = animatedOffsetPx.roundToInt(), y = 0) }
+                        .offset { IntOffset(x = animatedOffsetPxState.value.roundToInt(), y = 0) }
                         .width(slotWidth)
                         .height(58.dp)
                         .graphicsLayer {
-                            scaleX = pillScaleX
-                            scaleY = pillScaleY
+                            val pulse = snapPulse.value
+                            val morph = (abs(pulse) + if (currentIsScrubbing.value) 0.4f else 0f).coerceIn(0f, 1f)
+                            shape = RoundedCornerShape((29f - 9f * morph).dp)
+                            clip = true
+                            shadowElevation = pillElevationState.value.toPx()
+                            scaleX = (baseScaleXState.value + 0.08f * pulse).coerceIn(0.92f, 1.14f)
+                            scaleY = (baseScaleYState.value - 0.09f * pulse).coerceIn(0.88f, 1.16f)
+                        }
+                        .drawBehind {
+                            drawRect(color = pillColorState.value)
                         },
-                ) {}
+                )
 
                 Row(
                     Modifier
@@ -1071,7 +1074,7 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                             animationSpec = TempoMotion.effects(),
                             label = "navContent",
                         )
-                        val iconScale by animateFloatAsState(
+                        val iconScaleState = animateFloatAsState(
                             targetValue = when {
                                 isSelected && isScrubbing -> 1.15f
                                 isSelected -> 1.06f
@@ -1080,16 +1083,16 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                             animationSpec = TempoMotion.fastSpatial(feel),
                             label = "navIconScale",
                         )
-                        val bloomScale by animateFloatAsState(
+                        val bloomScaleState = animateFloatAsState(
                             targetValue = if (isSelected) 1f else 0.4f,
                             animationSpec = TempoMotion.fastSpatial(feel),
                             label = "navBloom",
                         )
                         val bloomShape = when (item) {
-                            Destination.NOW -> MaterialShapes.Sunny.toShape()
-                            Destination.TIMETABLE -> MaterialShapes.Cookie7Sided.toShape()
-                            Destination.MEETUPS -> MaterialShapes.SoftBurst.toShape()
-                            Destination.FRIENDS -> MaterialShapes.Clover4Leaf.toShape()
+                            Destination.NOW -> CachedExpressiveShapes.Sunny
+                            Destination.TIMETABLE -> CachedExpressiveShapes.Cookie7Sided
+                            Destination.MEETUPS -> CachedExpressiveShapes.SoftBurst
+                            Destination.FRIENDS -> CachedExpressiveShapes.Clover4Leaf
                             else -> CircleShape
                         }
                         val bloomColor = if (isScrubbing) {
@@ -1120,9 +1123,10 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                                             Modifier
                                                 .size(30.dp)
                                                 .graphicsLayer {
-                                                    scaleX = bloomScale
-                                                    scaleY = bloomScale
-                                                    rotationZ = pulse * 24f
+                                                    val s = bloomScaleState.value
+                                                    scaleX = s
+                                                    scaleY = s
+                                                    rotationZ = snapPulse.value * 24f
                                                 }
                                                 .clip(bloomShape)
                                                 .background(bloomColor),
@@ -1141,8 +1145,9 @@ internal fun FloatingNavBar(destination: Destination, onSelect: (Destination) ->
                                         modifier = Modifier
                                             .size(20.dp)
                                             .graphicsLayer {
-                                                scaleX = iconScale
-                                                scaleY = iconScale
+                                                val s = iconScaleState.value
+                                                scaleX = s
+                                                scaleY = s
                                             },
                                     )
                                 }
