@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import {
   getSeasonalTouchesEnabled,
+  isSeasonalTouchesSeason,
   setSeasonalTouchesEnabled,
   SnowSimulation,
 } from "../SeasonalSnow";
@@ -8,16 +9,48 @@ import {
 describe("SeasonalSnow", () => {
   beforeEach(() => {
     window.localStorage.clear();
-    setSeasonalTouchesEnabled(true);
   });
 
-  it("defaults to enabled and persists Seasonal Touches toggle", () => {
-    expect(getSeasonalTouchesEnabled()).toBe(true);
-    setSeasonalTouchesEnabled(false);
-    expect(getSeasonalTouchesEnabled()).toBe(false);
+  it("defaults to enabled in December and disables automatically from Jan 1 through Nov", () => {
+    const dec = new Date(2026, 11, 31);
+    const jan = new Date(2027, 0, 1);
+    const nov = new Date(2027, 10, 30);
+    const nextDec = new Date(2027, 11, 1);
+
+    expect(isSeasonalTouchesSeason(dec)).toBe(true);
+    expect(isSeasonalTouchesSeason(jan)).toBe(false);
+    expect(isSeasonalTouchesSeason(nov)).toBe(false);
+    expect(isSeasonalTouchesSeason(nextDec)).toBe(true);
+
+    expect(getSeasonalTouchesEnabled(dec)).toBe(true);
+    expect(getSeasonalTouchesEnabled(jan)).toBe(false);
+    expect(getSeasonalTouchesEnabled(nov)).toBe(false);
+    expect(getSeasonalTouchesEnabled(nextDec)).toBe(true);
+  });
+
+  it("respects user override within the same period and resets on seasonal transitions", () => {
+    const dec2026 = new Date(2026, 11, 20);
+    const jan2027 = new Date(2027, 0, 1);
+    const mar2027 = new Date(2027, 2, 15);
+    const dec2027 = new Date(2027, 11, 1);
+    const jan2028 = new Date(2028, 0, 1);
+
+    // User disables during Dec 2026
+    setSeasonalTouchesEnabled(false, dec2026);
+    expect(getSeasonalTouchesEnabled(dec2026)).toBe(false);
     expect(window.localStorage.getItem("tempo-seasonal-touches")).toBe("0");
-    setSeasonalTouchesEnabled(true);
-    expect(getSeasonalTouchesEnabled()).toBe(true);
+
+    // Stays disabled on Jan 1 2027, re-enables automatically in Dec 2027
+    expect(getSeasonalTouchesEnabled(jan2027)).toBe(false);
+    expect(getSeasonalTouchesEnabled(dec2027)).toBe(true);
+
+    // User manually enables in Mar 2027 -> stays enabled for rest of off-season
+    setSeasonalTouchesEnabled(true, mar2027);
+    expect(getSeasonalTouchesEnabled(mar2027)).toBe(true);
+    expect(getSeasonalTouchesEnabled(dec2027)).toBe(true);
+
+    // Auto-disables again on Jan 1 2028
+    expect(getSeasonalTouchesEnabled(jan2028)).toBe(false);
   });
 
   it("builds snow only where flakes land, smoothly interpolates, overflows, and shakes", () => {

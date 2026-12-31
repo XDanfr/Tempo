@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { argbToHex, hexToArgb, lerpArgb, luminanceArgb } from "../design/theme";
 
 const STORAGE_KEY = "tempo-seasonal-touches";
+const OVERRIDE_PERIOD_KEY = "tempo-seasonal-touches-override-period";
 const SURFACE_BINS = 20;
 const MAX_SHED = 120;
 const MAX_SINKS = 48;
@@ -34,28 +35,44 @@ const SNOW_SURFACE_SELECTOR = [
 
 const listeners = new Set<() => void>();
 
-function readStored(): boolean {
-  if (typeof window === "undefined") return true;
+export function isSeasonalTouchesSeason(date: Date = new Date()): boolean {
+  return date.getMonth() === 11;
+}
+
+function seasonOverridePeriod(date: Date): string {
+  const year = date.getFullYear();
+  return isSeasonalTouchesSeason(date) ? `${year}-dec` : `${year}-off`;
+}
+
+function readStored(now: Date = new Date()): boolean {
+  const inSeason = isSeasonalTouchesSeason(now);
+  if (typeof window === "undefined") return inSeason;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (raw === "0" || raw === "false") return false;
+    const overridePeriod = window.localStorage.getItem(OVERRIDE_PERIOD_KEY);
+    if (overridePeriod === seasonOverridePeriod(now)) {
+      const raw = window.localStorage.getItem(STORAGE_KEY);
+      if (raw === "0" || raw === "false") return false;
+      if (raw === "1" || raw === "true") return true;
+    }
   } catch {
     // ignore storage errors
   }
-  return true;
+  return inSeason;
 }
 
 let cachedEnabled = readStored();
 
-export function getSeasonalTouchesEnabled(): boolean {
+export function getSeasonalTouchesEnabled(now: Date = new Date()): boolean {
+  cachedEnabled = readStored(now);
   return cachedEnabled;
 }
 
-export function setSeasonalTouchesEnabled(enabled: boolean): void {
+export function setSeasonalTouchesEnabled(enabled: boolean, now: Date = new Date()): void {
   cachedEnabled = enabled;
   if (typeof window !== "undefined") {
     try {
       window.localStorage.setItem(STORAGE_KEY, enabled ? "1" : "0");
+      window.localStorage.setItem(OVERRIDE_PERIOD_KEY, seasonOverridePeriod(now));
     } catch {
       // ignore storage errors
     }
@@ -69,7 +86,11 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useSeasonalTouches(): [boolean, (next: boolean) => void] {
-  const enabled = useSyncExternalStore(subscribe, getSeasonalTouchesEnabled, () => true);
+  const enabled = useSyncExternalStore(
+    subscribe,
+    () => getSeasonalTouchesEnabled(),
+    () => isSeasonalTouchesSeason(),
+  );
   return [enabled, setSeasonalTouchesEnabled];
 }
 
