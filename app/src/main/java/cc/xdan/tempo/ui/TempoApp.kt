@@ -229,6 +229,10 @@ fun TempoApp(
         }
         val seasonalTouches = rememberSeasonalTouchesEnabled() && !showcaseActive
         ProvideSeasonalSnow(enabled = seasonalTouches) {
+        val snowState = LocalSeasonalSnowState.current
+        LaunchedEffect(snowState, destination) {
+            snowState.setActiveTab("tab:${destination.name}")
+        }
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Box(Modifier.fillMaxSize()) {
             key(state.collection?.activeId, state.contentEpoch) {
@@ -442,6 +446,7 @@ fun TempoApp(
                                 navigate = { destination = it },
                                 parentOverride = if (destination == Destination.YOU) lastMainTab else null,
                             ) { shown ->
+                            SeasonalSnowLayerScope(layerId = "tab:${shown.name}") {
                             when (shown) {
                                 Destination.TIMETABLE -> TimetableHubScreen(
                                     timetable = timetable,
@@ -544,6 +549,7 @@ fun TempoApp(
                                     initialPage = pendingSettingsPage,
                                     onPageChange = { pendingSettingsPage = it },
                                 )
+                            }
                             }
                             }
                         }

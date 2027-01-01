@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.BuildConfig
 import cc.xdan.tempo.R
 import cc.xdan.tempo.design.LocalExpressiveFeel
 import cc.xdan.tempo.design.TempoEmphasizedType
@@ -53,6 +54,7 @@ private fun rememberUpdateRevision(): Int {
 
 @Composable
 fun UpdateControls(openPrompt: () -> Unit = {}) {
+    if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return
     val context = LocalContext.current
     val p = remember { TempoUpdates.prefs(context) }
     val revision = rememberUpdateRevision()
@@ -96,6 +98,7 @@ private sealed interface PromptState {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun UpdatePrompt(forceOpen: Boolean, closed: () -> Unit) {
+    if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return
     val context = LocalContext.current
     val p = remember { TempoUpdates.prefs(context) }
     val revision = rememberUpdateRevision()
@@ -151,7 +154,7 @@ fun UpdatePrompt(forceOpen: Boolean, closed: () -> Unit) {
         shape = RoundedCornerShape(32.dp),
         icon = {
             ExpressiveShapeMedallion(
-                shape = if (expressive) MaterialShapes.Cookie9Sided.toShape() else CircleShape,
+                shape = if (expressive) CachedExpressiveShapes.Cookie9Sided else CircleShape,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 size = 48.dp,

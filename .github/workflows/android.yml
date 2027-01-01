@@ -23,16 +23,18 @@ jobs:
       - name: Install SDK
         run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
       - name: Test, lint and assemble
-        run: ./gradlew --max-workers=1 -Dorg.gradle.jvmargs='-Xmx3g -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process :core:model:test :core:schedule:test :core:data:testDebugUnitTest :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleQa :app:assembleDebugAndroidTest :app:lintRelease :app:assembleRelease :app:bundleRelease --stacktrace
+        run: ./gradlew --max-workers=1 -Dorg.gradle.jvmargs='-Xmx3g -Dfile.encoding=UTF-8' -Pkotlin.compiler.execution.strategy=in-process :core:model:test :core:schedule:test :core:data:testDebugUnitTest :app:testStandardDebugUnitTest :app:lintStandardDebug :app:assembleStandardDebug :app:assembleStandardQa :app:assembleStandardDebugAndroidTest :app:lintStandardRelease :app:assembleStandardRelease :app:bundleStandardRelease :app:bundlePlayRelease --stacktrace
+      - name: Verify Play release manifest
+        run: python3 scripts/check_play_manifest.py
       - uses: actions/upload-artifact@v4
         with:
           name: Tempo-debug
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/standard/debug/*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: Tempo-QA
           if-no-files-found: error
-          path: app/build/outputs/apk/qa/*.apk
+          path: app/build/outputs/apk/standard/qa/*.apk
       - name: Upload test and lint reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -45,9 +47,10 @@ jobs:
             core/data/build/test-results/
             app/build/test-results/
             app/build/reports/widget-redesign/
-            app/build/reports/lint-results-debug.*
-            app/build/reports/lint-results-release.*
-            app/build/outputs/mapping/release/
+            app/build/reports/lint-results-standardDebug.*
+            app/build/reports/lint-results-standardRelease.*
+            app/build/outputs/mapping/standardRelease/
+            app/build/outputs/mapping/playRelease/
 
   remote-compose-lab:
     if: github.ref == 'refs/heads/feature/widget-2.0'

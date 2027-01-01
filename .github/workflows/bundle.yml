@@ -60,10 +60,12 @@ jobs:
           TEMPO_KEYSTORE_PASSWORD: ${{ secrets.TEMPO_KEYSTORE_PASSWORD }}
           TEMPO_KEY_ALIAS: ${{ secrets.TEMPO_KEY_ALIAS }}
           TEMPO_KEY_PASSWORD: ${{ secrets.TEMPO_KEY_PASSWORD }}
-        run: ./gradlew :app:bundleRelease --no-daemon
+        run: ./gradlew :app:bundlePlayRelease --no-daemon
+      - name: Verify Play release manifest
+        run: python3 scripts/check_play_manifest.py
       - name: Verify signature and name bundle
         run: |
-          aab=app/build/outputs/bundle/release/app-release.aab
+          aab=app/build/outputs/bundle/playRelease/app-play-release.aab
           jarsigner -verify -verbose:summary -certs "$aab" | tail -5
           jarsigner -verify "$aab" | grep -q 'jar verified'
           mkdir -p release

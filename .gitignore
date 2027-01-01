@@ -6,6 +6,7 @@
 local.properties
 **/build/
 app/release/
+release/
 *.jks
 *.keystore
 keystore.properties

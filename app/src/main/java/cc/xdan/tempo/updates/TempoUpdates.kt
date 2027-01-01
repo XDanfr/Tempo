@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Environment
 import androidx.core.content.FileProvider
 import androidx.work.*
+import cc.xdan.tempo.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -25,18 +26,21 @@ object TempoUpdates {
         @Suppress("DEPRECATION") return if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
     }
     /** Automatic daily checks are on unless the person turns them off. Downloads always wait for a tap. */
-    fun autoCheck(context: Context) = prefs(context).getBoolean("autoCheck", true)
-    val available: (Context) -> Boolean = { context -> prefs(context).getLong("versionCode", 0) > installedCode(context) }
+    fun autoCheck(context: Context) = BuildConfig.SIDELOAD_UPDATES_ENABLED && prefs(context).getBoolean("autoCheck", true)
+    val available: (Context) -> Boolean = { context ->
+        BuildConfig.SIDELOAD_UPDATES_ENABLED && prefs(context).getLong("versionCode", 0) > installedCode(context)
+    }
 
     /** Keeps the daily check scheduled while automatic checks are on; called whenever Tempo opens. */
     fun ensureScheduled(context: Context) {
-        if (!autoCheck(context)) return
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED || !autoCheck(context)) return
         WorkManager.getInstance(context).enqueueUniquePeriodicWork("tempo-release-updates", ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<ReleaseUpdateWorker>(1, TimeUnit.DAYS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
     }
 
     fun schedule(context: Context, enabled: Boolean) {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return
         prefs(context).edit().putBoolean("autoCheck", enabled).apply()
         if (enabled) { ensureScheduled(context); check(context) } else WorkManager.getInstance(context).cancelUniqueWork("tempo-release-updates")
     }
@@ -45,6 +49,7 @@ object TempoUpdates {
     data class DownloadProgress(val downloaded: Long, val total: Long, val failed: Boolean)
 
     fun progress(context: Context): DownloadProgress? {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return null
         val id = prefs(context).getLong("downloadId", -1)
         if (id == -1L) return null
         return context.getSystemService(DownloadManager::class.java).query(DownloadManager.Query().setFilterById(id)).use { cursor ->
@@ -56,9 +61,13 @@ object TempoUpdates {
     }
 
     /** Hides the popup for this version until the next release (Settings still offers it). */
-    fun dismiss(context: Context) { prefs(context).edit().putLong("dismissedCode", prefs(context).getLong("versionCode", 0)).apply() }
+    fun dismiss(context: Context) {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return
+        prefs(context).edit().putLong("dismissedCode", prefs(context).getLong("versionCode", 0)).apply()
+    }
 
     fun cancelDownload(context: Context) {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return
         val id = prefs(context).getLong("downloadId", -1)
         if (id != -1L) context.getSystemService(DownloadManager::class.java).remove(id)
         prefs(context).edit().remove("downloadId").putBoolean("ready", false).apply()
@@ -66,6 +75,7 @@ object TempoUpdates {
 
     /** Posts "Tempo X is available" once per version, if notifications are allowed. */
     fun notifyAvailable(context: Context) {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return
         val p = prefs(context)
         val code = p.getLong("versionCode", 0)
         if (!available(context) || p.getLong("notifiedCode", 0) == code) return
@@ -84,6 +94,7 @@ object TempoUpdates {
         p.edit().putLong("notifiedCode", code).apply()
     }
     fun check(context: Context) {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return
         WorkManager.getInstance(context).enqueueUniqueWork("tempo-check-release", ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<ReleaseUpdateWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
     }
@@ -110,6 +121,7 @@ object TempoUpdates {
         } finally { connection.disconnect() }
     }
     suspend fun findRelease(context: Context) = withContext(Dispatchers.IO) {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return@withContext
         val p = prefs(context)
         val release = JSONObject(getText(API))
         require(!release.optBoolean("draft") && !release.optBoolean("prerelease"))
@@ -137,6 +149,7 @@ object TempoUpdates {
             .putLong("checked", System.currentTimeMillis()).apply()
     }
     fun download(context: Context) {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return
         val p = prefs(context)
         val url = p.getString("url", null) ?: return
         require(ReleaseManifest.validAsset(url))
@@ -151,6 +164,7 @@ object TempoUpdates {
         p.edit().putLong("downloadId", id).putBoolean("ready", false).putString("status", "Downloading update…").apply()
     }
     suspend fun verify(context: Context) = withContext(Dispatchers.IO) {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return@withContext
         val p = prefs(context)
         val id = p.getLong("downloadId", -1)
         require(id != -1L) { "No update download found" }
@@ -177,6 +191,7 @@ object TempoUpdates {
         p.edit().putBoolean("ready", true).putString("status", "Update ready to install").apply()
     }
     fun install(context: Context) {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return
         val file = File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "tempo-update.apk")
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.updates", file)
         context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
@@ -185,30 +200,36 @@ object TempoUpdates {
 }
 
 class ReleaseUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = try {
-        TempoUpdates.findRelease(applicationContext)
-        val p = TempoUpdates.prefs(applicationContext)
-        TempoUpdates.notifyAvailable(applicationContext)
-        Result.success()
-    } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-    catch (e: Exception) {
-        TempoUpdates.prefs(applicationContext).edit().putString("status", e.message ?: "Could not check for updates").apply()
-        Result.failure()
+    override suspend fun doWork(): Result {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return Result.success()
+        return try {
+            TempoUpdates.findRelease(applicationContext)
+            TempoUpdates.notifyAvailable(applicationContext)
+            Result.success()
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
+            TempoUpdates.prefs(applicationContext).edit().putString("status", e.message ?: "Could not check for updates").apply()
+            Result.failure()
+        }
     }
 }
 class VerifyUpdateWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result = try { TempoUpdates.verify(applicationContext); Result.success() }
-    catch (e: kotlinx.coroutines.CancellationException) { throw e }
-    catch (e: Exception) {
-        val p = TempoUpdates.prefs(applicationContext)
-        val id = p.getLong("downloadId", -1)
-        if (id != -1L) applicationContext.getSystemService(DownloadManager::class.java).remove(id)
-        p.edit().remove("downloadId").putBoolean("ready", false).putString("status", e.message ?: "Could not verify this update").apply()
-        Result.failure()
+    override suspend fun doWork(): Result {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return Result.success()
+        return try { TempoUpdates.verify(applicationContext); Result.success() }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) {
+            val p = TempoUpdates.prefs(applicationContext)
+            val id = p.getLong("downloadId", -1)
+            if (id != -1L) applicationContext.getSystemService(DownloadManager::class.java).remove(id)
+            p.edit().remove("downloadId").putBoolean("ready", false).putString("status", e.message ?: "Could not verify this update").apply()
+            Result.failure()
+        }
     }
 }
 class UpdateDownloadReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (!BuildConfig.SIDELOAD_UPDATES_ENABLED) return
         val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1)
         if (id == -1L || id != TempoUpdates.prefs(context).getLong("downloadId", -1)) return
         WorkManager.getInstance(context).enqueueUniqueWork("tempo-verify-update", ExistingWorkPolicy.KEEP, OneTimeWorkRequestBuilder<VerifyUpdateWorker>().build())

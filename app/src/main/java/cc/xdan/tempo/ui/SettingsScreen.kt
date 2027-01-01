@@ -59,8 +59,14 @@ fun SettingsScreen(
     val context = androidx.compose.ui.platform.LocalContext.current
     val selectedLanguageTag = remember { LocaleStore.getSelectedTag(context) }
     var editingDay by remember { mutableStateOf<DayHours?>(null) }
-    var page by rememberSaveable { mutableStateOf<SettingsPage?>(initialPage) }
-    LaunchedEffect(page) { onPageChange(page) }
+    var page by rememberSaveable { mutableStateOf<SettingsPage?>(initialPage?.takeUnless { it == SettingsPage.UPDATES && !BuildConfig.SIDELOAD_UPDATES_ENABLED }) }
+    LaunchedEffect(page) {
+        if (page == SettingsPage.UPDATES && !BuildConfig.SIDELOAD_UPDATES_ENABLED) {
+            page = null
+        } else {
+            onPageChange(page)
+        }
+    }
     PredictiveSettingsHost(page?.name, { page = null }) { shownPage ->
         val currentPage = shownPage?.let(SettingsPage::valueOf)
         key(currentPage) {
@@ -74,12 +80,16 @@ fun SettingsScreen(
                         SettingsHeader(stringResource(R.string.settings_section_app))
                     }
                     item(key = "appRows") {
+                        val rowCount = if (BuildConfig.SIDELOAD_UPDATES_ENABLED) 5 else 4
+                        var rowIndex = 0
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            SettingsSegmentedRow(0, 5, Icons.Outlined.Palette, stringResource(R.string.settings_appearance), stringResource(appearance.selectedPreset.labelRes())) { page = SettingsPage.APPEARANCE }
-                            SettingsSegmentedRow(1, 5, Icons.Outlined.Celebration, stringResource(R.string.settings_progress), stringResource(progress.labelRes())) { page = SettingsPage.CELEBRATIONS }
-                            SettingsSegmentedRow(2, 5, Icons.Outlined.Translate, stringResource(R.string.settings_language), languageOptionLabel(selectedLanguageTag)) { page = SettingsPage.LANGUAGE }
-                            SettingsSegmentedRow(3, 5, Icons.Outlined.SystemUpdate, stringResource(R.string.settings_updates)) { page = SettingsPage.UPDATES }
-                            SettingsSegmentedRow(4, 5, Icons.Outlined.NewReleases, stringResource(R.string.settings_whats_new), stringResource(R.string.settings_version_label, BuildConfig.VERSION_NAME)) { openWhatsNew() }
+                            SettingsSegmentedRow(rowIndex++, rowCount, Icons.Outlined.Palette, stringResource(R.string.settings_appearance), stringResource(appearance.selectedPreset.labelRes())) { page = SettingsPage.APPEARANCE }
+                            SettingsSegmentedRow(rowIndex++, rowCount, Icons.Outlined.Celebration, stringResource(R.string.settings_progress), stringResource(progress.labelRes())) { page = SettingsPage.CELEBRATIONS }
+                            SettingsSegmentedRow(rowIndex++, rowCount, Icons.Outlined.Translate, stringResource(R.string.settings_language), languageOptionLabel(selectedLanguageTag)) { page = SettingsPage.LANGUAGE }
+                            if (BuildConfig.SIDELOAD_UPDATES_ENABLED) {
+                                SettingsSegmentedRow(rowIndex++, rowCount, Icons.Outlined.SystemUpdate, stringResource(R.string.settings_updates)) { page = SettingsPage.UPDATES }
+                            }
+                            SettingsSegmentedRow(rowIndex, rowCount, Icons.Outlined.NewReleases, stringResource(R.string.settings_whats_new), stringResource(R.string.settings_version_label, BuildConfig.VERSION_NAME)) { openWhatsNew() }
                         }
                     }
                     if (editable) {
@@ -100,7 +110,7 @@ fun SettingsScreen(
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                     ) {
                                         ExpressiveShapeMedallion(
-                                            shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Cookie6Sided.toShape() else CircleShape,
+                                            shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) CachedExpressiveShapes.Cookie6Sided else CircleShape,
                                             containerColor = MaterialTheme.colorScheme.secondaryContainer,
                                             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                             size = 38.dp,
@@ -188,7 +198,9 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    SettingsPage.UPDATES -> item { Box(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) { UpdateControls(openUpdate) } }
+                    SettingsPage.UPDATES -> if (BuildConfig.SIDELOAD_UPDATES_ENABLED) {
+                        item { Box(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) { UpdateControls(openUpdate) } }
+                    }
                     SettingsPage.SCHEDULE -> item { DatedScheduleSettings(timetable, update) }
                     SettingsPage.HOURS -> item {
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -249,11 +261,11 @@ private fun SettingsSegmentedRow(
     onClick: () -> Unit,
 ) {
     val shapes = listOf(
-        MaterialShapes.Cookie6Sided,
-        MaterialShapes.Clover4Leaf,
-        MaterialShapes.Sunny,
-        MaterialShapes.Arch,
-        MaterialShapes.SoftBurst,
+        CachedExpressiveShapes.Cookie6Sided,
+        CachedExpressiveShapes.Clover4Leaf,
+        CachedExpressiveShapes.Sunny,
+        CachedExpressiveShapes.Arch,
+        CachedExpressiveShapes.SoftBurst,
     )
     val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     ExpressiveSegmentedRow(
@@ -265,7 +277,7 @@ private fun SettingsSegmentedRow(
     ) {
         if (icon != null) {
             ExpressiveShapeMedallion(
-                shape = if (expressive) shapes[index % shapes.size].toShape() else CircleShape,
+                shape = if (expressive) shapes[index % shapes.size] else CircleShape,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 size = 40.dp,
