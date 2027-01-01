@@ -485,7 +485,7 @@ fun writeShareablePng(context: Context, bitmap: Bitmap, filename: String): Uri {
     FileOutputStream(outFile).use { stream ->
         check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "Could not encode the PNG" }
     }
-    return FileProvider.getUriForFile(context, "${context.packageName}.updates", outFile)
+    return FileProvider.getUriForFile(context, "${context.packageName}.shares", outFile)
 }
 
 /** Builds an [Intent.ACTION_SEND] for sharing an exported PNG via a FileProvider content URI. */

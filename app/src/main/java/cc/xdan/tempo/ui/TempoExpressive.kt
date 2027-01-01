@@ -171,6 +171,7 @@ internal object CachedExpressiveShapes {
     val Slanted: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Slanted) }
     val SoftBurst: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.SoftBurst) }
     val Sunny: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Sunny) }
+    val Triangle: Shape by lazy(LazyThreadSafetyMode.PUBLICATION) { CachedPolygonShape(MaterialShapes.Triangle) }
 
     private val fallbackCache = ConcurrentHashMap<RoundedPolygon, Shape>()
 
@@ -193,6 +194,7 @@ internal object CachedExpressiveShapes {
         MaterialShapes.Slanted -> Slanted
         MaterialShapes.SoftBurst -> SoftBurst
         MaterialShapes.Sunny -> Sunny
+        MaterialShapes.Triangle -> Triangle
         else -> fallbackCache.getOrPut(polygon) { CachedPolygonShape(polygon) }
     }
 }
@@ -244,15 +246,19 @@ fun subjectMorphPair(seed: String, icon: SubjectIcon = SubjectIcon.NONE): Pair<R
     return start to end
 }
 
-/** Compose [Shape] backed by an [androidx.graphics.shapes.Morph] evaluated at [progress]. */
+private val EmptyOutline = Outline.Generic(Path())
+
+/** Compose [Shape] backed by an [androidx.graphics.shapes.Morph] evaluated lazily via [progressProvider]. */
 private class MorphPolygonShape(
     private val morph: Morph,
-    private val progress: Float,
+    private val progressProvider: () -> Float,
 ) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
-        val path = Path()
         val w = size.width
         val h = size.height
+        if (w <= 0f || h <= 0f) return EmptyOutline
+        val progress = progressProvider()
+        val path = Path()
         var first = true
         morph.forEachCubic(progress) { c ->
             if (first) {
@@ -287,7 +293,7 @@ fun rememberAmbientMorphShape(
     }
     val morph = remember(start, end) { Morph(start, end) }
     val transition = rememberInfiniteTransition(label = "ambientMorph")
-    val progress by transition.animateFloat(
+    val progressState = transition.animateFloat(
         initialValue = 0f,
         targetValue = maxProgress.coerceIn(0.05f, 1f),
         animationSpec = infiniteRepeatable(
@@ -296,7 +302,9 @@ fun rememberAmbientMorphShape(
         ),
         label = "morphProgress",
     )
-    return MorphPolygonShape(morph, progress)
+    return remember(morph, progressState) {
+        MorphPolygonShape(morph) { progressState.value }
+    }
 }
 
 /** Deterministic curated Material 3 Expressive silhouette for subjects. */
@@ -337,9 +345,9 @@ fun ExpressiveShapeMedallion(
 ) {
     val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     val animationsOn = rememberAnimationsEnabled()
-    val rotation = if (expressive && animationsOn && (spinSlowly || ambientSway)) {
+    val rotationState = if (expressive && animationsOn && (spinSlowly || ambientSway)) {
         val transition = rememberInfiniteTransition(label = "medallionMotion")
-        val value by if (spinSlowly) {
+        if (spinSlowly) {
             transition.animateFloat(
                 initialValue = 0f,
                 targetValue = 360f,
@@ -357,14 +365,13 @@ fun ExpressiveShapeMedallion(
                 label = "medallionSway",
             )
         }
-        value
-    } else 0f
+    } else null
 
     Box(modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
             Modifier
                 .matchParentSize()
-                .graphicsLayer { rotationZ = rotation }
+                .then(if (rotationState != null) Modifier.graphicsLayer { rotationZ = rotationState.value } else Modifier)
                 .clip(shape)
                 .background(containerColor),
         )
@@ -372,7 +379,7 @@ fun ExpressiveShapeMedallion(
             Box(
                 Modifier
                     .matchParentSize()
-                    .graphicsLayer { rotationZ = rotation }
+                    .then(if (rotationState != null) Modifier.graphicsLayer { rotationZ = rotationState.value } else Modifier)
                     .border(border, shape),
             )
         }
@@ -394,9 +401,9 @@ fun ExpressiveWatermarkShape(
 ) {
     if (LocalExpressiveFeel.current != ExpressiveFeel.EXPRESSIVE) return
     val animationsOn = rememberAnimationsEnabled()
-    val sway = if (ambientSway && animationsOn) {
+    val swayState = if (ambientSway && animationsOn) {
         val transition = rememberInfiniteTransition(label = "watermarkSway")
-        val value by transition.animateFloat(
+        transition.animateFloat(
             initialValue = -7f,
             targetValue = 7f,
             animationSpec = infiniteRepeatable(
@@ -405,12 +412,11 @@ fun ExpressiveWatermarkShape(
             ),
             label = "watermarkAngle",
         )
-        value
-    } else 0f
+    } else null
     Box(
         modifier
             .size(size)
-            .graphicsLayer { rotationZ = rotationDegrees + sway }
+            .graphicsLayer { rotationZ = rotationDegrees + (swayState?.value ?: 0f) }
             .clip(shape)
             .background(tint),
     )
@@ -793,25 +799,27 @@ fun ExpressiveSurface(
     color: Color = MaterialTheme.colorScheme.surface,
     contentColor: Color = contentColorFor(color),
     border: BorderStroke? = null,
+    catchSnow: Boolean = color != Color.Transparent,
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
-    var shed by remember { mutableIntStateOf(0) }
-    val catchSnow = color != Color.Transparent
-    val snowSeed = remember { shape::class.java.name.hashCode() }
+    val snowActive = catchSnow && LocalSeasonalSnowState.current.enabled
+    val shedState = if (snowActive) remember { mutableIntStateOf(0) } else null
+    val snowModifier = if (snowActive) {
+        val snowSeed = remember(shape) { shape::class.java.name.hashCode() }
+        Modifier.seasonalSnowCap(
+            cornerInset = 18.dp,
+            maxHeight = 6.dp,
+            shedVersion = shedState!!.intValue,
+            seedBias = snowSeed,
+            catchChance = 0.62f,
+        )
+    } else Modifier
     Surface(
-        onClick = { shed++; onClick() },
+        onClick = { shedState?.let { it.intValue++ }; onClick() },
         modifier = modifier
             .pressScale(interaction)
-            .then(
-                if (catchSnow) Modifier.seasonalSnowCap(
-                    cornerInset = 18.dp,
-                    maxHeight = 6.dp,
-                    shedVersion = shed,
-                    seedBias = snowSeed,
-                    catchChance = 0.62f,
-                ) else Modifier
-            ),
+            .then(snowModifier),
         enabled = enabled,
         shape = shape,
         color = color,

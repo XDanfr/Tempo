@@ -549,15 +549,14 @@ export function TimetableScreen({
 
           {isThisWeek && (
             <SegmentedChoiceGroup
-              variant="chip"
+              variant="segmented"
               aria-label={t("wh_this_week")}
-              className=""
-              style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}
+              className="tempo-week-scope-toggle"
               value={stillAheadOnly}
               onChange={setStillAheadOnly}
               options={[
-                { value: false, label: t("wh_whole_week"), style: { justifyContent: "center" } },
-                { value: true, label: t("wh_still_ahead"), style: { justifyContent: "center" } },
+                { value: false, label: t("wh_whole_week") },
+                { value: true, label: t("wh_still_ahead") },
               ]}
             />
           )}

@@ -59,7 +59,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -259,7 +258,7 @@ fun HomeScreen(
                                 Box(
                                     Modifier
                                         .size(24.dp)
-                                        .clip(if (expressive) MaterialShapes.Sunny.toShape() else CircleShape)
+                                        .clip(if (expressive) CachedExpressiveShapes.Sunny else CircleShape)
                                         .background(MaterialTheme.colorScheme.tertiary),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -429,7 +428,7 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 ExpressiveShapeMedallion(
-                                    shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Clover4Leaf.toShape() else CircleShape,
+                                    shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) CachedExpressiveShapes.Clover4Leaf else CircleShape,
                                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                     size = 34.dp,
@@ -545,7 +544,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             ExpressiveShapeMedallion(
-                                shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Arch.toShape() else CircleShape,
+                                shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) CachedExpressiveShapes.Arch else CircleShape,
                                 containerColor = meetupTeal().copy(alpha = 0.18f),
                                 contentColor = meetupTeal(),
                                 size = 34.dp,
@@ -960,7 +959,7 @@ private fun DoneForTodayHeroCard(
     ) {
         Box {
             ExpressiveWatermarkShape(
-                shape = MaterialShapes.Cookie12Sided.toShape(),
+                shape = CachedExpressiveShapes.Cookie12Sided,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.08f),
                 size = 150.dp,
                 rotationDegrees = -14f,
@@ -1030,7 +1029,7 @@ private fun BentoPulseCard(
     ) {
         Box(Modifier.fillMaxSize()) {
             ExpressiveWatermarkShape(
-                shape = MaterialShapes.SoftBurst.toShape(),
+                shape = CachedExpressiveShapes.SoftBurst,
                 tint = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.10f),
                 size = 112.dp,
                 rotationDegrees = -16f,
@@ -1052,7 +1051,7 @@ private fun BentoPulseCard(
                         }
                     } else {
                         ExpressiveShapeMedallion(
-                            shape = if (expressive) MaterialShapes.SoftBurst.toShape() else CircleShape,
+                            shape = if (expressive) CachedExpressiveShapes.SoftBurst else CircleShape,
                             containerColor = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.14f),
                             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                             size = 42.dp,
@@ -1123,7 +1122,7 @@ private fun LiveSpotCard(activePin: ActivePin, creatorName: String, onClick: () 
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ExpressiveShapeMedallion(
-                    shape = if (expressive) MaterialShapes.Arch.toShape() else CircleShape,
+                    shape = if (expressive) CachedExpressiveShapes.Arch else CircleShape,
                     containerColor = teal.copy(alpha = 0.2f),
                     contentColor = teal,
                     size = 38.dp,
@@ -1415,9 +1414,9 @@ private fun ProgressCard(timetable: Timetable, today: LocalDate, openProfile: ()
             )
             tiles.forEachIndexed { idx, (icon, label, colors) ->
                 val badgeShape = if (expressive) when (idx) {
-                    0 -> MaterialShapes.Sunny.toShape()
-                    1 -> MaterialShapes.Cookie6Sided.toShape()
-                    else -> MaterialShapes.Clover4Leaf.toShape()
+                    0 -> CachedExpressiveShapes.Sunny
+                    1 -> CachedExpressiveShapes.Cookie6Sided
+                    else -> CachedExpressiveShapes.Clover4Leaf
                 } else CircleShape
                 Surface(
                     Modifier.weight(1f),

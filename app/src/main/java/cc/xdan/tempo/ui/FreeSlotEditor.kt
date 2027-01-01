@@ -59,7 +59,7 @@ fun FreeSlotEditor(day: Int, time: TimeSpan, dismiss: () -> Unit, session: () ->
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ExpressiveShapeMedallion(
-                        shape = if (expressive) MaterialShapes.Cookie7Sided.toShape() else CircleShape,
+                        shape = if (expressive) CachedExpressiveShapes.Cookie7Sided else CircleShape,
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                         size = 44.dp,
@@ -78,7 +78,7 @@ fun FreeSlotEditor(day: Int, time: TimeSpan, dismiss: () -> Unit, session: () ->
             ) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     ExpressiveShapeMedallion(
-                        shape = if (expressive) MaterialShapes.Bun.toShape() else CircleShape,
+                        shape = if (expressive) CachedExpressiveShapes.Bun else CircleShape,
                         containerColor = MaterialTheme.colorScheme.tertiary,
                         contentColor = MaterialTheme.colorScheme.onTertiary,
                         size = 44.dp,

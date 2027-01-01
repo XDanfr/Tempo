@@ -299,7 +299,7 @@ private fun DayCell(day: LocalDate, selected: Boolean, today: Boolean, dots: Lis
     )
     val content = if (selected) MaterialTheme.colorScheme.onPrimary else if (today) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
     val scale by animateFloatAsState(if (selected) 1.06f else .94f, TempoMotion.fastSpatial(feel), label = "day scale")
-    val dayShape = if (selected && expressive) MaterialShapes.Cookie7Sided.toShape() else CircleShape
+    val dayShape = if (selected && expressive) CachedExpressiveShapes.Cookie7Sided else CircleShape
     val dayName = stringResource(weekdayNameRes(day.dayOfWeek.value))
     val dayDesc = if (today) stringResource(R.string.ah_day_cell_today_a11y, dayName, day.dayOfMonth) else stringResource(R.string.ah_day_cell_a11y, dayName, day.dayOfMonth)
     val stateDesc = if (selected) stringResource(R.string.appearance_selected) else ""
@@ -529,7 +529,7 @@ private fun NowLine(minute: Int) {
         Box(
             Modifier
                 .size(11.dp)
-                .clip(if (expressive) MaterialShapes.Sunny.toShape() else CircleShape)
+                .clip(if (expressive) CachedExpressiveShapes.Sunny else CircleShape)
                 .background(colour),
         )
         Box(Modifier.weight(1f).height(2.5.dp).clip(CircleShape).background(colour))
@@ -732,7 +732,7 @@ private fun BlockCard(block: ScheduleBlock, appearance: Appearance, current: Boo
                                 Box(
                                     Modifier
                                         .size(7.dp)
-                                        .clip(if (expressive) MaterialShapes.Sunny.toShape() else CircleShape)
+                                        .clip(if (expressive) CachedExpressiveShapes.Sunny else CircleShape)
                                         .background(subjectForeground(foreground)),
                                 )
                                 Text(stringResource(R.string.ah_now_badge), style = TempoEmphasizedType.eyebrow)
@@ -816,10 +816,10 @@ internal fun NowCard(timetable: Timetable, blocks: List<ScheduleBlock>, date: Lo
         is NowState.During -> when (val b = state.block) {
             is ScheduleBlock.Lesson -> subjectExpressiveShape(b.subject.name, b.subject.icon)
             is ScheduleBlock.Break -> breakExpressiveShape(b.scheduled.kind)
-            is ScheduleBlock.Free -> if (expressive) MaterialShapes.SoftBurst.toShape() else CircleShape
+            is ScheduleBlock.Free -> if (expressive) CachedExpressiveShapes.SoftBurst else CircleShape
         }
         is NowState.Upcoming -> subjectExpressiveShape(state.next.subject.name, state.next.subject.icon)
-        is NowState.Done -> if (expressive) MaterialShapes.Cookie12Sided.toShape() else CircleShape
+        is NowState.Done -> if (expressive) CachedExpressiveShapes.Cookie12Sided else CircleShape
         is NowState.Nothing -> subjectExpressiveShape(state.nextDay.second.subject.name, state.nextDay.second.subject.icon)
     }
     val body: @Composable () -> Unit = { Box {
@@ -979,15 +979,15 @@ private fun CountdownText(secondsLeft: Int, suffix: String, content: Color) {
 }
 
 /** A scalloped badge with a check that springs in once when the day completes. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun DoneBadge(content: Color) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
-    val scale by animateFloatAsState(if (shown) 1f else .4f, TempoMotion.fastSpatial(), label = "done badge")
-    val rotation by animateFloatAsState(if (shown) 0f else -60f, TempoMotion.spatial(), label = "done rotation")
+    val scale by animateFloatAsState(if (shown) 1f else .4f, TempoMotion.fastSpatial(LocalExpressiveFeel.current), label = "done badge")
+    val rotation by animateFloatAsState(if (shown) 0f else -60f, TempoMotion.spatial(LocalExpressiveFeel.current), label = "done rotation")
     Box(Modifier.size(68.dp).graphicsLayer { scaleX = scale; scaleY = scale; rotationZ = rotation }
-        .clip(MaterialShapes.Cookie9Sided.toShape()).background(content.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
+        .clip(if (expressive) CachedExpressiveShapes.Cookie9Sided else CircleShape).background(content.copy(alpha = .18f)), contentAlignment = Alignment.Center) {
         Icon(Icons.Outlined.Check, stringResource(R.string.ah_day_complete), Modifier.size(34.dp), tint = content)
     }
 }
@@ -1003,7 +1003,6 @@ private class ConfettiPiece(val shape: androidx.compose.ui.graphics.Shape, val c
  * Plays once per day per app session: on opening Tempo after the day is done, or when the last
  * session ends while Tempo is open. Skipped entirely when system animations are off.
  */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun DayCompleteConfetti(date: LocalDate, colours: List<Color>, modifier: Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1014,8 +1013,23 @@ internal fun DayCompleteConfetti(date: LocalDate, colours: List<Color>, modifier
     val play = remember(date) { animationsOn && date !in celebratedDates }
     if (!play) return
     val haptics = rememberTempoHaptics()
-    val shapes = listOf(MaterialShapes.Cookie4Sided, MaterialShapes.Cookie9Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny,
-        MaterialShapes.Pill, MaterialShapes.Circle, MaterialShapes.Triangle, MaterialShapes.Gem).map { it.toShape() }
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    val shapes = remember(expressive) {
+        if (expressive) {
+            listOf(
+                CachedExpressiveShapes.Cookie4Sided,
+                CachedExpressiveShapes.Cookie9Sided,
+                CachedExpressiveShapes.Clover4Leaf,
+                CachedExpressiveShapes.Sunny,
+                CachedExpressiveShapes.Pill,
+                CachedExpressiveShapes.Circle,
+                CachedExpressiveShapes.Triangle,
+                CachedExpressiveShapes.Gem,
+            )
+        } else {
+            listOf(CircleShape, RoundedCornerShape(4.dp))
+        }
+    }
     val pieces = remember(date) {
         val random = kotlin.random.Random(date.toEpochDay())
         List(46) {
@@ -1113,7 +1127,7 @@ fun StreakChip(summary: Progress.Summary, open: () -> Unit) {
             Box(
                 Modifier
                     .size(24.dp)
-                    .clip(if (expressive) MaterialShapes.Sunny.toShape() else CircleShape)
+                    .clip(if (expressive) CachedExpressiveShapes.Sunny else CircleShape)
                     .background(if (active) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.outlineVariant),
                 contentAlignment = Alignment.Center,
             ) {
@@ -1139,7 +1153,7 @@ fun ProgressSheet(timetable: Timetable, today: LocalDate, dismiss: () -> Unit, f
     EditorSheet(stringResource(R.string.ah_your_progress), dismiss) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             ExpressiveShapeMedallion(
-                shape = if (expressive) MaterialShapes.Cookie9Sided.toShape() else CircleShape,
+                shape = if (expressive) CachedExpressiveShapes.Cookie9Sided else CircleShape,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 size = 84.dp,
@@ -1196,17 +1210,17 @@ fun ProgressSheet(timetable: Timetable, today: LocalDate, dismiss: () -> Unit, f
         }
         Text(stringResource(R.string.ah_how_it_works), style = TempoEmphasizedType.titleEmphasized)
         val howRows = listOf(
-            Triple(Icons.Outlined.CheckCircle, MaterialShapes.Cookie6Sided, stringResource(R.string.ah_how_checkin_title) to stringResource(R.string.ah_how_checkin_desc, Progress.XP_PER_CHECK_IN, timetable.sessionWord, Progress.FULL_DAY_BONUS)),
-            Triple(Icons.Outlined.LocalFireDepartment, MaterialShapes.Sunny, stringResource(R.string.ah_how_streaks_title) to stringResource(R.string.ah_how_streaks_desc, timetable.sessionWord)),
-            Triple(Icons.Outlined.Bolt, MaterialShapes.SoftBurst, stringResource(R.string.ah_how_bonus_title) to stringResource(R.string.ah_how_bonus_desc)),
-            Triple(Icons.Outlined.AcUnit, MaterialShapes.Clover4Leaf, stringResource(R.string.ah_how_freeze_title) to stringResource(R.string.ah_how_freeze_desc)),
-            Triple(Icons.Outlined.MilitaryTech, MaterialShapes.Cookie9Sided, stringResource(R.string.ah_how_levels_title) to stringResource(R.string.ah_how_levels_desc)),
+            Triple(Icons.Outlined.CheckCircle, CachedExpressiveShapes.Cookie6Sided, stringResource(R.string.ah_how_checkin_title) to stringResource(R.string.ah_how_checkin_desc, Progress.XP_PER_CHECK_IN, timetable.sessionWord, Progress.FULL_DAY_BONUS)),
+            Triple(Icons.Outlined.LocalFireDepartment, CachedExpressiveShapes.Sunny, stringResource(R.string.ah_how_streaks_title) to stringResource(R.string.ah_how_streaks_desc, timetable.sessionWord)),
+            Triple(Icons.Outlined.Bolt, CachedExpressiveShapes.SoftBurst, stringResource(R.string.ah_how_bonus_title) to stringResource(R.string.ah_how_bonus_desc)),
+            Triple(Icons.Outlined.AcUnit, CachedExpressiveShapes.Clover4Leaf, stringResource(R.string.ah_how_freeze_title) to stringResource(R.string.ah_how_freeze_desc)),
+            Triple(Icons.Outlined.MilitaryTech, CachedExpressiveShapes.Cookie9Sided, stringResource(R.string.ah_how_levels_title) to stringResource(R.string.ah_how_levels_desc)),
         )
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            howRows.forEachIndexed { idx, (icon, poly, text) ->
+            howRows.forEachIndexed { idx, (icon, polyShape, text) ->
                 ExpressiveSegmentedRow(idx, howRows.size, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     ExpressiveShapeMedallion(
-                        shape = if (expressive) poly.toShape() else CircleShape,
+                        shape = if (expressive) polyShape else CircleShape,
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                         size = 38.dp,
@@ -1270,13 +1284,23 @@ fun PeopleFree(names: List<String>, showText: Boolean = true, textColour: Color 
 fun personColour(name: String): Color = Color(cc.xdan.tempo.design.subjectColours[Math.floorMod(name.lowercase().hashCode(), cc.xdan.tempo.design.subjectColours.size)].argb)
 
 /** An icon on a slowly turning Material cookie shape, for calm empty states. Still when animations are off. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SpinningShapeBadge(icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier = Modifier) {
-    val turn = androidx.compose.animation.core.rememberInfiniteTransition(label = "badge")
-    val rotation by turn.animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(24_000, easing = androidx.compose.animation.core.LinearEasing)), label = "spin")
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    val animationsOn = rememberAnimationsEnabled()
+    val rotationState = if (expressive && animationsOn) {
+        val turn = androidx.compose.animation.core.rememberInfiniteTransition(label = "badge")
+        turn.animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(24_000, easing = androidx.compose.animation.core.LinearEasing)), label = "spin")
+    } else null
+    val badgeShape = if (expressive) CachedExpressiveShapes.Cookie9Sided else CircleShape
     Box(modifier.size(88.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.matchParentSize().graphicsLayer { rotationZ = rotation }.clip(MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.secondaryContainer))
+        Box(
+            Modifier
+                .matchParentSize()
+                .then(if (rotationState != null) Modifier.graphicsLayer { rotationZ = rotationState.value } else Modifier)
+                .clip(badgeShape)
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+        )
         Icon(icon, null, Modifier.size(34.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
     }
 }

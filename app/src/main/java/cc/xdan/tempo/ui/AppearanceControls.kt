@@ -124,7 +124,7 @@ private fun FeelSelector(feel: ExpressiveFeel, onSelect: (ExpressiveFeel) -> Uni
                         Box(
                             Modifier
                                 .size(30.dp)
-                                .clip(if (option == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Cookie9Sided.toShape() else CircleShape)
+                                .clip(if (option == ExpressiveFeel.EXPRESSIVE) CachedExpressiveShapes.Cookie9Sided else CircleShape)
                                 .background(if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant),
                         )
                         Text(title, style = TempoEmphasizedType.titleEmphasized)
@@ -151,7 +151,7 @@ private fun ThemePresetCard(preset: ThemePreset, dark: Boolean, active: Boolean,
     val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     val swatches = listOf(preview.primary, preview.tertiary, preview.primaryContainer)
     val swatchShapes = if (expressive) {
-        listOf(MaterialShapes.Cookie6Sided.toShape(), CircleShape, MaterialShapes.Arch.toShape())
+        listOf(CachedExpressiveShapes.Cookie6Sided, CircleShape, CachedExpressiveShapes.Arch)
     } else listOf(CircleShape, CircleShape, CircleShape)
     Surface(
         onClick = choose,

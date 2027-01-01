@@ -217,18 +217,36 @@ private fun ComparisonBlock(block: ScheduleBlock, appearance: Appearance, modifi
     }
 }
 
-private data class ComparisonEvent(val owner: String, val appearance: Appearance, val block: ScheduleBlock)
+private data class ComparisonEvent(val key: String, val owner: String, val appearance: Appearance, val block: ScheduleBlock)
 
 @Composable
 private fun CombinedAgenda(tables: List<SavedTimetable>, day: Int, slices: List<ComparisonSlice>, modifier: Modifier) {
     val everyoneLabel = stringResource(R.string.ap_compare_everyone)
     val events = remember(tables, day, slices, everyoneLabel) {
-        (tables.flatMap { table -> ScheduleResolver.resolve(table.timetable, day).filterNot { it is ScheduleBlock.Free }.map { ComparisonEvent(table.timetable.name, table.timetable.appearance, it) } } +
-            slices.filter { it.sharedFree }.map { ComparisonEvent(everyoneLabel, Appearance(), ScheduleBlock.Free(it.time)) }).sortedBy { it.block.time.start }
+        val seen = HashMap<String, Int>()
+        fun uniqueKey(base: String): String {
+            val count = seen[base] ?: 0
+            seen[base] = count + 1
+            return if (count == 0) base else "$base#$count"
+        }
+        (tables.flatMap { table ->
+            ScheduleResolver.resolve(table.timetable, day).filterNot { it is ScheduleBlock.Free }.map { block ->
+                val blockPart = when (block) {
+                    is ScheduleBlock.Lesson -> "lesson:${block.session.id}"
+                    is ScheduleBlock.Break -> "break:${block.scheduled.id}"
+                    is ScheduleBlock.Free -> "free"
+                }
+                val baseKey = "${table.id}:$blockPart:${block.time.start}-${block.time.end}"
+                ComparisonEvent(uniqueKey(baseKey), table.timetable.name, table.timetable.appearance, block)
+            }
+        } + slices.filter { it.sharedFree }.map { slice ->
+            val baseKey = "shared:free:${slice.time.start}-${slice.time.end}"
+            ComparisonEvent(uniqueKey(baseKey), everyoneLabel, Appearance(), ScheduleBlock.Free(slice.time))
+        }).sortedBy { it.block.time.start }
     }
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (events.isEmpty()) item { Text(stringResource(R.string.ap_compare_no_activities_on, stringResource(weekdayNameRes(day)))) }
-        items(events) { event ->
+        if (events.isEmpty()) item(key = "empty") { Text(stringResource(R.string.ap_compare_no_activities_on, stringResource(weekdayNameRes(day)))) }
+        items(events, key = { it.key }) { event ->
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(if (event.block is ScheduleBlock.Free) Icons.Outlined.Groups else Icons.Outlined.PersonOutline, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)

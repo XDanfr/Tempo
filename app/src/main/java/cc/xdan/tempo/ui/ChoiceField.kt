@@ -99,7 +99,7 @@ private fun <T> ChoiceSheet(title: String, selected: T, options: List<T>, option
                     Text(optionLabel(option), Modifier.weight(1f), style = TempoEmphasizedType.titleEmphasized)
                     if (active) {
                         ExpressiveShapeMedallion(
-                            shape = if (expressive) MaterialShapes.Cookie6Sided.toShape() else CircleShape,
+                            shape = if (expressive) CachedExpressiveShapes.Cookie6Sided else CircleShape,
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary,
                             size = 30.dp,

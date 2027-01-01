@@ -65,7 +65,7 @@ fun TimetableManager(
                     modifier = Modifier.semantics { selected = active },
                 ) {
                     ExpressiveShapeMedallion(
-                        shape = if (expressive && active) MaterialShapes.Cookie6Sided.toShape() else if (expressive) RoundedCornerShape(14.dp) else CircleShape,
+                        shape = if (expressive && active) CachedExpressiveShapes.Cookie6Sided else if (expressive) RoundedCornerShape(14.dp) else CircleShape,
                         containerColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
                         contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                         size = 40.dp,
@@ -241,7 +241,7 @@ fun TimetableManager(
         shape = RoundedCornerShape(32.dp),
         icon = {
             ExpressiveShapeMedallion(
-                shape = if (expressive) MaterialShapes.Cookie6Sided.toShape() else CircleShape,
+                shape = if (expressive) CachedExpressiveShapes.Cookie6Sided else CircleShape,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 size = 48.dp,
@@ -265,7 +265,7 @@ fun TimetableManager(
             shape = RoundedCornerShape(32.dp),
             icon = {
                 ExpressiveShapeMedallion(
-                    shape = if (expressive) MaterialShapes.SoftBurst.toShape() else CircleShape,
+                    shape = if (expressive) CachedExpressiveShapes.SoftBurst else CircleShape,
                     containerColor = MaterialTheme.colorScheme.errorContainer,
                     contentColor = MaterialTheme.colorScheme.onErrorContainer,
                     size = 48.dp,
@@ -289,7 +289,7 @@ fun TimetableManager(
             shape = RoundedCornerShape(32.dp),
             icon = {
                 ExpressiveShapeMedallion(
-                    shape = if (expressive) MaterialShapes.Clover4Leaf.toShape() else CircleShape,
+                    shape = if (expressive) CachedExpressiveShapes.Clover4Leaf else CircleShape,
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     size = 48.dp,
@@ -311,7 +311,7 @@ fun TimetableManager(
         shape = RoundedCornerShape(32.dp),
         icon = {
             ExpressiveShapeMedallion(
-                shape = if (expressive) MaterialShapes.Arch.toShape() else CircleShape,
+                shape = if (expressive) CachedExpressiveShapes.Arch else CircleShape,
                 containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                 contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 size = 48.dp,

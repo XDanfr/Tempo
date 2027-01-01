@@ -82,8 +82,8 @@ describe("screens/SettingsScreen read-only guards", () => {
 
     render(<SettingsScreen timetable={mine} readOnly={false} onOpenWhatsNew={openWhatsNew} />);
 
-    expect(screen.getByText("Version 0.8.2")).toBeInTheDocument();
-    expect(screen.getByText(/Tempo Web 0\.8\.2/)).toBeInTheDocument();
+    expect(screen.getByText("Version 0.9.2")).toBeInTheDocument();
+    expect(screen.getByText(/Tempo Web 0\.9\.2/)).toBeInTheDocument();
 
     const buttons = screen.getAllByRole("button", { name: /What's new/i });
     expect(buttons.length).toBe(2);

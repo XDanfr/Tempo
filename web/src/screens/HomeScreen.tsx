@@ -922,8 +922,8 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
             border: "none",
           }}
         >
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-            <div>
+          <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 10, marginBottom: 10 }}>
+            <div style={{ minWidth: 160, flex: "1 1 180px" }}>
               <div style={{ fontWeight: 700, fontSize: 17 }}>{t("wh_your_progress")}</div>
               <div style={{ fontSize: 12, opacity: 0.85 }}>
                 {t("wh_progress_summary", {

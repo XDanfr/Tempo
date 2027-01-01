@@ -79,7 +79,7 @@ fun IconPicker(selected: SubjectIcon, dismiss: () -> Unit, choose: (SubjectIcon)
                 ) {
                     Column(Modifier.heightIn(min = 88.dp).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ExpressiveShapeMedallion(
-                            shape = if (active && expressive) MaterialShapes.Cookie6Sided.toShape() else CircleShape,
+                            shape = if (active && expressive) CachedExpressiveShapes.Cookie6Sided else CircleShape,
                             containerColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
                             contentColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                             size = 40.dp,

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "wouter";
 import { M3eTheme, M3eThemeElement } from "@m3e/react/theme";
 import { M3eNavRail, M3eNavRailToggle } from "@m3e/react/nav-rail";
 import { M3eNavItem } from "@m3e/react/nav-bar";
@@ -114,6 +115,7 @@ export function AppShell({
   children,
 }: AppShellProps) {
   const { t: tr } = useI18n();
+  const [location] = useLocation();
   const {
     demoMode,
     collection,
@@ -537,7 +539,7 @@ export function AppShell({
           </div>
         )}
 
-        <SeasonalSnowOverlay />
+        <SeasonalSnowOverlay routeKey={`${routeKind}:${location}`} immersive={isImmersiveMeetups} />
         {overlay}
       </div>
     </M3eTheme>

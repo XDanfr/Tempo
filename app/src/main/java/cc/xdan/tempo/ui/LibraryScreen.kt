@@ -240,7 +240,7 @@ fun SubjectEditor(existing: Subject?, sessionCount: Int, onDismiss: () -> Unit, 
                 val isSelected = colour == option.argb
                 val scale by animateFloatAsState(if (isSelected) 1.08f else 1f, TempoMotion.fastSpatial(), label = "swatchScale")
                 val swatchShape = when {
-                    isSelected && expressive -> MaterialShapes.Cookie9Sided.toShape()
+                    isSelected && expressive -> CachedExpressiveShapes.Cookie9Sided
                     isSelected -> RoundedCornerShape(14.dp)
                     else -> CircleShape
                 }

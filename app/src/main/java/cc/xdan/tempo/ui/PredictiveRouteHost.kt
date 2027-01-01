@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import cc.xdan.tempo.design.TempoMotion
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.collect
@@ -151,6 +152,8 @@ fun PredictiveSettingsHost(route: String?, navigateBack: () -> Unit, screen: @Co
     }
 }
 
+private val nextOverlayLayerSeq = AtomicInteger(1)
+
 /**
  * Full-screen overlay host with real Android predictive back gesture preview and smooth M3 Expressive
  * enter/exit transitions, replacing abrupt modal `Dialog` windows.
@@ -163,6 +166,7 @@ fun <T> PredictiveOverlayHost(
     backEnabled: Boolean = true,
     content: @Composable AnimatedVisibilityScope.(T) -> Unit,
 ) {
+    val overlayLayerId = remember { "overlay:${nextOverlayLayerSeq.getAndIncrement()}" }
     val progress = remember { Animatable(0f) }
     val completion = remember { Animatable(0f) }
     var edge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
@@ -237,7 +241,9 @@ fun <T> PredictiveOverlayHost(
                     },
                 color = MaterialTheme.colorScheme.background,
             ) {
-                this@AnimatedContent.content(state)
+                SeasonalSnowLayerScope(layerId = overlayLayerId) {
+                    this@AnimatedContent.content(state)
+                }
             }
         }
     }

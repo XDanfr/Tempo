@@ -58,7 +58,6 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -66,7 +65,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -132,7 +130,7 @@ fun ProfileAvatar(name: String, size: androidx.compose.ui.unit.Dp, spin: Boolean
         Box(
             Modifier.matchParentSize()
                 .graphicsLayer { rotationZ = rotation }
-                .clip(if (expressive) MaterialShapes.Cookie9Sided.toShape() else CircleShape)
+                .clip(if (expressive) CachedExpressiveShapes.Cookie9Sided else CircleShape)
                 .background(colour),
         )
         if (name.isBlank()) Icon(Icons.Outlined.Person, null, Modifier.size(size * .5f), tint = subjectForeground(colour))
@@ -226,7 +224,7 @@ fun ProfileScreen(
                 ) {
                     Box(Modifier.fillMaxWidth()) {
                         ExpressiveWatermarkShape(
-                            shape = MaterialShapes.Cookie12Sided.toShape(),
+                            shape = CachedExpressiveShapes.Cookie12Sided,
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.06f),
                             size = 132.dp,
                             rotationDegrees = 16f,
@@ -380,7 +378,7 @@ fun ProfileScreen(
                     ) {
                         Box(Modifier.fillMaxWidth()) {
                             ExpressiveWatermarkShape(
-                                shape = MaterialShapes.Sunny.toShape(),
+                                shape = CachedExpressiveShapes.Sunny,
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.09f),
                                 size = 90.dp,
                                 rotationDegrees = 14f,
@@ -402,7 +400,7 @@ fun ProfileScreen(
                     ) {
                         Box(Modifier.fillMaxWidth()) {
                             ExpressiveWatermarkShape(
-                                shape = MaterialShapes.Cookie9Sided.toShape(),
+                                shape = CachedExpressiveShapes.Cookie9Sided,
                                 tint = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.09f),
                                 size = 90.dp,
                                 rotationDegrees = -14f,
@@ -425,7 +423,7 @@ fun ProfileScreen(
                     ) {
                         Box(Modifier.fillMaxWidth()) {
                             ExpressiveWatermarkShape(
-                                shape = MaterialShapes.Arch.toShape(),
+                                shape = CachedExpressiveShapes.Arch,
                                 tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.09f),
                                 size = 90.dp,
                                 rotationDegrees = -12f,
@@ -457,7 +455,7 @@ fun ProfileScreen(
                     ) {
                         Box(Modifier.fillMaxWidth()) {
                             ExpressiveWatermarkShape(
-                                shape = MaterialShapes.Clover4Leaf.toShape(),
+                                shape = CachedExpressiveShapes.Clover4Leaf,
                                 tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
                                 size = 90.dp,
                                 rotationDegrees = 14f,
@@ -589,7 +587,7 @@ private fun YouSettingsRow(
     subtitle: String,
     onClick: () -> Unit,
 ) {
-    val shapes = listOf(MaterialShapes.Cookie6Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Arch)
+    val shapes = listOf(CachedExpressiveShapes.Cookie6Sided, CachedExpressiveShapes.Clover4Leaf, CachedExpressiveShapes.Sunny, CachedExpressiveShapes.Arch)
     ExpressiveSegmentedRow(
         index = index,
         count = count,
@@ -597,7 +595,7 @@ private fun YouSettingsRow(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         ExpressiveShapeMedallion(
-            shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) shapes[index % shapes.size].toShape() else CircleShape,
+            shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) shapes[index % shapes.size] else CircleShape,
             containerColor = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             size = 40.dp,

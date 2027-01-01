@@ -243,7 +243,7 @@ class ExportCoreAndSocialCardsTest {
         val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
         val uri = writeShareablePng(context, bitmap, "Tempo-test-share.png")
         assertEquals("content", uri.scheme)
-        assertTrue(uri.authority!!.endsWith(".updates"))
+        assertTrue(uri.authority!!.endsWith(".shares"))
 
         val intent = buildSharePngIntent(uri, "My Week")
         assertEquals(Intent.ACTION_SEND, intent.action)

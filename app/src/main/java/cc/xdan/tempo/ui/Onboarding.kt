@@ -332,7 +332,7 @@ private fun OptionCard(icon: ImageVector, title: String, detail: String, selecte
         modifier = Modifier.fillMaxWidth().graphicsLayer { scaleX = scale; scaleY = scale }.semantics { this.selected = selected; role = Role.RadioButton }) {
         Row(Modifier.padding(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             ExpressiveShapeMedallion(
-                shape = if (selected && expressive) MaterialShapes.Cookie9Sided.toShape() else CircleShape,
+                shape = if (selected && expressive) CachedExpressiveShapes.Cookie9Sided else CircleShape,
                 containerColor = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
                 contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                 size = 48.dp,
@@ -356,7 +356,7 @@ private fun DayToggle(letter: String, name: String, on: Boolean, modifier: Modif
     val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     val container by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, TempoMotion.effects(), label = "day")
     val shape = when {
-        on && expressive -> MaterialShapes.Cookie7Sided.toShape()
+        on && expressive -> CachedExpressiveShapes.Cookie7Sided
         on -> CircleShape
         else -> RoundedCornerShape(14.dp)
     }
@@ -383,14 +383,14 @@ private fun Welcome(importTimetable: () -> Unit, manageTimetables: (() -> Unit)?
     LaunchedEffect(Unit) { delay(120); shown = true }
     Box(Modifier.fillMaxWidth()) {
         ExpressiveWatermarkShape(
-            shape = MaterialShapes.SoftBurst.toShape(),
+            shape = CachedExpressiveShapes.SoftBurst,
             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
             size = 180.dp,
             rotationDegrees = 18f,
             modifier = Modifier.align(Alignment.TopEnd).offset(x = 30.dp, y = (-24).dp),
         )
         ExpressiveWatermarkShape(
-            shape = MaterialShapes.Clover4Leaf.toShape(),
+            shape = CachedExpressiveShapes.Clover4Leaf,
             tint = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.08f),
             size = 140.dp,
             rotationDegrees = -14f,
@@ -535,21 +535,25 @@ private fun Finished(timetable: Timetable) {
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SetupDoneBadge(modifier: Modifier) {
-    Box(modifier.clip(MaterialShapes.Cookie9Sided.toShape()).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    Box(
+        modifier
+            .clip(if (expressive) CachedExpressiveShapes.Cookie9Sided else CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer),
+        contentAlignment = Alignment.Center,
+    ) {
         Icon(Icons.Outlined.Check, null, Modifier.size(56.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun NumberToggle(label: String, selected: Boolean, hint: String?, modifier: Modifier, choose: () -> Unit) {
     val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     val container by animateColorAsState(if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHigh, TempoMotion.effects(), label = "number")
     val shape = when {
-        selected && expressive -> MaterialShapes.Cookie7Sided.toShape()
+        selected && expressive -> CachedExpressiveShapes.Cookie7Sided
         selected -> CircleShape
         else -> RoundedCornerShape(16.dp)
     }

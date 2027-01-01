@@ -16,7 +16,6 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -24,7 +23,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,7 +96,7 @@ fun FeedbackHost(feedback: Feedback?, undo: (Int) -> Unit, redo: (Int) -> Unit, 
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 ExpressiveShapeMedallion(
-                    shape = if (expressive) MaterialShapes.Cookie6Sided.toShape() else CircleShape,
+                    shape = if (expressive) CachedExpressiveShapes.Cookie6Sided else CircleShape,
                     containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
                     contentColor = MaterialTheme.colorScheme.primary,
                     size = 30.dp,

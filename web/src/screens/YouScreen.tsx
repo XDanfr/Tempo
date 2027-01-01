@@ -31,7 +31,7 @@ import { useTempoStore } from "../state/store";
 import { localizedAchievementDetail, localizedAchievementTitle, useI18n } from "../i18n";
 
 export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const { collection, setProfileName, info } = useTempoStore();
   const {
     accountId,
@@ -183,8 +183,8 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
           </button>
           <div style={{ fontSize: 13, fontWeight: 600, color: "var(--md-sys-color-primary)", marginTop: 2 }}>
             {myHandle
-              ? t("wy_you_meta_handle", { handle: myHandle, level: summary.level, count: unlockedList.length })
-              : t("wy_you_meta", { level: summary.level, count: unlockedList.length })}
+              ? tp("wy_you_meta_handle_one", "wy_you_meta_handle_other", unlockedList.length, { handle: myHandle, level: summary.level })
+              : tp("wy_you_meta_one", "wy_you_meta_other", unlockedList.length, { level: summary.level })}
           </div>
         </div>
 

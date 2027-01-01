@@ -207,10 +207,10 @@ private fun StatTiles(stats: WeekTotals, word: String) {
     val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
     val tileShape = RoundedCornerShape(if (expressive) 30.dp else 20.dp)
     val tiles = listOf(
-        Triple("${word.replaceFirstChar(Char::titlecase)}s", stats.sessions.toString(), Triple(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, MaterialShapes.Cookie9Sided.toShape())),
-        Triple(stringResource(R.string.ah_scheduled), durationLabel(stats.sessionMinutes), Triple(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, MaterialShapes.Arch.toShape())),
-        Triple(stringResource(R.string.ah_free_time), durationLabel(stats.freeMinutes), Triple(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer, MaterialShapes.SoftBurst.toShape())),
-        Triple(stringResource(R.string.ah_breaks), durationLabel(stats.breakMinutes), Triple(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface, MaterialShapes.Clover4Leaf.toShape())),
+        Triple("${word.replaceFirstChar(Char::titlecase)}s", stats.sessions.toString(), Triple(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer, CachedExpressiveShapes.Cookie9Sided)),
+        Triple(stringResource(R.string.ah_scheduled), durationLabel(stats.sessionMinutes), Triple(MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer, CachedExpressiveShapes.Arch)),
+        Triple(stringResource(R.string.ah_free_time), durationLabel(stats.freeMinutes), Triple(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer, CachedExpressiveShapes.SoftBurst)),
+        Triple(stringResource(R.string.ah_breaks), durationLabel(stats.breakMinutes), Triple(MaterialTheme.colorScheme.surfaceContainerHigh, MaterialTheme.colorScheme.onSurface, CachedExpressiveShapes.Clover4Leaf)),
     )
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         tiles.chunked(2).forEachIndexed { rowIndex, row ->
@@ -396,7 +396,7 @@ private fun WeekXp(timetable: Timetable, days: List<WeekDay>, today: LocalDate) 
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             ExpressiveShapeMedallion(
-                shape = if (expressive) MaterialShapes.Cookie9Sided.toShape() else CircleShape,
+                shape = if (expressive) CachedExpressiveShapes.Cookie9Sided else CircleShape,
                 containerColor = MaterialTheme.colorScheme.tertiary,
                 contentColor = MaterialTheme.colorScheme.onTertiary,
                 size = 62.dp,
