@@ -153,7 +153,7 @@ fun SharePreviewDialog(shared: SharedTimetable, addAsPerson: () -> Unit, importO
         shape = RoundedCornerShape(32.dp),
         icon = {
             ExpressiveShapeMedallion(
-                shape = if (expressive) MaterialShapes.Clover4Leaf.toShape() else CircleShape,
+                shape = if (expressive) CachedExpressiveShapes.Clover4Leaf else CircleShape,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 size = 48.dp,

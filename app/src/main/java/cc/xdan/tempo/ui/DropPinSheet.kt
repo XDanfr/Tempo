@@ -41,14 +41,12 @@ import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -446,7 +444,7 @@ fun DropPinDialog(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
                                                 ExpressiveShapeMedallion(
-                                                    shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Arch.toShape() else CircleShape,
+                                                    shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) CachedExpressiveShapes.Arch else CircleShape,
                                                     containerColor = tint.copy(alpha = 0.22f),
                                                     contentColor = tint,
                                                     size = 30.dp,
@@ -559,7 +557,7 @@ fun DropPinDialog(
                                             ) {
                                                 if (target.isGroup) {
                                                     ExpressiveShapeMedallion(
-                                                        shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) MaterialShapes.Cookie6Sided.toShape() else CircleShape,
+                                                        shape = if (LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE) CachedExpressiveShapes.Cookie6Sided else CircleShape,
                                                         containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
                                                         contentColor = MaterialTheme.colorScheme.primary,
                                                         size = 26.dp,

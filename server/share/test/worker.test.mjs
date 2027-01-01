@@ -2326,4 +2326,148 @@ test("#127: per-account caps bound shares, groups, passkeys, invites, sessions, 
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM messages WHERE id = ?").get(newMsgId).n, 1);
 });
 
+test("Chat accepts up to 48 KB encrypted bodyBlob and rejects larger payloads", async () => {
+  const { env } = makeEnv();
+  const u1 = await registerUser(env, "198.51.100.50");
+  const u2 = await registerUser(env, "198.51.100.51");
+  const inv = await (await req(env, "POST", "/api/friends/invite", { session: u1.session })).json();
+  await req(env, "POST", "/api/friends/request", { body: { inviteId: inv.inviteId, payload: "abc" }, session: u2.session });
+  const fList = await (await req(env, "GET", "/api/friends", { session: u1.session })).json();
+  await req(env, "POST", `/api/friends/accept/${fList.incoming[0].id}`, { session: u1.session });
+  const dmThread = u1.accountId < u2.accountId ? `dm:${u1.accountId}:${u2.accountId}` : `dm:${u2.accountId}:${u1.accountId}`;
+
+  const ok48k = new Uint8Array(48 * 1024);
+  ok48k.fill(42);
+  const resOk = await req(env, "POST", `/api/chat/${encodeURIComponent(dmThread)}`, {
+    session: u1.session,
+    body: { bodyBlob: b64url(ok48k) },
+  });
+  assert.equal(resOk.status, 201);
+
+  const tooBig = new Uint8Array(48 * 1024 + 1);
+  tooBig.fill(7);
+  const resTooBig = await req(env, "POST", `/api/chat/${encodeURIComponent(dmThread)}`, {
+    session: u1.session,
+    body: { bodyBlob: b64url(tooBig) },
+  });
+  assert.equal(resTooBig.status, 400);
+});
+
+test("Ephemeral encrypted media relay supports upload/fetch without D1 writes, enforces auth, 404, oversize, and rate limit", async () => {
+  const { env, sqlite } = makeEnv();
+  const u1 = await registerUser(env, "198.51.100.60");
+  const u2 = await registerUser(env, "198.51.100.61");
+  const u3 = await registerUser(env, "198.51.100.62");
+
+  const g = await (await req(env, "POST", "/api/groups", {
+    session: u1.session,
+    body: { nameBlob: b64url(new Uint8Array([1])), entryBlob: b64url(new Uint8Array([2])) },
+  })).json();
+  const joinRes = await req(env, "POST", `/api/groups/${g.id}/join`, {
+    session: u2.session,
+    body: { entryBlob: b64url(new Uint8Array([3])), inviteToken: g.inviteToken },
+  });
+  assert.equal(joinRes.status, 200);
+
+  const gOther = await (await req(env, "POST", "/api/groups", {
+    session: u1.session,
+    body: { nameBlob: b64url(new Uint8Array([4])), entryBlob: b64url(new Uint8Array([5])) },
+  })).json();
+
+  const mediaBytes = new Uint8Array(1024);
+  for (let i = 0; i < mediaBytes.length; i++) mediaBytes[i] = i & 0xff;
+
+  // Non-member cannot upload
+  assert.equal((await req(env, "POST", `/api/chat/${g.id}/ephemeral`, {
+    session: u3.session,
+    body: mediaBytes,
+    headers: { "content-type": "application/octet-stream" },
+  })).status, 403);
+
+  // Empty body rejected
+  assert.equal((await req(env, "POST", `/api/chat/${g.id}/ephemeral`, {
+    session: u1.session,
+    body: new Uint8Array(0),
+    headers: { "content-type": "application/octet-stream" },
+  })).status, 400);
+
+  // Oversize (>512 KB) rejected with 413
+  assert.equal((await req(env, "POST", `/api/chat/${g.id}/ephemeral`, {
+    session: u1.session,
+    body: new Uint8Array(512 * 1024 + 1),
+    headers: { "content-type": "application/octet-stream" },
+  })).status, 413);
+
+  // Upload succeeds, returns 201 with 900s TTL, and writes nothing to messages table
+  const messagesBefore = sqlite.prepare("SELECT COUNT(*) AS n FROM messages").get().n;
+  const up = await req(env, "POST", `/api/chat/${g.id}/ephemeral`, {
+    session: u1.session,
+    body: mediaBytes,
+    headers: { "content-type": "application/octet-stream" },
+  });
+  assert.equal(up.status, 201);
+  const upJson = await up.json();
+  assert.equal(upJson.expiresInSec, 900);
+  assert.match(upJson.mediaId, /^[A-Za-z0-9_-]{22}$/);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM messages").get().n, messagesBefore);
+
+  // Member u2 can fetch exact encrypted bytes with private max-age=900
+  const dl = await req(env, "GET", `/api/chat/${g.id}/ephemeral/${upJson.mediaId}`, {
+    session: u2.session,
+  });
+  assert.equal(dl.status, 200);
+  assert.equal(dl.headers.get("content-type"), "application/octet-stream");
+  assert.equal(dl.headers.get("cache-control"), "private, max-age=900");
+  assert.deepEqual(new Uint8Array(await dl.arrayBuffer()), mediaBytes);
+
+  // Non-member cannot fetch
+  assert.equal((await req(env, "GET", `/api/chat/${g.id}/ephemeral/${upJson.mediaId}`, {
+    session: u3.session,
+  })).status, 403);
+
+  // Cannot fetch across a different thread even if caller belongs to both
+  assert.equal((await req(env, "GET", `/api/chat/${gOther.id}/ephemeral/${upJson.mediaId}`, {
+    session: u1.session,
+  })).status, 404);
+
+  // Missing mediaId returns 404
+  assert.equal((await req(env, "GET", `/api/chat/${g.id}/ephemeral/AAAAAAAAAAAAAAAAAAAAAA`, {
+    session: u1.session,
+  })).status, 404);
+
+  // Works with percent-encoded DM thread ids
+  const inv = await (await req(env, "POST", "/api/friends/invite", { session: u1.session })).json();
+  await req(env, "POST", "/api/friends/request", { body: { inviteId: inv.inviteId, payload: "abc" }, session: u2.session });
+  const fList = await (await req(env, "GET", "/api/friends", { session: u1.session })).json();
+  await req(env, "POST", `/api/friends/accept/${fList.incoming[0].id}`, { session: u1.session });
+  const dmThread = u1.accountId < u2.accountId ? `dm:${u1.accountId}:${u2.accountId}` : `dm:${u2.accountId}:${u1.accountId}`;
+  const dmUp = await req(env, "POST", `/api/chat/${encodeURIComponent(dmThread)}/ephemeral`, {
+    session: u1.session,
+    body: new Uint8Array([9, 8, 7]),
+    headers: { "content-type": "application/octet-stream" },
+  });
+  assert.equal(dmUp.status, 201);
+  const { mediaId: dmMediaId } = await dmUp.json();
+  const dmDl = await req(env, "GET", `/api/chat/${dmThread}/ephemeral/${dmMediaId}`, { session: u2.session });
+  assert.equal(dmDl.status, 200);
+  assert.deepEqual(new Uint8Array(await dmDl.arrayBuffer()), new Uint8Array([9, 8, 7]));
+
+  // Rate limit: 20 ephemeral_post per minute per account (u1 already did 4 posts above: empty, oversize, group, dm)
+  for (let i = 0; i < 16; i++) {
+    const r = await req(env, "POST", `/api/chat/${g.id}/ephemeral`, {
+      session: u1.session,
+      body: new Uint8Array([i]),
+      headers: { "content-type": "application/octet-stream" },
+    });
+    assert.equal(r.status, 201);
+  }
+  const limited = await req(env, "POST", `/api/chat/${g.id}/ephemeral`, {
+    session: u1.session,
+    body: new Uint8Array([99]),
+    headers: { "content-type": "application/octet-stream" },
+  });
+  assert.equal(limited.status, 429);
+});
+
+
 

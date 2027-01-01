@@ -1,5 +1,6 @@
 import { fromBase64Url, open, profileKey, seal, sha256Bytes, toBase64Url } from "../core/crypto";
-import { getMeta, setMeta } from "../storage/db";
+import { isDemoModeActive } from "../demo/demoMode";
+import { getMeta, getTempoDb, setMeta } from "../storage/db";
 import { apiRequest, throwApiError } from "./api";
 import { FriendStore, GroupStore } from "./social";
 
@@ -20,13 +21,73 @@ export interface MeetupPin {
   kind?: string; // "meetup" or "spot"
 }
 
+export interface PollData {
+  id: string;
+  question: string;
+  options: string[];
+  multi?: boolean;
+}
+
+export interface FreeSlotData {
+  dateIso: string;
+  startMin: number;
+  endMin: number;
+  note?: string;
+}
+
+export type ChatMessageType =
+  | "text"
+  | "pin"
+  | "rsvp"
+  | "pin_clear"
+  | "reaction"
+  | "voice"
+  | "image"
+  | "rtc_signal"
+  | "poll"
+  | "poll_vote"
+  | "free_slot";
+
 export interface ChatPayload {
   v: number;
-  type: "text" | "pin" | "rsvp" | "pin_clear";
+  type: ChatMessageType;
   text: string;
   pin?: MeetupPin | null;
   replyToPinId?: string | null;
   rsvp?: "going" | "maybe" | "cant_go" | "on_my_way" | null;
+  // Shared reply metadata on visible messages
+  replyToMessageId?: string | null;
+  replyToSenderId?: string | null;
+  replyToPreview?: string | null;
+  // Reaction (hidden from main timeline)
+  targetMessageId?: string | null;
+  emoji?: string | null;
+  reactionAction?: "add" | "remove" | null;
+  // Voice note (inline compact base64url Opus/AAC)
+  audioB64?: string | null;
+  audioMime?: string | null;
+  audioDurationMs?: number | null;
+  waveform?: number[] | null;
+  // E2EE image (ephemeral relay or P2P DataChannel)
+  mediaId?: string | null;
+  mediaKey?: string | null;
+  mediaMime?: string | null;
+  mediaWidth?: number | null;
+  mediaHeight?: number | null;
+  mediaSize?: number | null;
+  mediaSha256?: string | null;
+  transferMode?: "p2p" | "ephemeral" | null;
+  // WebRTC signaling (hidden from main timeline)
+  signalId?: string | null;
+  signalTargetId?: string | null;
+  signalKind?: "offer" | "answer" | "ice" | "media_req" | null;
+  signalData?: string | null;
+  // Poll & poll vote
+  poll?: PollData | null;
+  replyToPollId?: string | null;
+  pollOptionIndex?: number | null;
+  // Shared free window card
+  freeSlot?: FreeSlotData | null;
 }
 
 export interface ChatMessage {
@@ -35,6 +96,48 @@ export interface ChatMessage {
   senderId: string;
   createdAt: number;
   payload: ChatPayload;
+}
+
+export interface PollResult {
+  poll: PollData;
+  optionVoters: string[][];
+  totalVotes: number;
+  uniqueVoters: string[];
+}
+
+export const QUICK_REACTION_EMOJIS = ["👍", "❤️", "😂", "🔥", "😮", "🎉"] as const;
+
+const VISIBLE_TYPES = new Set<ChatMessageType>(["text", "pin", "voice", "image", "poll", "free_slot"]);
+
+export function isVisibleChatMessage(m: ChatMessage): boolean {
+  return VISIBLE_TYPES.has(m.payload.type);
+}
+
+export function truncateReplyPreview(text: string, maxLen = 120): string {
+  const clean = text.trim().replace(/\s+/g, " ");
+  if (clean.length <= maxLen) return clean;
+  return `${clean.slice(0, maxLen - 1)}…`;
+}
+
+export function messagePreviewText(m: ChatMessage): string {
+  switch (m.payload.type) {
+    case "pin":
+      return truncateReplyPreview(`📍 ${m.payload.pin?.name ?? m.payload.text ?? "Pin"}`);
+    case "voice": {
+      const sec = Math.max(1, Math.round((m.payload.audioDurationMs ?? 0) / 1000));
+      return `🎤 Voice message (${sec}s)`;
+    }
+    case "image":
+      return truncateReplyPreview(m.payload.text ? `🖼 ${m.payload.text}` : "🖼 Photo");
+    case "poll":
+      return truncateReplyPreview(`📊 ${m.payload.poll?.question ?? "Poll"}`);
+    case "free_slot":
+      return truncateReplyPreview(
+        m.payload.freeSlot?.note ? `🗓 ${m.payload.freeSlot.note}` : "🗓 Free window",
+      );
+    default:
+      return truncateReplyPreview(m.payload.text ?? "");
+  }
 }
 
 export interface ActivePin {
@@ -166,6 +269,184 @@ export async function sendThreadMessage(
     createdAt: created.createdAt,
     payload,
   };
+}
+
+export function resolveReactions(messages: ChatMessage[]): Map<string, Map<string, string[]>> {
+  const state = new Map<string, Map<string, Set<string>>>();
+  const sorted = [...messages]
+    .filter((m) => m.payload.type === "reaction" && m.payload.targetMessageId && m.payload.emoji)
+    .sort((a, b) => a.createdAt - b.createdAt);
+
+  for (const m of sorted) {
+    const targetId = m.payload.targetMessageId!;
+    const emoji = m.payload.emoji!;
+    const action = m.payload.reactionAction === "remove" ? "remove" : "add";
+    let byEmoji = state.get(targetId);
+    if (!byEmoji) {
+      if (action === "remove") continue;
+      byEmoji = new Map<string, Set<string>>();
+      state.set(targetId, byEmoji);
+    }
+    let senders = byEmoji.get(emoji);
+    if (action === "add") {
+      if (!senders) {
+        senders = new Set<string>();
+        byEmoji.set(emoji, senders);
+      }
+      senders.add(m.senderId);
+    } else if (senders) {
+      senders.delete(m.senderId);
+      if (senders.size === 0) byEmoji.delete(emoji);
+      if (byEmoji.size === 0) state.delete(targetId);
+    }
+  }
+
+  const out = new Map<string, Map<string, string[]>>();
+  for (const [targetId, byEmoji] of state.entries()) {
+    const mapped = new Map<string, string[]>();
+    for (const [emoji, senders] of byEmoji.entries()) {
+      if (senders.size > 0) mapped.set(emoji, Array.from(senders));
+    }
+    if (mapped.size > 0) out.set(targetId, mapped);
+  }
+  return out;
+}
+
+export function resolvePollResults(messages: ChatMessage[]): Map<string, PollResult> {
+  const polls = new Map<string, PollData>();
+  const selections = new Map<string, Map<string, Set<number>>>(); // pollId -> senderId -> optionIndexes
+
+  const sorted = [...messages].sort((a, b) => a.createdAt - b.createdAt);
+  for (const m of sorted) {
+    if (m.payload.type === "poll" && m.payload.poll?.id) {
+      polls.set(m.payload.poll.id, m.payload.poll);
+      if (!selections.has(m.payload.poll.id)) {
+        selections.set(m.payload.poll.id, new Map<string, Set<number>>());
+      }
+    }
+  }
+
+  for (const m of sorted) {
+    if (m.payload.type !== "poll_vote") continue;
+    const pollId = m.payload.replyToPollId;
+    const optIdx = m.payload.pollOptionIndex;
+    if (!pollId || typeof optIdx !== "number" || !Number.isInteger(optIdx) || optIdx < 0) continue;
+    const poll = polls.get(pollId);
+    if (!poll || optIdx >= poll.options.length) continue;
+    let byVoter = selections.get(pollId);
+    if (!byVoter) {
+      byVoter = new Map<string, Set<number>>();
+      selections.set(pollId, byVoter);
+    }
+    let chosen = byVoter.get(m.senderId);
+    if (!chosen) {
+      chosen = new Set<number>();
+      byVoter.set(m.senderId, chosen);
+    }
+    if (poll.multi) {
+      if (chosen.has(optIdx)) chosen.delete(optIdx);
+      else chosen.add(optIdx);
+    } else {
+      chosen.clear();
+      chosen.add(optIdx);
+    }
+  }
+
+  const out = new Map<string, PollResult>();
+  for (const [pollId, poll] of polls.entries()) {
+    const optionVoters: string[][] = poll.options.map(() => []);
+    const byVoter = selections.get(pollId);
+    const uniqueVoters: string[] = [];
+    let totalVotes = 0;
+    if (byVoter) {
+      for (const [voterId, idxs] of byVoter.entries()) {
+        if (idxs.size > 0) uniqueVoters.push(voterId);
+        for (const idx of idxs) {
+          optionVoters[idx].push(voterId);
+          totalVotes += 1;
+        }
+      }
+    }
+    out.set(pollId, { poll, optionVoters, totalVotes, uniqueVoters });
+  }
+  return out;
+}
+
+export async function uploadEphemeralMedia(
+  threadId: string,
+  encryptedBytes: Uint8Array,
+): Promise<{ mediaId: string; expiresInSec: number }> {
+  const res = await apiRequest(`/chat/${encodeURIComponent(threadId)}/ephemeral`, {
+    method: "POST",
+    bytes: encryptedBytes,
+    timeoutMs: 30_000,
+  });
+  if (res.status !== 201) throwApiError(res.status, res.bytes);
+  return res.json<{ mediaId: string; expiresInSec: number }>();
+}
+
+export async function downloadEphemeralMedia(
+  threadId: string,
+  mediaId: string,
+): Promise<Uint8Array | null> {
+  const res = await apiRequest(
+    `/chat/${encodeURIComponent(threadId)}/ephemeral/${encodeURIComponent(mediaId)}`,
+    { method: "GET", timeoutMs: 30_000 },
+  );
+  if (res.status === 404) return null;
+  if (res.status !== 200) throwApiError(res.status, res.bytes);
+  return res.bytes;
+}
+
+interface CachedMediaRecord {
+  bytes: Uint8Array;
+  mime: string;
+  cachedAt: number;
+}
+
+const memoryMediaCache = new Map<string, CachedMediaRecord>();
+
+export function resetMediaCacheForTests(): void {
+  memoryMediaCache.clear();
+}
+
+export async function cacheDecryptedMedia(
+  mediaId: string,
+  bytes: Uint8Array,
+  mime: string,
+): Promise<void> {
+  const record: CachedMediaRecord = {
+    bytes: bytes.slice(),
+    mime: mime || "image/jpeg",
+    cachedAt: Date.now(),
+  };
+  memoryMediaCache.set(mediaId, record);
+  if (isDemoModeActive()) return;
+  try {
+    const db = await getTempoDb();
+    await db.put("chat", record, `media:${mediaId}`);
+  } catch {
+    // keep in-memory cache as fallback
+  }
+}
+
+export async function getCachedDecryptedMedia(
+  mediaId: string,
+): Promise<{ bytes: Uint8Array; mime: string } | null> {
+  const mem = memoryMediaCache.get(mediaId);
+  if (mem) return { bytes: mem.bytes, mime: mem.mime };
+  if (isDemoModeActive()) return null;
+  try {
+    const db = await getTempoDb();
+    const row = (await db.get("chat", `media:${mediaId}`)) as CachedMediaRecord | undefined;
+    if (row && row.bytes instanceof Uint8Array && row.mime) {
+      memoryMediaCache.set(mediaId, row);
+      return { bytes: row.bytes, mime: row.mime };
+    }
+  } catch {
+    // ignore IDB read failures
+  }
+  return null;
 }
 
 export function resolveActivePins(messages: ChatMessage[], nowMs = Date.now()): ActivePin[] {

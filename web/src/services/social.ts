@@ -19,7 +19,7 @@ import {
   removeTimetableFromCollection,
   updateTimetableInCollection,
 } from "../core/model";
-import { getTempoDb, updateCollectionAtomic } from "../storage/db";
+import { getMeta, getTempoDb, setMeta, updateCollectionAtomic } from "../storage/db";
 import { openEncryptedProfile, TempoProfile } from "./accounts";
 import { ApiError, apiRequest, throwApiError } from "./api";
 import { recordRawDelete, recordRawDeletes, recordRawWrite } from "./rawStoreMeta";
@@ -783,3 +783,67 @@ export async function syncFriendAndGroupTimetables(
 
   return { failures };
 }
+
+// ---- Local Block / Mute Safety Store ----
+
+const SAFETY_META_KEY = "social-safety-v1";
+
+export interface SafetyLists {
+  blocked: string[];
+  muted: string[];
+}
+
+let safetyFallback: SafetyLists = { blocked: [], muted: [] };
+
+export const BlockedStore = {
+  async list(): Promise<SafetyLists> {
+    try {
+      const stored = await getMeta<SafetyLists>(SAFETY_META_KEY);
+      if (stored && Array.isArray(stored.blocked) && Array.isArray(stored.muted)) {
+        safetyFallback = { blocked: [...stored.blocked], muted: [...stored.muted] };
+        return safetyFallback;
+      }
+    } catch {
+      // fall through to memory fallback
+    }
+    return { blocked: [...safetyFallback.blocked], muted: [...safetyFallback.muted] };
+  },
+
+  async save(next: SafetyLists): Promise<SafetyLists> {
+    safetyFallback = {
+      blocked: Array.from(new Set(next.blocked)),
+      muted: Array.from(new Set(next.muted)),
+    };
+    try {
+      await setMeta(SAFETY_META_KEY, safetyFallback);
+    } catch {
+      // keep memory fallback in demo / restricted storage
+    }
+    return safetyFallback;
+  },
+
+  async block(accountId: string): Promise<SafetyLists> {
+    const cur = await BlockedStore.list();
+    return BlockedStore.save({
+      blocked: [...cur.blocked, accountId],
+      muted: cur.muted.filter((id) => id !== accountId),
+    });
+  },
+
+  async unblock(accountId: string): Promise<SafetyLists> {
+    const cur = await BlockedStore.list();
+    return BlockedStore.save({
+      blocked: cur.blocked.filter((id) => id !== accountId),
+      muted: cur.muted,
+    });
+  },
+
+  async toggleMute(accountId: string): Promise<SafetyLists> {
+    const cur = await BlockedStore.list();
+    const isMuted = cur.muted.includes(accountId);
+    return BlockedStore.save({
+      blocked: cur.blocked,
+      muted: isMuted ? cur.muted.filter((id) => id !== accountId) : [...cur.muted, accountId],
+    });
+  },
+};

@@ -47,9 +47,7 @@ EXTRA_ORIGINS = "https://web.tempo.xdan.cc"
 [env.preview]
 name = "tempo-share-preview"
 workers_dev = false
-# TODO: Assign a dedicated preview custom domain (e.g. preview.tempo.xdan.cc) before deploying;
-# production already owns web.tempo.xdan.cc.
-# routes = [{ pattern = "web.tempo.xdan.cc", custom_domain = true }]
+routes = [{ pattern = "web.tempo.xdan.cc", custom_domain = true }]
 
 [env.preview.assets]
 directory = "../../web/dist"

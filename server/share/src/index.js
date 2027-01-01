@@ -1303,7 +1303,29 @@ async function keyWraps(request, env, parts) {
 }
 
 const MESSAGE_TTL = 30 * DAY;
-const MAX_CHAT_BODY = 4096;
+const MAX_CHAT_BODY = 48 * 1024;
+const MAX_EPHEMERAL_BYTES = 512 * 1024;
+const EPHEMERAL_TTL_SEC = 900;
+const EPHEMERAL_TTL_MS = EPHEMERAL_TTL_SEC * 1000;
+const EPHEMERAL_MEMORY_STORE = new Map();
+const MAX_EPHEMERAL_MEMORY_ITEMS = 128;
+
+function ephemeralCacheRequest(threadId, mediaId) {
+  return new Request(`https://ephemeral.tempo.invalid/${encodeURIComponent(threadId)}/${mediaId}`, {
+    method: "GET",
+  });
+}
+
+function pruneEphemeralMemory(now = Date.now()) {
+  for (const [k, v] of EPHEMERAL_MEMORY_STORE) {
+    if (v.expiresAt <= now) EPHEMERAL_MEMORY_STORE.delete(k);
+  }
+  while (EPHEMERAL_MEMORY_STORE.size >= MAX_EPHEMERAL_MEMORY_ITEMS) {
+    const oldest = EPHEMERAL_MEMORY_STORE.keys().next().value;
+    if (oldest === undefined) break;
+    EPHEMERAL_MEMORY_STORE.delete(oldest);
+  }
+}
 
 async function authorizeThread(env, me, threadId) {
   if (!threadId) return false;
@@ -1322,6 +1344,69 @@ async function authorizeThread(env, me, threadId) {
   return !!row;
 }
 
+async function chatEphemeral(request, env, me, threadId, mediaId) {
+  const now = Date.now();
+  const cache = globalThis.caches?.default || null;
+  if (!mediaId && request.method === "POST") {
+    const limited = await rateLimit(env, "ephemeral_post", me, 20, 60_000);
+    if (limited) return limited;
+    const { tooLarge, bytes } = await readBytes(request, MAX_EPHEMERAL_BYTES);
+    if (tooLarge) return problem(413, "Media larger than 512 KB");
+    if (!bytes || bytes.length === 0) return problem(400, "Media body missing");
+    const newMediaId = random(16);
+    if (cache) {
+      await cache.put(
+        ephemeralCacheRequest(threadId, newMediaId),
+        new Response(bytes, {
+          status: 200,
+          headers: {
+            "content-type": "application/octet-stream",
+            "cache-control": `public, max-age=${EPHEMERAL_TTL_SEC}`,
+          },
+        }),
+      );
+    } else {
+      pruneEphemeralMemory(now);
+      EPHEMERAL_MEMORY_STORE.set(`${threadId}:${newMediaId}`, {
+        bytes: bytes.slice(),
+        expiresAt: now + EPHEMERAL_TTL_MS,
+      });
+    }
+    return json({ mediaId: newMediaId, expiresInSec: EPHEMERAL_TTL_SEC }, 201);
+  }
+  if (mediaId && request.method === "GET") {
+    const limited = readRateLimit("ephemeral_get", me, 120, 60_000);
+    if (limited) return limited;
+    if (!ID.test(mediaId)) return problem(404, "Media expired or not found");
+    if (cache) {
+      const hit = await cache.match(ephemeralCacheRequest(threadId, mediaId));
+      if (!hit) return problem(404, "Media expired or not found");
+      const bytes = new Uint8Array(await hit.arrayBuffer());
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          "content-type": "application/octet-stream",
+          "cache-control": `private, max-age=${EPHEMERAL_TTL_SEC}`,
+        },
+      });
+    }
+    const key = `${threadId}:${mediaId}`;
+    const entry = EPHEMERAL_MEMORY_STORE.get(key);
+    if (!entry || entry.expiresAt <= now) {
+      if (entry) EPHEMERAL_MEMORY_STORE.delete(key);
+      return problem(404, "Media expired or not found");
+    }
+    return new Response(entry.bytes, {
+      status: 200,
+      headers: {
+        "content-type": "application/octet-stream",
+        "cache-control": `private, max-age=${EPHEMERAL_TTL_SEC}`,
+      },
+    });
+  }
+  return problem(405, "Method not allowed");
+}
+
 async function chat(request, env, parts) {
   const me = await account(env, request);
   if (!me) return problem(401, "Signed out");
@@ -1334,9 +1419,13 @@ async function chat(request, env, parts) {
   } catch {
     return problem(404, "Not found");
   }
-  if (!threadId || parts.length > 3) return problem(404, "Not found");
+  if (!threadId || parts.length > 5) return problem(404, "Not found");
+  if (parts.length > 3 && parts[3] !== "ephemeral") return problem(404, "Not found");
   const allowed = await authorizeThread(env, me, threadId);
   if (!allowed) return problem(403, "Not in this thread");
+  if (parts[3] === "ephemeral") {
+    return chatEphemeral(request, env, me, threadId, parts[4] || null);
+  }
   const url = new URL(request.url);
   const now = Date.now();
   if (request.method === "GET") {
@@ -1367,10 +1456,10 @@ async function chat(request, env, parts) {
   if (request.method === "POST") {
     const limited = await rateLimit(env, "chat_post", me, 60, 60_000);
     if (limited) return limited;
-    const { data: body, error: bodyError } = await readJson(request, 16 * 1024);
+    const { data: body, error: bodyError } = await readJson(request, 80 * 1024);
     if (bodyError) return bodyError;
     const bodyBlob = decodeBlob(body.bodyBlob, MAX_CHAT_BODY);
-    if (!bodyBlob) return problem(400, "Message missing or larger than 4 KB");
+    if (!bodyBlob) return problem(400, "Message missing or larger than 48 KB");
     const msgId = random(16);
     await env.DB.batch([
       env.DB.prepare(

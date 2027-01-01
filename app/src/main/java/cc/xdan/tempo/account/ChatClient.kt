@@ -3,15 +3,19 @@ package cc.xdan.tempo.account
 import android.content.Context
 import androidx.compose.runtime.mutableStateMapOf
 import cc.xdan.tempo.data.ShareCrypto
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.json.JSONObject
+import java.io.File
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 
@@ -22,7 +26,12 @@ import java.util.concurrent.ConcurrentHashMap
  */
 object ChatClient {
     private const val SYNC_PREFS = "chat-sync"
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private const val MEDIA_CACHE_DIR = "chat_media"
+    internal val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+        explicitNulls = false
+    }
     private val b64 = Base64.getUrlEncoder().withoutPadding()
     private val unb64 = Base64.getUrlDecoder()
     private val messageOrder = compareBy<ChatMessage>({ it.createdAt }, { it.id })
@@ -32,6 +41,8 @@ object ChatClient {
     private val threadsLock = Any()
     private val etags = ConcurrentHashMap<String, String>()
     private val hydratedThreads = ConcurrentHashMap.newKeySet<String>()
+
+    fun isHiddenPayloadType(type: String): Boolean = cc.xdan.tempo.account.isHiddenPayloadType(type)
 
     private fun syncPrefs(context: Context) = context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
     private fun cursorTsKey(accountId: String, threadId: String) = "cursor_ts|$accountId|$threadId"
@@ -224,6 +235,84 @@ object ChatClient {
         return msg
     }
 
+    /** Uploads opaque client-encrypted media bytes to the ephemeral thread relay and returns its `mediaId`. */
+    suspend fun uploadEphemeralMedia(
+        account: SignedIn,
+        threadId: String,
+        encryptedBytes: ByteArray,
+    ): String {
+        val encodedThread = URLEncoder.encode(threadId, "UTF-8").replace("%3A", ":")
+        val (code, body, _) = Accounts.call(
+            method = "POST",
+            path = "/chat/$encodedThread/ephemeral",
+            bytes = encryptedBytes,
+            session = account.session,
+        )
+        val text = String(body)
+        if (code != 200 && code != 201) Accounts.fail(code, text)
+        val obj = JSONObject(text)
+        return obj.optString("mediaId").takeIf { it.isNotBlank() }
+            ?: obj.optString("id").takeIf { it.isNotBlank() }
+            ?: throw AccountException("Missing mediaId from ephemeral upload.")
+    }
+
+    private fun mediaCacheFile(context: Context, mediaId: String): File {
+        val dir = File(context.cacheDir, MEDIA_CACHE_DIR).apply { if (!exists()) mkdirs() }
+        val digest = MessageDigest.getInstance("SHA-256").digest(mediaId.toByteArray(Charsets.UTF_8))
+        val name = digest.joinToString("") { "%02x".format(it) }
+        return File(dir, "$name.bin")
+    }
+
+    /** Stores decrypted media bytes in the local cache (used after uploading so sender sees photo instantaneously). */
+    suspend fun cacheDecryptedMedia(context: Context, mediaId: String, plainBytes: ByteArray) = withContext(Dispatchers.IO) {
+        runCatching {
+            val target = mediaCacheFile(context, mediaId)
+            val tmp = File(target.parentFile, "${target.name}.tmp")
+            tmp.writeBytes(plainBytes)
+            if (!tmp.renameTo(target)) {
+                target.writeBytes(plainBytes)
+                tmp.delete()
+            }
+        }
+    }
+
+    /**
+     * Fetches encrypted ephemeral media from the server relay (or returns cached decrypted bytes),
+     * decrypts with [mediaKey] via [ShareCrypto.open], verifies [sha256] if provided, and caches locally.
+     */
+    suspend fun downloadEphemeralMedia(
+        context: Context,
+        account: SignedIn,
+        threadId: String,
+        mediaId: String,
+        mediaKey: String,
+        sha256: String? = null,
+    ): ByteArray? = withContext(Dispatchers.IO) {
+        val cached = mediaCacheFile(context, mediaId)
+        if (cached.exists() && cached.length() > 0L) {
+            val bytes = runCatching { cached.readBytes() }.getOrNull()
+            if (bytes != null && ChatMedia.matchesSha256(bytes, sha256)) {
+                return@withContext bytes
+            }
+            cached.delete()
+        }
+        if (mediaId.startsWith("p2p:")) return@withContext null
+        val encodedThread = URLEncoder.encode(threadId, "UTF-8").replace("%3A", ":")
+        val encodedMedia = URLEncoder.encode(mediaId, "UTF-8")
+        val (code, body, _) = runCatching {
+            Accounts.call(
+                method = "GET",
+                path = "/chat/$encodedThread/ephemeral/$encodedMedia",
+                session = account.session,
+            )
+        }.getOrNull() ?: return@withContext null
+        if (code != 200 || body.isEmpty()) return@withContext null
+        val plain = runCatching { ShareCrypto.open(body, mediaKey) }.getOrNull() ?: return@withContext null
+        if (!ChatMedia.matchesSha256(plain, sha256)) return@withContext null
+        cacheDecryptedMedia(context, mediaId, plain)
+        plain
+    }
+
     /** Refreshes all visible groups & DM threads in the social snapshot so Home, Meet-ups, and notifications stay current. */
     suspend fun refreshAll(context: Context, account: SignedIn, snapshot: SocialSnapshot, hydrate: Boolean = false) {
         if (cc.xdan.tempo.showcase.ShowcaseHooks.isActive) return
@@ -266,5 +355,75 @@ object ChatClient {
             val cantGo = latestByUser.filterValues { it == "cant_go" }.keys.toList()
             ActivePin(pin, msg.threadId, msg.senderId, msg.createdAt, going, maybe, cantGo)
         }.sortedByDescending { it.createdAt }
+    }
+
+    /**
+     * Folds `"reaction"` messages chronologically into `messageId -> emoji -> senderIds`.
+     * Supports `"add"` and `"remove"` actions; empty emoji buckets are dropped.
+     */
+    fun resolveReactions(messages: List<ChatMessage>): Map<String, Map<String, List<String>>> {
+        val folded = linkedMapOf<String, LinkedHashMap<String, LinkedHashSet<String>>>()
+        messages
+            .asSequence()
+            .filter { it.payload.type == "reaction" }
+            .sortedWith(messageOrder)
+            .forEach { msg ->
+                val targetId = msg.payload.targetMessageId?.takeIf { it.isNotBlank() } ?: return@forEach
+                val emoji = msg.payload.emoji?.takeIf { it.isNotBlank() } ?: return@forEach
+                val action = msg.payload.reactionAction ?: "add"
+                val byEmoji = folded.getOrPut(targetId) { linkedMapOf() }
+                val senders = byEmoji.getOrPut(emoji) { linkedSetOf() }
+                if (action == "remove") {
+                    senders.remove(msg.senderId)
+                    if (senders.isEmpty()) byEmoji.remove(emoji)
+                } else {
+                    senders.add(msg.senderId)
+                }
+                if (byEmoji.isEmpty()) folded.remove(targetId)
+            }
+        return folded.mapValues { (_, byEmoji) ->
+            byEmoji.mapValues { (_, senders) -> senders.toList() }
+        }
+    }
+
+    /**
+     * Folds `"poll_vote"` messages chronologically per `pollId`.
+     * Single-choice polls keep each voter's latest option; multi-choice polls toggle each option on repeat votes.
+     */
+    fun resolvePolls(messages: List<ChatMessage>): Map<String, PollResult> {
+        val sorted = messages.sortedWith(messageOrder)
+        val votes = sorted.filter { it.payload.type == "poll_vote" && it.payload.replyToPollId != null && it.payload.pollOptionIndex != null }
+        val result = linkedMapOf<String, PollResult>()
+        sorted.forEach { msg ->
+            if (msg.payload.type != "poll") return@forEach
+            val poll = msg.payload.poll ?: return@forEach
+            val perUser = linkedMapOf<String, LinkedHashSet<Int>>()
+            votes.forEach { vote ->
+                if (vote.payload.replyToPollId != poll.id) return@forEach
+                val idx = vote.payload.pollOptionIndex ?: return@forEach
+                if (idx !in poll.options.indices) return@forEach
+                val picked = perUser.getOrPut(vote.senderId) { linkedSetOf() }
+                if (poll.multi) {
+                    if (!picked.add(idx)) picked.remove(idx)
+                } else {
+                    picked.clear()
+                    picked.add(idx)
+                }
+            }
+            val byOption = linkedMapOf<Int, MutableList<String>>()
+            poll.options.indices.forEach { byOption[it] = mutableListOf() }
+            perUser.forEach { (senderId, options) ->
+                options.forEach { opt -> byOption.getOrPut(opt) { mutableListOf() }.add(senderId) }
+            }
+            val totalVoters = perUser.count { it.value.isNotEmpty() }
+            result[poll.id] = PollResult(
+                poll = poll,
+                messageId = msg.id,
+                creatorId = msg.senderId,
+                votesByOption = byOption,
+                totalVoters = totalVoters,
+            )
+        }
+        return result
     }
 }

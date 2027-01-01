@@ -32,6 +32,7 @@ import { dmThreadId } from "../services/chat";
 import { createShareForTimetable, FollowedShare, ShareStore, updateShareOptions } from "../services/shareSync";
 import {
   acceptFriendRequest,
+  BlockedStore,
   createFriendInvite,
   createGroup,
   deleteGroup,
@@ -118,6 +119,20 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
     { kind: "friend"; item: FriendPerson } | { kind: "group"; item: GroupSnapshot } | null
   >(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [confirmBlock, setConfirmBlock] = useState(false);
+  const [blockedIds, setBlockedIds] = useState<string[]>([]);
+  const [mutedIds, setMutedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void BlockedStore.list().then((lists) => {
+      if (!cancelled) {
+        setBlockedIds(lists.blocked);
+        setMutedIds(lists.muted);
+      }
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const [addFriendOpen, setAddFriendOpen] = useState(false);
   const [createGroupOpen, setCreateGroupOpen] = useState(false);
@@ -751,7 +766,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
           </button>
         </div>
 
-        {friendsSnap.friends.length === 0 ? (
+        {friendsSnap.friends.filter((f) => !blockedIds.includes(f.accountId)).length === 0 ? (
           <>
             <p className="tempo-muted" style={{ margin: 0, fontSize: 13 }}>{t("ws_friends_empty")}</p>
             <button
@@ -766,7 +781,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
           </>
         ) : (
           <div className="tempo-settings-list">
-            {friendsSnap.friends.map((f) => {
+            {friendsSnap.friends.filter((f) => !blockedIds.includes(f.accountId)).map((f) => {
               const name = f.profile?.name || f.displayName || t("ws_friend_fallback");
               const status = friendLiveStatus(name, f.handle);
               const matchedTtId = collection?.timetables.find((tItem) => tItem.timetable.person === name)?.id;
@@ -1133,7 +1148,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
       {/* Friend / Group Detail Bottom Drawer */}
       <ModalSheet
         open={selectedDetail !== null}
-        onClose={() => { setSelectedDetail(null); setConfirmRemove(false); }}
+        onClose={() => { setSelectedDetail(null); setConfirmRemove(false); setConfirmBlock(false); }}
         title={
           selectedDetail?.kind === "friend"
             ? selectedDetail.item.profile?.name || selectedDetail.item.displayName || t("ws_friend_fallback")
@@ -1248,6 +1263,65 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     {t("ws_friends_confirm_remove_btn")}
                   </button>
                 )}
+              </div>
+
+              <div
+                style={{
+                  borderTop: "1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 40%, transparent)",
+                  paddingTop: 12,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <strong style={{ fontSize: 13 }}>{t("chat_safety_title")}</strong>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="tempo-pill-btn tonal"
+                    onClick={async () => {
+                      const tid = dmThreadId(accountId, f.accountId);
+                      const next = await BlockedStore.toggleMute(tid);
+                      setMutedIds(next.muted);
+                    }}
+                  >
+                    {mutedIds.includes(dmThreadId(accountId, f.accountId))
+                      ? t("chat_unmute_thread")
+                      : t("chat_mute_thread")}
+                  </button>
+                  {!confirmBlock ? (
+                    <button
+                      type="button"
+                      className="tempo-pill-btn outlined"
+                      style={{ color: "var(--md-sys-color-error)" }}
+                      onClick={() => setConfirmBlock(true)}
+                    >
+                      {t("chat_block_user")}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="tempo-pill-btn danger"
+                      onClick={async () => {
+                        try {
+                          setError(null);
+                          const next = await BlockedStore.block(f.accountId);
+                          setBlockedIds(next.blocked);
+                          await removeFriend(f.accountId, accountId).catch(() => undefined);
+                          setSelectedDetail(null);
+                          setConfirmBlock(false);
+                          info(t("chat_blocked_toast", { name }));
+                          await refreshSocial();
+                        } catch (e) {
+                          setError(e instanceof Error ? e.message : t("ws_friends_remove_error"));
+                        }
+                      }}
+                    >
+                      {t("chat_block_confirm")}
+                    </button>
+                  )}
+                </div>
+                <div className="tempo-muted" style={{ fontSize: 11 }}>{t("chat_report_guidance")}</div>
               </div>
             </div>
           );

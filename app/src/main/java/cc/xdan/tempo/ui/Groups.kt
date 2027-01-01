@@ -190,7 +190,7 @@ fun GroupsCard(
                             }
                         } else {
                             ExpressiveShapeMedallion(
-                                shape = if (expressive) MaterialShapes.Cookie6Sided.toShape() else CircleShape,
+                                shape = if (expressive) CachedExpressiveShapes.Cookie6Sided else CircleShape,
                                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                                 size = 36.dp,
@@ -350,7 +350,7 @@ private fun GroupDetailSheet(
         ) {
             Box(Modifier.fillMaxWidth()) {
                 ExpressiveWatermarkShape(
-                    shape = MaterialShapes.Cookie12Sided.toShape(),
+                    shape = CachedExpressiveShapes.Cookie12Sided,
                     tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.08f),
                     size = 118.dp,
                     rotationDegrees = 14f,
@@ -509,7 +509,7 @@ fun GroupJoinSheet(
         val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             ExpressiveShapeMedallion(
-                shape = if (expressive) MaterialShapes.Clover4Leaf.toShape() else CircleShape,
+                shape = if (expressive) CachedExpressiveShapes.Clover4Leaf else CircleShape,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 size = 56.dp,

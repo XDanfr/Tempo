@@ -1,6 +1,11 @@
 package cc.xdan.tempo.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +37,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.AddLocationAlt
+import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Chat
 import androidx.compose.material.icons.outlined.Check
@@ -39,6 +45,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Group
 import androidx.compose.material.icons.outlined.GroupAdd
 import androidx.compose.material.icons.outlined.Groups
@@ -99,6 +106,7 @@ import cc.xdan.tempo.account.Accounts
 import cc.xdan.tempo.account.ActivePin
 import cc.xdan.tempo.account.ChatClient
 import cc.xdan.tempo.account.ChatPayload
+import cc.xdan.tempo.account.replyPreviewFor
 import cc.xdan.tempo.account.CloudSync
 import cc.xdan.tempo.account.KeyExchange
 import cc.xdan.tempo.account.FriendNotifications
@@ -119,8 +127,6 @@ import cc.xdan.tempo.design.TempoTheme
 import cc.xdan.tempo.model.Appearance
 import cc.xdan.tempo.model.ExpressiveFeel
 import androidx.compose.foundation.background
-import androidx.compose.material3.MaterialShapes
-import androidx.compose.material3.toShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.sp
 import cc.xdan.tempo.model.ProgressMode
@@ -151,6 +157,38 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 enum class SocialTabMode { MEETUPS, FRIENDS }
+
+/**
+ * Local blocked account IDs store for Play Store UGC safety compliance.
+ * Blocking removes the friendship on the server and hides requests/messages from that account locally.
+ */
+object BlockedAccountsStore {
+    private const val PREFS = "blocked-accounts"
+    private const val KEY_IDS = "ids"
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    fun all(context: Context): Set<String> = prefs(context).getStringSet(KEY_IDS, emptySet()).orEmpty().toSet()
+
+    fun isBlocked(context: Context, accountId: String): Boolean = accountId in all(context)
+
+    fun block(context: Context, accountId: String): Set<String> {
+        val next = all(context) + accountId
+        prefs(context).edit().putStringSet(KEY_IDS, next).apply()
+        return next
+    }
+
+    fun unblock(context: Context, accountId: String): Set<String> {
+        val next = all(context) - accountId
+        prefs(context).edit().putStringSet(KEY_IDS, next).apply()
+        return next
+    }
+
+    fun clear(context: Context): Set<String> {
+        prefs(context).edit().remove(KEY_IDS).apply()
+        return emptySet()
+    }
+}
 
 /**
  * Hosts the Meet-ups (pins, active threads, groups rail) and Friends (friends, groups, sharing)
@@ -191,6 +229,9 @@ fun FriendsScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<Accounts.Person?>(null) }
+    var blocking by remember { mutableStateOf<Accounts.Person?>(null) }
+    var reporting by remember { mutableStateOf<Accounts.Person?>(null) }
+    var blockedIds by remember { mutableStateOf(BlockedAccountsStore.all(context)) }
     var viewingFriend by remember { mutableStateOf<Accounts.Person?>(null) }
     var viewingGroupId by remember { mutableStateOf<String?>(null) }
     var openedThreadId by remember { mutableStateOf<String?>(null) }
@@ -355,20 +396,22 @@ fun FriendsScreen(
             .firstOrNull { it.time.end > minuteNow }
     }
 
-    val activeThreadEntries by remember(groups, friends, account, context) {
+    val activeThreadEntries by remember(groups, friends, account, context, blockedIds) {
         derivedStateOf {
             val groupEntries = groups.orEmpty().mapNotNull { g ->
                 val msgs = ChatClient.threads[g.id].orEmpty()
                 val pins = ChatClient.activePins(msgs)
-                val recent = msgs.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }.takeLast(2)
+                val recent = msgs.filter { !ChatClient.isHiddenPayloadType(it.payload.type) }.takeLast(2)
                 if (pins.isEmpty() && recent.isEmpty()) null
                 else Triple(g.id, g.name, pins to recent)
             }
-            val dmEntries = if (account != null) friends?.friends.orEmpty().mapNotNull { f ->
+            val dmEntries = if (account != null) friends?.friends.orEmpty()
+                .filter { it.accountId !in blockedIds }
+                .mapNotNull { f ->
                 val dmId = ChatClient.dmThreadId(account.accountId, f.accountId)
                 val msgs = ChatClient.threads[dmId].orEmpty()
                 val pins = ChatClient.activePins(msgs)
-                val recent = msgs.filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }.takeLast(2)
+                val recent = msgs.filter { !ChatClient.isHiddenPayloadType(it.payload.type) }.takeLast(2)
                 if (pins.isEmpty() && recent.isEmpty()) null
                 else Triple(dmId, f.profile?.name?.ifBlank { null } ?: context.getString(R.string.as_friend), pins to recent)
             } else emptyList()
@@ -634,7 +677,7 @@ fun FriendsScreen(
                                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
                                                 ExpressiveShapeMedallion(
-                                                    shape = if (expressive) MaterialShapes.Arch.toShape() else CircleShape,
+                                                    shape = if (expressive) CachedExpressiveShapes.Arch else CircleShape,
                                                     containerColor = teal.copy(alpha = 0.24f),
                                                     contentColor = teal,
                                                     size = 30.dp,
@@ -689,9 +732,12 @@ fun FriendsScreen(
                                                         Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                                         verticalArrangement = Arrangement.spacedBy(6.dp),
                                                     ) {
-                                                        if (m.payload.text.isNotBlank()) {
+                                                        val previewBody = m.payload.text.ifBlank {
+                                                            if (m.payload.type != "pin") replyPreviewFor(m.payload) else ""
+                                                        }
+                                                        if (previewBody.isNotBlank()) {
                                                             Text(
-                                                                m.payload.text,
+                                                                previewBody,
                                                                 style = MaterialTheme.typography.bodySmall,
                                                                 maxLines = 2,
                                                                 overflow = TextOverflow.Ellipsis,
@@ -737,7 +783,7 @@ fun FriendsScreen(
 
                                     val allThreadMsgs by remember(threadId) {
                                         derivedStateOf {
-                                            ChatClient.threads[threadId].orEmpty().filter { it.payload.type != "rsvp" && it.payload.type != "pin_clear" }
+                                            ChatClient.threads[threadId].orEmpty().filter { !ChatClient.isHiddenPayloadType(it.payload.type) }
                                         }
                                     }
                                     ThreadCardActions(
@@ -919,7 +965,8 @@ fun FriendsScreen(
                     }
                 }
 
-                if (friends?.incoming?.isNotEmpty() == true) {
+                val visibleIncoming = friends?.incoming.orEmpty().filter { it.accountId !in blockedIds }
+                if (visibleIncoming.isNotEmpty()) {
                     item(key = "requests") {
                         Surface(
                             shape = RoundedCornerShape(24.dp),
@@ -930,10 +977,10 @@ fun FriendsScreen(
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                     Text(stringResource(R.string.as_requests), style = MaterialTheme.typography.titleMedium)
                                     Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.onPrimaryContainer) {
-                                        Text(stringResource(R.string.as_n_new, friends!!.incoming.size), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
+                                        Text(stringResource(R.string.as_n_new, visibleIncoming.size), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
                                     }
                                 }
-                                friends!!.incoming.forEach { request ->
+                                visibleIncoming.forEach { request ->
                                     val name = request.profile?.name?.ifBlank { null }
                                         ?: request.displayName?.ifBlank { null }
                                         ?: request.handle?.let { "@$it" }
@@ -1017,7 +1064,7 @@ fun FriendsScreen(
                                 }
                             }
                             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                            val list = friends?.friends
+                            val list = friends?.friends?.filter { it.accountId !in blockedIds }
                             if (list != null && list.isEmpty()) {
                                 Text(stringResource(R.string.as_no_friends_yet), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 FilledTonalButton(onClick = { addingByHandle = true }, modifier = Modifier.fillMaxWidth()) {
@@ -1193,8 +1240,150 @@ fun FriendsScreen(
             onDismissRequest = { friendsInfo = false },
             icon = { Icon(Icons.Outlined.Group, null) },
             title = { Text(stringResource(R.string.friends_title)) },
-            text = { Text(stringResource(R.string.as_friends_info_desc)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(stringResource(R.string.as_friends_info_desc))
+                    if (blockedIds.isNotEmpty()) {
+                        HorizontalDivider()
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                stringResource(R.string.safety_blocked_users, blockedIds.size),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = { blockedIds = BlockedAccountsStore.clear(context) }) {
+                                Text(stringResource(R.string.safety_unblock_all))
+                            }
+                        }
+                    }
+                }
+            },
             confirmButton = { TextButton(onClick = { friendsInfo = false }) { Text(stringResource(R.string.as_got_it)) } },
+        )
+    }
+
+    blocking?.let { friend ->
+        val name = friend.profile?.name?.ifBlank { null }
+            ?: friend.displayName?.ifBlank { null }
+            ?: friend.handle?.let { "@$it" }
+            ?: stringResource(R.string.as_this_friend)
+        AlertDialog(
+            onDismissRequest = { blocking = null },
+            icon = { Icon(Icons.Outlined.Block, null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text(stringResource(R.string.safety_block_title, name)) },
+            text = { Text(stringResource(R.string.safety_block_body, name)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        blocking = null
+                        blockedIds = BlockedAccountsStore.block(context, friend.accountId)
+                        Toast.makeText(context, context.getString(R.string.safety_blocked_toast, name), Toast.LENGTH_SHORT).show()
+                        act {
+                            runCatching { Accounts.removeFriend(account!!, friend.accountId) }
+                            FriendStore.forget(context, friend.accountId)
+                            KeyExchange.clearKeyExchangeStateForPeer(context, account!!, friend.accountId)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text(stringResource(R.string.safety_block_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { blocking = null }) { Text(stringResource(R.string.action_cancel)) }
+            },
+        )
+    }
+
+    reporting?.let { friend ->
+        val name = friend.profile?.name?.ifBlank { null }
+            ?: friend.displayName?.ifBlank { null }
+            ?: friend.handle?.let { "@$it" }
+            ?: stringResource(R.string.as_this_friend)
+        val reasons = listOf(
+            stringResource(R.string.safety_reason_harassment),
+            stringResource(R.string.safety_reason_spam),
+            stringResource(R.string.safety_reason_inappropriate),
+            stringResource(R.string.safety_reason_impersonation),
+            stringResource(R.string.safety_reason_other),
+        )
+        var selectedReason by remember(friend.accountId) { mutableStateOf(reasons.first()) }
+        var details by remember(friend.accountId) { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { reporting = null },
+            icon = { Icon(Icons.Outlined.Flag, null, tint = MaterialTheme.colorScheme.error) },
+            title = { Text(stringResource(R.string.safety_report_title, name)) },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(stringResource(R.string.safety_report_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.safety_report_reason), style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        reasons.forEach { reason ->
+                            FilterChip(
+                                selected = selectedReason == reason,
+                                onClick = { selectedReason = reason },
+                                label = { Text(reason) },
+                            )
+                        }
+                    }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = details,
+                        onValueChange = { details = it.take(300) },
+                        placeholder = { Text(stringResource(R.string.safety_report_notes_hint)) },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TextButton(
+                        onClick = {
+                            val summary = buildString {
+                                appendLine("Reported account: ${friend.accountId}")
+                                friend.handle?.let { appendLine("Handle: @$it") }
+                                appendLine("Reason: $selectedReason")
+                                if (details.isNotBlank()) appendLine("Details: ${details.trim()}")
+                            }
+                            val emailIntent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:support@xdan.cc"))
+                                .putExtra(Intent.EXTRA_SUBJECT, "Tempo safety report: $selectedReason")
+                                .putExtra(Intent.EXTRA_TEXT, summary)
+                            runCatching { context.startActivity(emailIntent) }.onFailure {
+                                val cm = context.getSystemService(ClipboardManager::class.java)
+                                cm?.setPrimaryClip(ClipData.newPlainText("Tempo safety report", summary))
+                                Toast.makeText(context, context.getString(R.string.safety_report_copied), Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    ) {
+                        Text(stringResource(R.string.safety_report_email))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        reporting = null
+                        blockedIds = BlockedAccountsStore.block(context, friend.accountId)
+                        Toast.makeText(context, context.getString(R.string.safety_blocked_toast, name), Toast.LENGTH_SHORT).show()
+                        act {
+                            runCatching { Accounts.removeFriend(account!!, friend.accountId) }
+                            FriendStore.forget(context, friend.accountId)
+                            KeyExchange.clearKeyExchangeStateForPeer(context, account!!, friend.accountId)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text(stringResource(R.string.safety_report_and_block)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { reporting = null }) { Text(stringResource(R.string.action_cancel)) }
+            },
         )
     }
 
@@ -1283,6 +1472,8 @@ fun FriendsScreen(
                 { openTimetable(id) }
             },
             onRemove = { viewingFriend = null; removing = friend },
+            onBlock = { viewingFriend = null; blocking = friend },
+            onReport = { viewingFriend = null; reporting = friend },
         )
     }
 
@@ -1433,6 +1624,8 @@ internal fun FriendProfileScreen(
     onBack: () -> Unit,
     onViewTimetable: (() -> Unit)?,
     onRemove: () -> Unit,
+    onBlock: (() -> Unit)? = null,
+    onReport: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val now = remember(TempoClock.revision) { TempoClock.localDateTime() }
@@ -1709,6 +1902,34 @@ internal fun FriendProfileScreen(
                     Icon(Icons.Outlined.PersonRemove, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.as_remove_friend))
+                }
+                if (onBlock != null || onReport != null) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (onBlock != null) {
+                            OutlinedButton(
+                                onClick = onBlock,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f)),
+                            ) {
+                                Icon(Icons.Outlined.Block, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.safety_block))
+                            }
+                        }
+                        if (onReport != null) {
+                            OutlinedButton(
+                                onClick = onReport,
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                            ) {
+                                Icon(Icons.Outlined.Flag, null, Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(stringResource(R.string.safety_report))
+                            }
+                        }
+                    }
                 }
             }
         }
