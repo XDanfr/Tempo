@@ -2,6 +2,7 @@ import React from "react";
 import { Composition } from "remotion";
 import { computeBeatGrid } from "../beatGrid";
 import { resolveStudioTheme } from "../themeTokens";
+import { Tempo082Trailer } from "./Tempo082Trailer";
 import { TempoReel } from "./TempoReel";
 import type { TempoReelProps } from "./types";
 
@@ -36,6 +37,7 @@ const DEFAULT_REEL_PROPS: TempoReelProps = {
 
 export const RemotionRoot: React.FC = () => {
   return (
+    <>
     <Composition
       id="TempoReel"
       component={TempoReel as React.FC<Record<string, unknown>>}
@@ -54,5 +56,16 @@ export const RemotionRoot: React.FC = () => {
         };
       }}
     />
+    <Composition
+      id="Tempo082Trailer"
+      component={Tempo082Trailer as React.FC<Record<string, unknown>>}
+      durationInFrames={defaultBeatGrid.totalDurationInFrames}
+      fps={30}
+      width={INSTAGRAM_REEL_WIDTH}
+      height={INSTAGRAM_REEL_HEIGHT}
+      defaultProps={DEFAULT_REEL_PROPS}
+      calculateMetadata={({ props }) => ({ durationInFrames: Math.max(1, (props as TempoReelProps).beatGrid.totalDurationInFrames), fps: (props as TempoReelProps).beatGrid.fps })}
+    />
+    </>
   );
 };

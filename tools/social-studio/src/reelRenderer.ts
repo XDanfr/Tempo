@@ -7,7 +7,7 @@ import { computeBeatGrid } from "./beatGrid";
 import { resolveChromiumExecutablePath } from "./browser";
 import { type CapturedAsset, startStaticServer } from "./capture";
 import type { CampaignManifest } from "./manifest";
-import { OUTFIT_FONT_PATH, STUDIO_ROOT } from "./paths";
+import { OUTFIT_FONT_PATH, STUDIO_ROOT, WEB_DIST_DIR } from "./paths";
 import type { ResolvedReelScene, TempoReelProps } from "./remotion/types";
 import { resolveStudioTheme } from "./theme";
 
@@ -33,8 +33,19 @@ export async function renderReelVideo(
   // Stage font, capture PNGs, and optional audio in a temp dir served over localhost HTTP
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "tempo-social-reel-"));
   const server = await startStaticServer(stageDir, { spaFallback: false });
+  let webServer: Awaited<ReturnType<typeof startStaticServer>> | undefined;
 
   try {
+    const isReleaseTrailer = manifest.id === "release-0-8-2";
+    if (isReleaseTrailer) {
+      const webStage = path.join(stageDir, "tempo-web");
+      fs.cpSync(WEB_DIST_DIR, webStage, { recursive: true });
+      const indexPath = path.join(webStage, "index.html");
+      const bridge = fs.readFileSync(path.join(STUDIO_ROOT, "src/remotion/trailer-web-bridge.js"), "utf8");
+      const html = fs.readFileSync(indexPath, "utf8").replace("<head>", `<head><script>${bridge}</script>`);
+      fs.writeFileSync(indexPath, html);
+      webServer = await startStaticServer(webStage);
+    }
     const stagedFont = path.join(stageDir, "outfit-variable.woff2");
     fs.copyFileSync(OUTFIT_FONT_PATH, stagedFont);
     const fontUrl = `${server.url}/outfit-variable.woff2`;
@@ -118,6 +129,7 @@ export async function renderReelVideo(
       brandHandle: manifest.brandHandle,
       fontUrl,
       audioUrl,
+      webUrl: webServer?.url,
       safeMargins: reel.safeMargins,
       beatGrid,
       scenes: resolvedScenes,
@@ -142,7 +154,7 @@ export async function renderReelVideo(
 
     const composition = await selectComposition({
       serveUrl,
-      id: "TempoReel",
+      id: isReleaseTrailer ? "Tempo082Trailer" : "TempoReel",
       inputProps,
       browserExecutable,
       chromiumOptions: {
@@ -173,6 +185,7 @@ export async function renderReelVideo(
 
     return outputPath;
   } finally {
+    await webServer?.close();
     await server.close();
     fs.rmSync(stageDir, { recursive: true, force: true });
   }

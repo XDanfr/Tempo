@@ -166,7 +166,7 @@ carousel:
 
 reel:
   enabled: true
-  bpm: 112
+  bpm: 104
   fps: 30
   beatsPerScene: 4
   safeMargins:
@@ -176,51 +176,76 @@ reel:
     - id: hook
       kind: intro
       eyebrow: Tempo 0.8.2
-      headline: Your week, in rhythm.
-      subtitle: Material 3 Expressive timetable with live class check-ins & streaks.
+      headline: Tired of planning around the group chat?
+      subtitle: Find the free time. Make the plan. Get on with your day.
       badge: Forest · dark
       captureId: now-mobile
       deviceFrame: phone
       morph: now-checkin
-      beats: 6
+      beats: 8
       theme: FOREST
       mode: DARK
 
     - id: web-split
       kind: split
-      eyebrow: Tempo Web
-      headline: Built for desktop & phone.
-      subtitle: Two-pane week views on PC, live countdowns in your pocket.
+      eyebrow: One timetable, every screen
+      headline: Your whole week. At a glance.
+      subtitle: Spread out on desktop. Pick up on your phone. Tempo Web keeps your schedule close wherever the day takes you.
       badge: Ocean · dark
       captureId: timetable-week-desktop
       secondaryCaptureId: timetable-day-mobile
       deviceFrame: desktop
-      beats: 4
+      beats: 8
       theme: OCEAN
       mode: DARK
 
-    - id: chat-pins
+    - id: shared-frees
       kind: showcase
-      eyebrow: Encrypted chat & pins
-      headline: Meet up when everyone's free.
-      subtitle: Drop live pins and RSVP privately inside Studio Squad.
+      eyebrow: The social timetable
+      headline: Find the time that works for everyone.
+      subtitle: Shared free time makes the group plan feel easy. No more scrolling past a dozen “when are you free?” messages.
+      badge: Friends & groups
+      captureId: groups-mobile
+      deviceFrame: phone
+      beats: 8
+      theme: FOREST
+      mode: LIGHT
+
+    - id: meet-up
+      kind: showcase
+      eyebrow: From free slot to real plan
+      headline: Pick a time. Drop a pin. Meet up.
+      subtitle: Coordinate in the chat, share a place, and RSVP together without losing your timetable.
       badge: Violet · dark
       captureId: chat-pins-mobile
       deviceFrame: phone
       morph: meetup-rsvp
-      beats: 5
+      beats: 8
       theme: VIOLET
+      mode: DARK
+
+    - id: timetable
+      kind: showcase
+      eyebrow: Stay in the flow
+      headline: See what’s next without the busywork.
+      subtitle: Check your day, keep track of class, and get back to what you’re doing.
+      badge: Tempo Web · Android
+      captureId: timetable-day-mobile
+      deviceFrame: phone
+      morph: now-checkin
+      beats: 7
+      theme: OCEAN
       mode: DARK
 
     - id: groups-outro
       kind: outro
-      eyebrow: Out now
-      headline: Try Tempo 0.8.2 today.
-      subtitle: Free, offline-first, and privacy-respecting on Android & Web.
-      badge: "@axis.eco"
+      eyebrow: Make room for the plan
+      headline: Your people. Your time. Your Tempo.
+      subtitle: Try Tempo 0.8.2 — free on Android and the web. Start your timetable today.
+      badge: tempo.xdan.cc
       captureId: groups-mobile
       deviceFrame: phone
-      beats: 4
+      beats: 8
       theme: FOREST
       mode: LIGHT
       layers:
@@ -235,14 +260,14 @@ reel:
           style: card
 
 caption:
-  headline: Tempo 0.8.2 is here — encrypted chat, meet-up pins & Tempo Web.
-  summary: Plan your classes, spot shared frees with friends, and drop a meet-up pin without leaving your timetable.
+  headline: Tired of planning around the group chat? Meet Tempo 0.8.2.
+  summary: Find a time that works, share a meet-up pin, and keep your timetable in sync across phone and desktop.
   highlights:
-    - Self-healing X25519 encrypted chats for DMs and groups
-    - Tempo Web for iOS & PC with responsive week views
-    - Clearer group member names and @handle friend links
-    - Six Material 3 Expressive color themes in dark and light mode
-  cta: Grab the latest Android release on GitHub or open Tempo Web in any browser.
+    - Shared free time for easier group plans
+    - Meet-up pins and private chat in one place
+    - Tempo Web for desktop and phone
+    - A clear daily timetable with live check-ins
+  cta: Start your timetable at tempo.xdan.cc or get Tempo 0.8.2 on Android.
   hashtags:
     - "#TempoApp"
     - "#MaterialYou"

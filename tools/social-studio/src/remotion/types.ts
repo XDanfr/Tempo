@@ -54,6 +54,8 @@ export type TempoReelProps = {
   brandHandle: string;
   fontUrl: string;
   audioUrl?: string;
+  /** Local server hosting the actual Tempo Web build for the release trailer. */
+  webUrl?: string;
   safeMargins: {
     horizontal: number;
     vertical: number;
