@@ -70,6 +70,16 @@ export const WebCaptureSpecSchema = z.object({
   clip: CaptureClipSchema.optional(),
   /** Whether to omit the page background for transparent component cutouts */
   transparentBackground: z.boolean().default(false),
+  /** When true, emulate iOS Safari and keep Tempo Web's Add to Home Screen banner visible */
+  showIosInstallHint: z.boolean().default(false),
+});
+
+export const StaticFileCaptureSpecSchema = z.object({
+  id: z.string().min(1),
+  source: z.literal("static"),
+  /** Path to an existing image asset relative to the repository root (e.g. docs/screenshots/widget-2.0-rewrite-wide.png) */
+  filePath: z.string().min(1),
+  viewport: ViewportSchema.optional(),
 });
 
 export const AndroidShowcaseCaptureSpecSchema = z.object({
@@ -95,6 +105,7 @@ export const CaptureSpecSchema = z.discriminatedUnion("source", [
   WebCaptureSpecSchema,
   AndroidShowcaseCaptureSpecSchema,
   AndroidPreviewCaptureSpecSchema,
+  StaticFileCaptureSpecSchema,
 ]);
 
 export const SafeMarginsSchema = z
@@ -128,7 +139,7 @@ export const FloatingLayerSchema = z.object({
 
 export const SlideSchema = z.object({
   id: z.string().min(1),
-  template: z.enum(["hero", "feature", "split", "release-notes", "cta"]).default("feature"),
+  template: z.enum(["hero", "feature", "split", "release-notes", "cta", "themes"]).default("feature"),
   eyebrow: z.string().max(64).optional(),
   headline: z.string().min(1).max(120),
   body: z.string().max(260).optional(),
@@ -151,6 +162,19 @@ export const CarouselSpecSchema = z.object({
 
 export const ReelMorphSchema = z.enum(["none", "now-checkin", "meetup-rsvp"]);
 
+export const ReelWidgetShowcaseSchema = z.enum(["all-done"]);
+
+export const ReelQuoteSchema = z.object({
+  author: z.string().min(1).max(64),
+  text: z.string().min(1).max(200),
+  context: z.string().max(120).optional(),
+});
+
+export const ReelCtaSchema = z.object({
+  label: z.string().min(1).max(96),
+  platforms: z.array(z.string().min(1).max(32)).max(6).default(["iOS Safari", "PC Browser", "Android"]),
+});
+
 export const ReelSceneSchema = z.object({
   id: z.string().min(1),
   kind: z.enum(["intro", "showcase", "split", "outro"]).default("showcase"),
@@ -158,6 +182,10 @@ export const ReelSceneSchema = z.object({
   headline: z.string().min(1).max(110),
   subtitle: z.string().max(200).optional(),
   badge: z.string().max(48).optional(),
+  /** Optional real community comment quote rendered on an M3E tonal card */
+  quote: ReelQuoteSchema.optional(),
+  /** Optional brand mark + platform CTA block for closing scenes */
+  cta: ReelCtaSchema.optional(),
   captureId: z.string().optional(),
   secondaryCaptureId: z.string().optional(),
   /** Optional native Tempo Web view to render directly inside the Remotion device frame (auto-inferred from Web captures) */
@@ -169,6 +197,8 @@ export const ReelSceneSchema = z.object({
   layers: z.array(FloatingLayerSchema).max(4).optional(),
   /** Optional live Tempo UI component state morph rendered directly in Remotion */
   morph: ReelMorphSchema.default("none"),
+  /** Optional native Glance Widget 2.0 showcase rendered directly in Remotion */
+  widgetShowcase: ReelWidgetShowcaseSchema.optional(),
   deviceFrame: z.enum(["phone", "desktop", "android", "none"]).default("phone"),
   beats: z.number().int().min(1).max(16).optional(),
   theme: ThemePresetSchema.optional(),
@@ -281,12 +311,16 @@ export const CampaignManifestSchema = z
   });
 
 export type WebCaptureSpec = z.infer<typeof WebCaptureSpecSchema>;
+export type StaticFileCaptureSpec = z.infer<typeof StaticFileCaptureSpecSchema>;
 export type AndroidShowcaseCaptureSpec = z.infer<typeof AndroidShowcaseCaptureSpecSchema>;
 export type AndroidPreviewCaptureSpec = z.infer<typeof AndroidPreviewCaptureSpecSchema>;
 export type CaptureSpec = z.infer<typeof CaptureSpecSchema>;
 export type FloatingLayerSpec = z.infer<typeof FloatingLayerSchema>;
 export type SlideSpec = z.infer<typeof SlideSchema>;
 export type CarouselSpec = z.infer<typeof CarouselSpecSchema>;
+export type ReelQuoteSpec = z.infer<typeof ReelQuoteSchema>;
+export type ReelCtaSpec = z.infer<typeof ReelCtaSchema>;
+export type ReelWidgetShowcaseSpec = z.infer<typeof ReelWidgetShowcaseSchema>;
 export type ReelSceneSpec = z.infer<typeof ReelSceneSchema>;
 export type ReelSpec = z.infer<typeof ReelSpecSchema>;
 export type CaptionSpec = z.infer<typeof CaptionSpecSchema>;

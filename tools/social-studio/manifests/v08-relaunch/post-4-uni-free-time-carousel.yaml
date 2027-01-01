@@ -1,0 +1,142 @@
+id: v08-relaunch-post4-uni-free-time-carousel
+title: Find free time with friends at uni
+version: "0.8.2"
+brandHandle: "@axis.eco"
+theme: FOREST
+mode: DARK
+feel: EXPRESSIVE
+blockStyle: FILLED
+demoVariant: university
+fixedTime: "2026-10-14T10:25:00"
+
+captures:
+  - id: nadia-now-mobile
+    source: web
+    view: now
+    viewport: mobile
+    theme: FOREST
+    mode: DARK
+  - id: nadia-now-cutout
+    source: web
+    view: now
+    viewport: mobile
+    theme: FOREST
+    mode: DARK
+    selector: ".tempo-bento-hero-row .tempo-bento-card"
+    transparentBackground: true
+  - id: nadia-day-mobile
+    source: web
+    view: timetable-day
+    viewport: mobile
+    theme: OCEAN
+    mode: DARK
+  - id: desktop-week-shared
+    source: web
+    view: timetable-week
+    viewport: desktop
+    theme: FOREST
+    mode: DARK
+  - id: mobile-groups-shared
+    source: web
+    view: groups
+    viewport: mobile
+    theme: FOREST
+    mode: DARK
+  - id: nadia-friends-mobile
+    source: web
+    view: groups
+    viewport: mobile
+    theme: VIOLET
+    mode: DARK
+
+carousel:
+  enabled: true
+  safeMargins:
+    horizontal: 84
+    vertical: 100
+  slides:
+    - id: cover
+      template: hero
+      eyebrow: For university
+      headline: Find free time with friends at uni.
+      body: See your live day, spot shared gaps with your circle, and stay in sync across iOS, Android, and PC.
+      badge: Forest · dark
+      captureId: nadia-now-mobile
+      deviceFrame: phone
+      theme: FOREST
+      mode: DARK
+      accentSubjectIndex: 0
+      layers:
+        - captureId: nadia-now-cutout
+          position: center-right
+          width: 390
+          offsetX: 0
+          offsetY: 36
+          rotation: 2.5
+          label: Nadia Lin · @nadia
+          elevation: high
+          style: card
+
+    - id: day-checkins
+      template: feature
+      eyebrow: Daily rhythm
+      headline: Live day view and gentle check-in streaks.
+      body: Follow the moving now-line, check in to sessions for optional XP, and keep streaks intact over weekends and holidays.
+      badge: Ocean · dark
+      captureId: nadia-day-mobile
+      deviceFrame: phone
+      theme: OCEAN
+      mode: DARK
+      accentSubjectIndex: 2
+
+    - id: week-shared-frees
+      template: split
+      eyebrow: Studio Squad
+      headline: Weekly grid and shared frees.
+      body: Compare schedules with Samira Patel, Leo Chen, and Studio Squad to see when everyone is free at a glance.
+      badge: Shared free time
+      captureId: desktop-week-shared
+      secondaryCaptureId: mobile-groups-shared
+      deviceFrame: desktop
+      theme: FOREST
+      mode: DARK
+      accentSubjectIndex: 5
+
+    - id: six-m3e-themes
+      template: themes
+      eyebrow: Make it yours
+      headline: Six Material 3 Expressive themes.
+      body: Switch between Forest, Ocean, Amber, Red, Violet, and Rose in light, dark, or system mode.
+      badge: 6 expressive palettes
+      theme: FOREST
+      mode: DARK
+      accentSubjectIndex: 1
+
+    - id: handle-qr-invite
+      template: cta
+      eyebrow: Cross-platform invites
+      headline: Share your /@handle and QR invite card.
+      body: Friends can view and add your schedule on Android, iOS Safari, or any PC browser at tempo.xdan.cc.
+      badge: tempo.xdan.cc/@nadia
+      captureId: nadia-friends-mobile
+      deviceFrame: phone
+      theme: VIOLET
+      mode: DARK
+      accentSubjectIndex: 1
+
+caption:
+  headline: Find free time with friends at uni without comparing screenshots.
+  summary: Open your live day view, check in to classes if you like gentle streaks, and compare weekly grids with your group across Android, iOS Safari, and PC.
+  highlights:
+    - Live day timeline with moving now-line and optional check-in streaks
+    - Full week grid showing shared free gaps with friends and groups
+    - Six Material 3 Expressive themes (Forest, Ocean, Amber, Red, Violet, Rose)
+    - Shareable tempo.xdan.cc/@handle links and QR invites that work on any device
+  cta: Try the live uni demo or set up your own timetable at tempo.xdan.cc.
+  hashtags:
+    - "#TempoApp"
+    - "#UniLife"
+    - "#StudentLife"
+    - "#StudySetup"
+    - "#TimetableApp"
+    - "#Material3Expressive"

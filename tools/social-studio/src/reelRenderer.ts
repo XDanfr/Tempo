@@ -80,9 +80,13 @@ export async function renderReelVideo(
         ? captureSpecMap.get(scene.secondaryCaptureId)
         : undefined;
       const liveView =
-        scene.liveView ?? (primaryCap?.source === "web" ? primaryCap.view : undefined);
+        scene.liveView ??
+        (primaryCap?.source === "web" && !primaryCap.showIosInstallHint ? primaryCap.view : undefined);
       const secondaryLiveView =
-        scene.secondaryLiveView ?? (secondaryCap?.source === "web" ? secondaryCap.view : undefined);
+        scene.secondaryLiveView ??
+        (secondaryCap?.source === "web" && !secondaryCap.showIosInstallHint
+          ? secondaryCap.view
+          : undefined);
       const hideCheckInButton = scene.hideCheckInButton ?? scene.deviceFrame === "android";
       const layers = (scene.layers ?? [])
         .map((layer) => {
@@ -109,6 +113,8 @@ export async function renderReelVideo(
         headline: scene.headline,
         subtitle: scene.subtitle,
         badge: scene.badge,
+        quote: scene.quote,
+        cta: scene.cta,
         deviceFrame: scene.deviceFrame,
         primaryImageUrl: scene.captureId ? captureUrlMap.get(scene.captureId) : undefined,
         secondaryImageUrl: scene.secondaryCaptureId ? captureUrlMap.get(scene.secondaryCaptureId) : undefined,
@@ -117,6 +123,7 @@ export async function renderReelVideo(
         hideCheckInButton,
         layers,
         morph: scene.morph ?? "none",
+        widgetShowcase: scene.widgetShowcase,
         theme: resolveStudioTheme(scene.theme ?? manifest.theme, scene.mode ?? manifest.mode, manifest.feel),
         startFrame: timing.startFrame,
         durationInFrames: timing.durationInFrames,
@@ -173,7 +180,7 @@ export async function renderReelVideo(
       inputProps,
       muted: !audioUrl,
       browserExecutable,
-      concurrency: options.concurrency ?? 2,
+      concurrency: options.concurrency ?? (Number(process.env.REMOTION_CONCURRENCY) || 2),
       chromiumOptions: {
         disableWebSecurity: true,
         gl: "angle",

@@ -1,5 +1,5 @@
 import type { BeatGrid } from "../beatGrid";
-import type { FloatingLayerSpec, ReelSceneSpec } from "../manifest";
+import type { FloatingLayerSpec, ReelCtaSpec, ReelQuoteSpec, ReelSceneSpec } from "../manifest";
 import type { StudioTheme } from "../themeTokens";
 
 export interface ResolvedFloatingLayer {
@@ -31,6 +31,8 @@ export interface ResolvedReelScene {
   headline: string;
   subtitle?: string;
   badge?: string;
+  quote?: ReelQuoteSpec;
+  cta?: ReelCtaSpec;
   deviceFrame: "phone" | "desktop" | "android" | "none";
   primaryImageUrl?: string;
   secondaryImageUrl?: string;
@@ -42,6 +44,7 @@ export interface ResolvedReelScene {
   hideCheckInButton?: boolean;
   layers: ResolvedFloatingLayer[];
   morph: ReelSceneSpec["morph"];
+  widgetShowcase?: ReelSceneSpec["widgetShowcase"];
   theme: StudioTheme;
   startFrame: number;
   durationInFrames: number;

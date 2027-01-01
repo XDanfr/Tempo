@@ -1,0 +1,190 @@
+id: v08-relaunch-post2-whats-new-v08-carousel
+title: What's new in Tempo 0.8
+version: "0.8.2"
+brandHandle: "@axis.eco"
+theme: FOREST
+mode: DARK
+feel: EXPRESSIVE
+blockStyle: FILLED
+demoVariant: university
+fixedTime: "2026-10-14T10:25:00"
+
+captures:
+  - id: now-mobile
+    source: web
+    view: now
+    viewport: mobile
+    theme: FOREST
+    mode: DARK
+  - id: now-card-cutout
+    source: web
+    view: now
+    viewport: mobile
+    theme: FOREST
+    mode: DARK
+    selector: ".tempo-bento-hero-row .tempo-bento-card"
+    transparentBackground: true
+  - id: account-fold
+    source: static
+    filePath: docs/screenshots/account-fold.jpg
+  - id: friends-fold
+    source: static
+    filePath: docs/screenshots/friends-fold.jpg
+  - id: shared-frees-cutout
+    source: web
+    view: now
+    viewport: desktop
+    theme: FOREST
+    mode: DARK
+    selector: ".tempo-bento-aside .tempo-bento-card"
+    transparentBackground: true
+  - id: chat-mobile
+    source: web
+    view: chat
+    viewport: mobile
+    theme: VIOLET
+    mode: DARK
+  - id: meetup-card-cutout
+    source: web
+    view: meetups
+    viewport: mobile
+    theme: VIOLET
+    mode: DARK
+    selector: ".tempo-bento-card"
+    selectorIndex: 1
+    transparentBackground: true
+  - id: home-fold
+    source: static
+    filePath: docs/screenshots/home-fold.jpg
+  - id: web-desktop-now
+    source: web
+    view: now
+    viewport: desktop
+    theme: FOREST
+    mode: DARK
+
+carousel:
+  enabled: true
+  safeMargins:
+    horizontal: 84
+    vertical: 100
+  slides:
+    - id: cover
+      template: hero
+      eyebrow: Tempo 0.8
+      headline: What's new in Tempo 0.8
+      body: Passkey cloud sync, friends and groups, encrypted chat with meet-up pins, and Tempo Web for iOS and PC.
+      badge: Forest · dark
+      captureId: now-mobile
+      deviceFrame: phone
+      theme: FOREST
+      mode: DARK
+      accentSubjectIndex: 0
+      layers:
+        - captureId: now-card-cutout
+          position: center-right
+          width: 390
+          offsetX: 0
+          offsetY: 40
+          rotation: 2.5
+          label: Live now card
+          elevation: high
+          style: card
+
+    - id: passkey-accounts
+      template: feature
+      eyebrow: Optional accounts
+      headline: Optional passkey accounts and E2EE cloud sync.
+      body: Sign in with a passkey — no password, email, or phone number. Your timetables stay end-to-end encrypted across devices.
+      badge: Zero-knowledge sync
+      captureId: account-fold
+      deviceFrame: none
+      theme: FOREST
+      mode: DARK
+      accentSubjectIndex: 5
+
+    - id: friends-groups
+      template: feature
+      eyebrow: Social timetable
+      headline: Friends, groups, and shared free time.
+      body: Add friends by @handle or create groups up to 30 people to see when everyone is free together.
+      badge: Friends & groups
+      captureId: friends-fold
+      deviceFrame: none
+      theme: OCEAN
+      mode: DARK
+      accentSubjectIndex: 2
+      layers:
+        - captureId: shared-frees-cutout
+          position: bottom-right
+          width: 370
+          offsetX: 0
+          offsetY: -18
+          rotation: -2
+          label: Shared frees
+          elevation: high
+          style: card
+
+    - id: encrypted-chat-pins
+      template: feature
+      eyebrow: End-to-end encrypted
+      headline: Encrypted chat and meet-up pins.
+      body: Message friends and groups privately with self-healing X25519 keys, or drop a map pin for meet-ups.
+      badge: Violet · dark
+      captureId: chat-mobile
+      deviceFrame: phone
+      theme: VIOLET
+      mode: DARK
+      accentSubjectIndex: 1
+      layers:
+        - captureId: meetup-card-cutout
+          position: bottom-right
+          width: 380
+          offsetX: 0
+          offsetY: -22
+          rotation: -2
+          label: Meet-up pin
+          elevation: high
+          style: card
+
+    - id: bento-home
+      template: feature
+      eyebrow: Refreshed layout
+      headline: Bento Home and 4-tab layout.
+      body: Refreshed Now, Timetable, Meet-ups, and Friends tabs with expressive Material 3 motion.
+      badge: Forest · light
+      captureId: home-fold
+      deviceFrame: none
+      theme: FOREST
+      mode: LIGHT
+      accentSubjectIndex: 0
+
+    - id: share-handle
+      template: cta
+      eyebrow: Cross-platform
+      headline: Share your tempo.xdan.cc/@handle
+      body: Send a clean profile link that opens in Tempo across iOS Safari, Android, and PC browsers.
+      badge: iOS · Android · PC
+      captureId: web-desktop-now
+      deviceFrame: desktop
+      theme: FOREST
+      mode: DARK
+      accentSubjectIndex: 0
+
+caption:
+  headline: What's new in Tempo 0.8 (and 0.8.2).
+  summary: A calm look at everything that shipped since October — optional passkey sync, friends and groups, encrypted chat with meet-up pins, Bento Home, and Tempo Web for iOS and PC.
+  highlights:
+    - Optional passkey accounts with end-to-end encrypted cloud sync
+    - Friends and groups (up to 30 members) to spot shared free time
+    - Encrypted chat and meet-up map pins with self-healing X25519 keys
+    - Refreshed Bento Home and 4-tab layout across Android, iOS, and PC
+    - Short profile links at tempo.xdan.cc/@handle
+  cta: Try Tempo Web at tempo.xdan.cc or update on Android via GitHub Releases.
+  hashtags:
+    - "#TempoApp"
+    - "#Tempo08"
+    - "#Material3Expressive"
+    - "#PrivacyFirst"
+    - "#TimetableApp"
+    - "#OpenSource"
