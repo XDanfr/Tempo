@@ -200,12 +200,18 @@ fun WhatsNewOnUpdate(
 @Composable
 fun WhatsNewItems(highlights: List<ReleaseHighlight>) {
     val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
-    val shapes = listOf(MaterialShapes.Cookie6Sided, MaterialShapes.Clover4Leaf, MaterialShapes.Sunny, MaterialShapes.Arch, MaterialShapes.SoftBurst)
+    val shapes = listOf(
+        CachedExpressiveShapes.Cookie6Sided,
+        CachedExpressiveShapes.Clover4Leaf,
+        CachedExpressiveShapes.Sunny,
+        CachedExpressiveShapes.Arch,
+        CachedExpressiveShapes.SoftBurst,
+    )
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         highlights.forEachIndexed { idx, highlight ->
             ExpressiveSegmentedRow(idx, highlights.size, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 ExpressiveShapeMedallion(
-                    shape = if (expressive) shapes[idx % shapes.size].toShape() else CircleShape,
+                    shape = if (expressive) shapes[idx % shapes.size] else CircleShape,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     size = 42.dp,

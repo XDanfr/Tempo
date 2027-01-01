@@ -1,6 +1,39 @@
 {
   "releases": [
     {
+      "versionName": "0.9.2",
+      "androidVersionCode": 19,
+      "date": "2027-01-01",
+      "headline": "Smoother Material 3 Expressive motion, Web parity & seasonal updates",
+      "compatibility": "Tempo requires Android 8.0 or newer and works offline on Android and Tempo Web. Existing timetables, accounts, and shared links stay compatible.",
+      "highlights": [
+        {
+          "icon": "new_releases",
+          "title": "Smoother expressive shapes & morphing",
+          "detail": "Cached expressive shapes and zero-recomposition ambient morphing keep Now, Timetable, Week, and Friends cards silky-smooth without redundant Compose passes.",
+          "platforms": "android"
+        },
+        {
+          "icon": "devices",
+          "title": "Tempo Web expressive parity",
+          "detail": "Connected button groups, segmented stacked rows, optical nested radii, and spring linear() motion curves bring Tempo Web closer to Material 3 Expressive on Android.",
+          "platforms": "web"
+        },
+        {
+          "icon": "new_releases",
+          "title": "Period-scoped Seasonal Touches",
+          "detail": "Seasonal snowfall automatically turns off on January 1 and re-enables each December, while remaining toggleable anytime in Settings.",
+          "platforms": "all"
+        },
+        {
+          "icon": "shield",
+          "title": "Stability & polish",
+          "detail": "Includes release compatibility refinements and general reliability improvements across Android and Tempo Web.",
+          "platforms": "all"
+        }
+      ]
+    },
+    {
       "versionName": "0.9.1",
       "androidVersionCode": 18,
       "date": "2026-12-31",

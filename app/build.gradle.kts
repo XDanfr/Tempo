@@ -12,6 +12,14 @@ require(!hasReleaseSigning || releaseSigning.values.all { !it.isNullOrBlank() })
     "Release signing requires TEMPO_KEYSTORE_PATH, TEMPO_KEYSTORE_PASSWORD, TEMPO_KEY_ALIAS and TEMPO_KEY_PASSWORD."
 }
 
+val playUploadSigning = listOf(
+    "TEMPO_PLAY_KEYSTORE_PATH", "TEMPO_PLAY_KEYSTORE_PASSWORD", "TEMPO_PLAY_KEY_ALIAS", "TEMPO_PLAY_KEY_PASSWORD"
+).associateWith { providers.environmentVariable(it).orNull }
+val hasPlayUploadSigning = playUploadSigning.values.any { !it.isNullOrBlank() }
+require(!hasPlayUploadSigning || playUploadSigning.values.all { !it.isNullOrBlank() }) {
+    "Play upload signing requires TEMPO_PLAY_KEYSTORE_PATH, TEMPO_PLAY_KEYSTORE_PASSWORD, TEMPO_PLAY_KEY_ALIAS and TEMPO_PLAY_KEY_PASSWORD."
+}
+
 android {
     namespace = "cc.xdan.tempo"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
@@ -19,8 +27,8 @@ android {
         applicationId = "cc.xdan.tempo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 18
-        versionName = "0.9.1"
+        versionCode = 19
+        versionName = "0.9.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         resValue("string", "app_name", "Tempo")
     }
@@ -32,6 +40,28 @@ android {
                 keyAlias = releaseSigning.getValue("TEMPO_KEY_ALIAS")
                 keyPassword = releaseSigning.getValue("TEMPO_KEY_PASSWORD")
             }
+        }
+        if (hasPlayUploadSigning) {
+            create("playUpload") {
+                storeFile = file(playUploadSigning.getValue("TEMPO_PLAY_KEYSTORE_PATH")!!)
+                storePassword = playUploadSigning.getValue("TEMPO_PLAY_KEYSTORE_PASSWORD")
+                keyAlias = playUploadSigning.getValue("TEMPO_PLAY_KEY_ALIAS")
+                keyPassword = playUploadSigning.getValue("TEMPO_PLAY_KEY_PASSWORD")
+            }
+        }
+    }
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("standard") {
+            dimension = "distribution"
+            isDefault = true
+            buildConfigField("boolean", "SIDELOAD_UPDATES_ENABLED", "true")
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SIDELOAD_UPDATES_ENABLED", "false")
+            if (hasPlayUploadSigning) signingConfig = signingConfigs.getByName("playUpload")
+            else if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
     }
     buildTypes {
@@ -95,6 +125,9 @@ abstract class SyncReleasesManifestTask : DefaultTask() {
 
 androidComponents {
     onVariants { variant ->
+        if (variant.buildType == "release" && variant.flavorName == "play" && hasPlayUploadSigning) {
+            variant.signingConfig.setConfig(android.signingConfigs.getByName("playUpload"))
+        }
         val taskName = "sync${variant.name.replaceFirstChar { it.uppercase() }}ReleasesManifest"
         val taskProvider = tasks.register<SyncReleasesManifestTask>(taskName) {
             sourceFile.set(rootProject.layout.projectDirectory.file("releases.json"))

@@ -19,10 +19,10 @@ describe("core/releases", () => {
   });
 
   it("loads verified releases from the shared releases.json manifest", () => {
-    expect(RELEASES.map((r) => r.versionName)).toEqual(["0.8.2", "0.8.1", "0.8.0"]);
-    expect(LATEST_VERSION).toBe("0.8.2");
-    expect(LATEST_RELEASE?.androidVersionCode).toBe(15);
-    expect(LATEST_RELEASE?.highlights.length).toBeGreaterThanOrEqual(4);
+    expect(RELEASES.map((r) => r.versionName)).toEqual(["0.9.2", "0.9.1", "0.9.0", "0.8.2", "0.8.1", "0.8.0"]);
+    expect(LATEST_VERSION).toBe("0.9.2");
+    expect(LATEST_RELEASE?.androidVersionCode).toBe(19);
+    expect(LATEST_RELEASE?.highlights.length).toBeGreaterThanOrEqual(3);
   });
 
   it("filters highlights accurately for web, android, and all platforms", () => {
@@ -77,18 +77,18 @@ describe("core/releases", () => {
 
   it("suppresses automatic popup on new installs and persists seen version", () => {
     expect(getSeenWhatsNewVersion()).toBeNull();
-    expect(shouldAutoShowWhatsNew(false, "0.8.2")).toBe(false);
-    expect(window.localStorage.getItem(WHATS_NEW_STORAGE_KEY)).toBe("0.8.2");
+    expect(shouldAutoShowWhatsNew(false, "0.9.2")).toBe(false);
+    expect(window.localStorage.getItem(WHATS_NEW_STORAGE_KEY)).toBe("0.9.2");
     // Once onboarded on the same version, it stays quiet
-    expect(shouldAutoShowWhatsNew(true, "0.8.2")).toBe(false);
+    expect(shouldAutoShowWhatsNew(true, "0.9.2")).toBe(false);
   });
 
   it("shows automatically once for returning onboarded users on an upgraded release", () => {
-    window.localStorage.setItem(WHATS_NEW_STORAGE_KEY, "0.8.1");
-    expect(shouldAutoShowWhatsNew(true, "0.8.2")).toBe(true);
+    window.localStorage.setItem(WHATS_NEW_STORAGE_KEY, "0.9.1");
+    expect(shouldAutoShowWhatsNew(true, "0.9.2")).toBe(true);
 
-    markWhatsNewSeen("0.8.2");
-    expect(getSeenWhatsNewVersion()).toBe("0.8.2");
-    expect(shouldAutoShowWhatsNew(true, "0.8.2")).toBe(false);
+    markWhatsNewSeen("0.9.2");
+    expect(getSeenWhatsNewVersion()).toBe("0.9.2");
+    expect(shouldAutoShowWhatsNew(true, "0.9.2")).toBe(false);
   });
 });
