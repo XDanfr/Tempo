@@ -5,14 +5,19 @@ import { ReleaseEntry } from "../../core/releases";
 import { WhatsNewModal } from "../WhatsNewModal";
 
 describe("components/WhatsNewModal", () => {
-  it("renders 0.9.2 highlights and switches between recent releases", async () => {
+  it("renders 0.9.3 highlights and switches between recent releases", async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();
 
     render(<WhatsNewModal open={true} onClose={onClose} />);
 
-    expect(screen.getByRole("dialog", { name: "What's new in Tempo 0.9.2" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "What's new in Tempo 0.9.3" })).toBeInTheDocument();
     expect(screen.getByText("Released January 2027 · Android & Web")).toBeInTheDocument();
+    expect(screen.getByText("Fix crash during update downloads")).toBeInTheDocument();
+
+    // Switch to 0.9.2
+    await user.click(screen.getByRole("tab", { name: "0.9.2" }));
+    expect(screen.getByText("What's new in Tempo 0.9.2")).toBeInTheDocument();
     expect(screen.getByText("Tempo Web expressive parity")).toBeInTheDocument();
     expect(screen.getByText("Period-scoped Seasonal Touches")).toBeInTheDocument();
 

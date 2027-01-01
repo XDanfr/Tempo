@@ -309,24 +309,24 @@ describe("App routing and shell integration", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByRole("dialog", { name: "What's new in Tempo 0.9.2" })).toBeInTheDocument();
+      expect(screen.getByRole("dialog", { name: "What's new in Tempo 0.9.3" })).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole("button", { name: "Got it" }));
     expect(window.localStorage.getItem(WHATS_NEW_STORAGE_KEY)).toBe(LATEST_VERSION);
     await waitFor(() => {
-      expect(screen.queryByRole("dialog", { name: "What's new in Tempo 0.9.2" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: "What's new in Tempo 0.9.3" })).not.toBeInTheDocument();
     });
 
     // Navigate to Settings and reopen What's new manually
     window.history.pushState(null, "", "/settings");
     window.dispatchEvent(new PopStateEvent("popstate"));
     await waitFor(() => {
-      expect(screen.getByText("Version 0.9.2")).toBeInTheDocument();
+      expect(screen.getByText("Version 0.9.3")).toBeInTheDocument();
     });
     await user.click(screen.getAllByRole("button", { name: /What's new/i })[0]);
     await waitFor(() => {
-      expect(screen.getByRole("dialog", { name: "What's new in Tempo 0.9.2" })).toBeInTheDocument();
+      expect(screen.getByRole("dialog", { name: "What's new in Tempo 0.9.3" })).toBeInTheDocument();
     });
   });
 });

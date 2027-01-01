@@ -601,7 +601,7 @@
     <string name="ap_updates_version_here">Tempo %1$s is here</string>
     <string name="ap_updates_available_fallback">A new version of Tempo is available.</string>
     <string name="ap_updates_downloading_a11y">Downloading, %1$d percent</string>
-    <string name="ap_updates_downloading_pct">Downloading… %1$d%</string>
+    <string name="ap_updates_downloading_pct">Downloading… %1$d%%</string>
     <string name="ap_updates_starting_download">Starting download…</string>
     <string name="ap_updates_keep_using">You can keep using Tempo. It\'ll ask to install when the download finishes.</string>
     <string name="ap_updates_ready_body">Tempo %1$s downloaded and checked. Android will ask you to confirm the install. Your timetables stay as they are.</string>

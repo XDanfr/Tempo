@@ -596,7 +596,7 @@
     <string name="ap_updates_version_here">Tempo %1$s 已发布</string>
     <string name="ap_updates_available_fallback">Tempo 有新版本可用。</string>
     <string name="ap_updates_downloading_a11y">正在下载，已完成百分之 %1$d</string>
-    <string name="ap_updates_downloading_pct">正在下载… %1$d%</string>
+    <string name="ap_updates_downloading_pct">正在下载… %1$d%%</string>
     <string name="ap_updates_starting_download">正在开始下载…</string>
     <string name="ap_updates_keep_using">你可以继续使用 Tempo，下载完成后会提示你安装。</string>
     <string name="ap_updates_ready_body">Tempo %1$s 已下载并验证完成。Android 将请你确认安装，你的课表数据会保持不变。</string>

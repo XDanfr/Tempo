@@ -1,6 +1,21 @@
 {
   "releases": [
     {
+      "versionName": "0.9.3",
+      "androidVersionCode": 20,
+      "date": "2027-01-01",
+      "headline": "Fix in-app update download crash",
+      "compatibility": "Tempo requires Android 8.0 or newer and works offline on Android and Tempo Web. Existing timetables, accounts, and shared links stay compatible.",
+      "highlights": [
+        {
+          "icon": "shield",
+          "title": "Fix crash during update downloads",
+          "detail": "Escapes the trailing percent sign in the update download progress label so Tempo no longer crashes with UnknownFormatConversionException while downloading an update.",
+          "platforms": "all"
+        }
+      ]
+    },
+    {
       "versionName": "0.9.2",
       "androidVersionCode": 19,
       "date": "2027-01-01",
