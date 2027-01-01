@@ -22,11 +22,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -47,12 +45,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -63,6 +64,7 @@ import cc.xdan.tempo.R
 import cc.xdan.tempo.design.LocalExpressiveFeel
 import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.model.ExpressiveFeel
+import cc.xdan.tempo.model.TempoClock
 import java.time.LocalDate
 import java.time.Month
 import kotlin.math.PI
@@ -78,32 +80,52 @@ import kotlin.random.Random
 object SeasonalPrefs {
     private const val PREFS_NAME = "tempo_ui"
     private const val KEY_SEASONAL_TOUCHES = "seasonal_touches"
+    private const val KEY_OVERRIDE_PERIOD = "seasonal_touches_override_period"
     private const val KEY_USED_DECEMBER_YEAR = "seasonal_used_december_year"
     private const val KEY_JAN_ROLLOVER_YEAR = "seasonal_jan_rollover_year"
     private const val KEY_PENDING_JAN_NOTICE_YEAR = "seasonal_pending_jan_notice_year"
 
+    /** Seasonal snow defaults to ON during December and OFF from January 1 through November 30. */
+    fun isSeason(today: LocalDate = TempoClock.localDate()): Boolean =
+        today.month == Month.DECEMBER
+
+    /** Period key (`${year}-dec` vs `${year}-off`) matching Tempo Web's override scoping. */
+    internal fun overridePeriod(today: LocalDate): String =
+        if (isSeason(today)) "${today.year}-dec" else "${today.year}-off"
+
     /**
-     * Synchronizes December usage tracking and post-December automatic disablement.
+     * Synchronizes December usage tracking, period-scoped rollover cleanup, and post-December notice.
      *
-     * - In December: marks this year as used in December; leaves snow enabled by default.
-     * - Outside December: once per year, disables snow for everyone (including users who had
-     *   it enabled in the previous update) and queues a one-time notice if the app was used
-     *   in the preceding December.
+     * - In December: marks this year as used in December; any stale off-season override is cleared so
+     *   snow automatically re-enables each December unless explicitly toggled OFF during that December.
+     * - Outside December (Jan 1 – Nov 30): clears any stale override from a prior period so snow
+     *   auto-disables on Jan 1 (while remaining toggleable in Settings for the current `${year}-off`
+     *   period), and queues a one-time notice if Tempo was used in the preceding December.
      */
-    fun syncForLaunch(context: Context, today: LocalDate = LocalDate.now()) {
+    fun syncForLaunch(context: Context, today: LocalDate = TempoClock.localDate()) {
         val p = prefs(context)
         val editor = p.edit()
         var changed = false
-        if (today.month == Month.DECEMBER) {
+        val currentPeriod = overridePeriod(today)
+        val storedPeriod = p.getString(KEY_OVERRIDE_PERIOD, null)
+        if (storedPeriod != currentPeriod && (p.contains(KEY_SEASONAL_TOUCHES) || p.contains(KEY_OVERRIDE_PERIOD))) {
+            editor.remove(KEY_SEASONAL_TOUCHES)
+            editor.remove(KEY_OVERRIDE_PERIOD)
+            changed = true
+        }
+        if (isSeason(today)) {
             if (p.getInt(KEY_USED_DECEMBER_YEAR, 0) != today.year) {
                 editor.putInt(KEY_USED_DECEMBER_YEAR, today.year)
+                changed = true
+            }
+            if (p.contains(KEY_PENDING_JAN_NOTICE_YEAR)) {
+                editor.remove(KEY_PENDING_JAN_NOTICE_YEAR)
                 changed = true
             }
         } else {
             val rolloverYear = p.getInt(KEY_JAN_ROLLOVER_YEAR, 0)
             if (rolloverYear < today.year) {
                 editor.putInt(KEY_JAN_ROLLOVER_YEAR, today.year)
-                editor.putBoolean(KEY_SEASONAL_TOUCHES, false)
                 val usedDecemberYear = p.getInt(KEY_USED_DECEMBER_YEAR, 0)
                 if (usedDecemberYear == today.year - 1) {
                     editor.putInt(KEY_PENDING_JAN_NOTICE_YEAR, today.year)
@@ -114,24 +136,26 @@ object SeasonalPrefs {
         if (changed) editor.apply()
     }
 
-    fun isEnabled(context: Context, today: LocalDate = LocalDate.now()): Boolean {
+    fun isEnabled(context: Context, today: LocalDate = TempoClock.localDate()): Boolean {
         val p = prefs(context)
-        return if (p.contains(KEY_SEASONAL_TOUCHES)) {
-            p.getBoolean(KEY_SEASONAL_TOUCHES, false)
+        val inSeason = isSeason(today)
+        return if (p.getString(KEY_OVERRIDE_PERIOD, null) == overridePeriod(today) && p.contains(KEY_SEASONAL_TOUCHES)) {
+            p.getBoolean(KEY_SEASONAL_TOUCHES, inSeason)
         } else {
-            today.month == Month.DECEMBER
+            inSeason
         }
     }
 
-    fun setEnabled(context: Context, enabled: Boolean) {
+    fun setEnabled(context: Context, enabled: Boolean, today: LocalDate = TempoClock.localDate()) {
         prefs(context)
             .edit()
             .putBoolean(KEY_SEASONAL_TOUCHES, enabled)
+            .putString(KEY_OVERRIDE_PERIOD, overridePeriod(today))
             .apply()
     }
 
-    fun shouldShowPostDecemberNotice(context: Context, today: LocalDate = LocalDate.now()): Boolean {
-        if (today.month == Month.DECEMBER) return false
+    fun shouldShowPostDecemberNotice(context: Context, today: LocalDate = TempoClock.localDate()): Boolean {
+        if (isSeason(today)) return false
         return prefs(context).getInt(KEY_PENDING_JAN_NOTICE_YEAR, 0) == today.year
     }
 
@@ -146,6 +170,7 @@ object SeasonalPrefs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     internal const val KEY = KEY_SEASONAL_TOUCHES
+    internal const val OVERRIDE_PERIOD_KEY = KEY_OVERRIDE_PERIOD
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -160,7 +185,7 @@ fun SeasonalTouchesEndedDialog(
         shape = RoundedCornerShape(28.dp),
         icon = {
             ExpressiveShapeMedallion(
-                shape = if (expressive) MaterialShapes.Cookie6Sided.toShape() else CircleShape,
+                shape = if (expressive) CachedExpressiveShapes.Cookie6Sided else CircleShape,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                 size = 52.dp,
@@ -197,16 +222,19 @@ fun SeasonalTouchesEndedDialog(
 @Composable
 fun rememberSeasonalTouchesEnabled(): Boolean {
     val context = LocalContext.current
-    var enabled by remember { mutableStateOf(SeasonalPrefs.isEnabled(context)) }
-    DisposableEffect(context) {
+    val clockRevision = TempoClock.revision
+    var enabled by remember(context, clockRevision) {
+        mutableStateOf(SeasonalPrefs.isEnabled(context, TempoClock.localDate()))
+    }
+    DisposableEffect(context, clockRevision) {
         val prefs = SeasonalPrefs.prefs(context)
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == SeasonalPrefs.KEY || key == null) {
-                enabled = SeasonalPrefs.isEnabled(context)
+            if (key == SeasonalPrefs.KEY || key == SeasonalPrefs.OVERRIDE_PERIOD_KEY || key == null) {
+                enabled = SeasonalPrefs.isEnabled(context, TempoClock.localDate())
             }
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
-        enabled = SeasonalPrefs.isEnabled(context)
+        enabled = SeasonalPrefs.isEnabled(context, TempoClock.localDate())
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     return enabled
@@ -228,15 +256,24 @@ internal class SnowSurface(
     var maxDepthPx: Float,
     var catchChance: Float,
     val seed: Int,
+    var topOffsetPx: Float = 0f,
+    var alpha: Float = 1f,
+    @Volatile var layerId: String = "root",
 ) {
     var leftPx: Float = 0f
     var topPx: Float = 0f
     var rightPx: Float = 0f
     var bottomPx: Float = 0f
+    var clipLeftPx: Float = 0f
+    var clipTopPx: Float = 0f
+    var clipRightPx: Float = 0f
+    var clipBottomPx: Float = 0f
     var rootWidthPx: Float = 0f
     var rootHeightPx: Float = 0f
     var visible: Boolean = false
     var positionedOnce: Boolean = false
+    @Volatile var boundsDirty: Boolean = true
+    @Volatile var coords: LayoutCoordinates? = null
     val bins = FloatArray(SURFACE_BINS)
     val targetBins = FloatArray(SURFACE_BINS)
     var totalMass: Float = 0f
@@ -281,6 +318,13 @@ class SeasonalSnowState(
     private val lock = Any()
     private val surfaceList = mutableListOf<SnowSurface>()
     private var nextSurfaceId = 1
+    private val layerStack = mutableListOf<Pair<Int, String>>()
+    private var nextLayerToken = 1
+    private var activeTabId: String = "root"
+    private val refreshSnapshotBuf = ArrayList<SnowSurface>(48)
+
+    @Volatile internal var overlayOriginX: Float = 0f
+    @Volatile internal var overlayOriginY: Float = 0f
 
     // Zero-allocation pool for falling shed/avalanche snow clumps.
     internal val shedActive = BooleanArray(MAX_SHED_PARTICLES)
@@ -307,20 +351,169 @@ class SeasonalSnowState(
     private val rng = Random(20261225)
     private var relaxCounter = 0
 
+    private fun effectiveActiveLayerLocked(): String =
+        layerStack.lastOrNull()?.second ?: activeTabId
+
+    internal fun activeLayerId(): String = synchronized(lock) {
+        effectiveActiveLayerLocked()
+    }
+
+    private fun isSurfaceInActiveLayerLocked(surface: SnowSurface, activeLayer: String): Boolean {
+        if (surface.layerId == activeLayer) return true
+        if ((activeLayer == "root" || activeLayer.startsWith("tab:")) && surface.layerId == "root") return true
+        return false
+    }
+
+    internal fun isSurfaceInActiveLayer(surface: SnowSurface): Boolean = synchronized(lock) {
+        isSurfaceInActiveLayerLocked(surface, effectiveActiveLayerLocked())
+    }
+
+    private fun clearTransientsLocked() {
+        for (i in 0 until MAX_SINK_PUFFS) {
+            sinkActive[i] = false
+            sinkSurface[i] = null
+        }
+        for (i in 0 until MAX_SHED_PARTICLES) {
+            shedActive[i] = false
+        }
+    }
+
+    private fun markAllSurfacesDirtyLocked() {
+        for (i in surfaceList.indices) {
+            surfaceList[i].boundsDirty = true
+        }
+    }
+
+    /**
+     * Switches the active tab layer (e.g. `"tab:NOW"`, `"tab:MEETUPS"`).
+     * Immediately clears transient sink puffs and falling shed clumps when the effective layer changes.
+     */
+    internal fun setActiveTab(tabId: String) {
+        synchronized(lock) {
+            if (activeTabId == tabId) return
+            val prevEffective = effectiveActiveLayerLocked()
+            activeTabId = tabId
+            val nextEffective = effectiveActiveLayerLocked()
+            if (prevEffective != nextEffective) {
+                clearTransientsLocked()
+                markAllSurfacesDirtyLocked()
+            }
+        }
+    }
+
+    /** Pushes an isolated overlay layer onto the stack and returns a unique token for [popLayer]. */
+    internal fun pushLayer(layerId: String): Int {
+        synchronized(lock) {
+            val prevEffective = effectiveActiveLayerLocked()
+            val token = nextLayerToken++
+            layerStack.add(token to layerId)
+            val nextEffective = effectiveActiveLayerLocked()
+            if (prevEffective != nextEffective) {
+                clearTransientsLocked()
+                markAllSurfacesDirtyLocked()
+            }
+            return token
+        }
+    }
+
+    /** Pops the overlay layer identified by [token] (safe against out-of-order AnimatedContent disposal). */
+    internal fun popLayer(token: Int) {
+        synchronized(lock) {
+            val idx = layerStack.indexOfLast { it.first == token }
+            if (idx < 0) return
+            val prevEffective = effectiveActiveLayerLocked()
+            layerStack.removeAt(idx)
+            val nextEffective = effectiveActiveLayerLocked()
+            if (prevEffective != nextEffective) {
+                clearTransientsLocked()
+                markAllSurfacesDirtyLocked()
+            }
+        }
+    }
+
+    internal fun setSurfaceLayer(surface: SnowSurface, layerId: String) {
+        synchronized(lock) {
+            if (surface.layerId != layerId) {
+                surface.layerId = layerId
+                surface.boundsDirty = true
+            }
+        }
+    }
+
     internal fun registerSurface(
         insetPx: Float,
         maxDepthPx: Float,
         catchChance: Float,
         seed: Int,
+        topOffsetPx: Float = 0f,
+        alpha: Float = 1f,
+        layerId: String = "root",
     ): SnowSurface {
-        val surface = SnowSurface(nextSurfaceId++, insetPx, maxDepthPx, catchChance, seed)
+        val surface = SnowSurface(nextSurfaceId++, insetPx, maxDepthPx, catchChance, seed, topOffsetPx, alpha, layerId)
         if (reducedMotion) surface.seedStaticMounds()
         synchronized(lock) { surfaceList.add(surface) }
         return surface
     }
 
     internal fun unregisterSurface(surface: SnowSurface) {
+        surface.coords = null
         synchronized(lock) { surfaceList.remove(surface) }
+    }
+
+    /** Refreshes live bounds from attached LayoutCoordinates so scrolls, scales & overlay origins never lag. */
+    internal fun refreshLiveBounds(density: Float, triggerScrollShed: Boolean = true) {
+        val ox = overlayOriginX
+        val oy = overlayOriginY
+        val activeLayer = activeLayerId()
+        snapshotSurfaces(refreshSnapshotBuf)
+        for (i in 0 until refreshSnapshotBuf.size) {
+            val s = refreshSnapshotBuf[i]
+            val inActive = s.layerId == activeLayer ||
+                ((activeLayer == "root" || activeLayer.startsWith("tab:")) && s.layerId == "root")
+            if (!inActive) continue
+            s.boundsDirty = false
+            val c = s.coords ?: continue
+            if (!c.isAttached || s.alpha <= 0.02f) {
+                updateBounds(s, 0f, 0f, 0f, 0f, 0f, 0f, visible = false, density = density, triggerScrollShed = false)
+                continue
+            }
+            runCatching {
+                val visibleRect = c.boundsInRoot()
+                val size = c.size
+                val tl = c.localToRoot(Offset.Zero)
+                val br = c.localToRoot(Offset(size.width.toFloat(), size.height.toFloat()))
+                val rawLeft = min(tl.x, br.x)
+                val rawRight = max(tl.x, br.x)
+                val rawTop = min(tl.y, br.y)
+                val rawBottom = max(tl.y, br.y)
+                val root = c.findRootCoordinates()
+                val localTop = rawTop - oy + s.topOffsetPx
+                val clipBottomLocal = visibleRect.bottom - oy
+                val topExposed = visibleRect.width >= 20f * density &&
+                    visibleRect.height >= 12f * density &&
+                    rawTop >= visibleRect.top - 4f * density &&
+                    localTop >= 4f * density &&
+                    localTop <= clipBottomLocal + 2f * density
+                updateBounds(
+                    surface = s,
+                    left = rawLeft - ox,
+                    top = localTop,
+                    right = rawRight - ox,
+                    bottom = rawBottom - oy,
+                    rootW = root.size.width.toFloat(),
+                    rootH = root.size.height.toFloat(),
+                    visible = topExposed,
+                    density = density,
+                    clipLeft = visibleRect.left - ox,
+                    clipTop = visibleRect.top - oy,
+                    clipRight = visibleRect.right - ox,
+                    clipBottom = clipBottomLocal,
+                    triggerScrollShed = triggerScrollShed,
+                )
+            }.onFailure {
+                updateBounds(s, 0f, 0f, 0f, 0f, 0f, 0f, visible = false, density = density, triggerScrollShed = false)
+            }
+        }
     }
 
     internal fun updateBounds(
@@ -333,22 +526,34 @@ class SeasonalSnowState(
         rootH: Float,
         visible: Boolean,
         density: Float,
+        clipLeft: Float = left,
+        clipTop: Float = top,
+        clipRight: Float = right,
+        clipBottom: Float = bottom,
+        triggerScrollShed: Boolean = true,
     ) {
         synchronized(lock) {
             val wasPositioned = surface.positionedOnce
             val prevLeft = surface.leftPx
             val prevTop = surface.topPx
+            val prevW = surface.rightPx - surface.leftPx
+            val prevH = surface.bottomPx - surface.topPx
             surface.leftPx = left
             surface.topPx = top
             surface.rightPx = right
             surface.bottomPx = bottom
+            surface.clipLeftPx = clipLeft
+            surface.clipTopPx = clipTop
+            surface.clipRightPx = clipRight
+            surface.clipBottomPx = clipBottom
             surface.rootWidthPx = rootW
             surface.rootHeightPx = rootH
             surface.visible = visible
             surface.positionedOnce = true
 
+            val sizeChanged = abs((right - left) - prevW) > 1.5f * density || abs((bottom - top) - prevH) > 1.5f * density
             // Scroll / drag shake: fast movement shakes a bit of snow loose into falling clumps!
-            if (wasPositioned && visible && !reducedMotion && surface.totalMass > 4f * density) {
+            if (triggerScrollShed && wasPositioned && visible && !reducedMotion && !sizeChanged && surface.totalMass > 4f * density) {
                 val dx = left - prevLeft
                 val dy = top - prevTop
                 val moveDist = hypot(dx, dy)
@@ -408,11 +613,11 @@ class SeasonalSnowState(
         density: Float,
     ): Boolean {
         synchronized(lock) {
+            val activeLayer = effectiveActiveLayerLocked()
             val count = surfaceList.size
             for (i in 0 until count) {
                 val s = surfaceList[i]
-                if (!s.visible) continue
-                if (abs(s.rootWidthPx - canvasW) > 10f || abs(s.rootHeightPx - canvasH) > 10f) continue
+                if (!s.visible || s.alpha <= 0.02f || !isSurfaceInActiveLayerLocked(s, activeLayer)) continue
                 val uLeft = s.usableLeft
                 val uRight = s.usableRight
                 if (cx < uLeft || cx > uRight || uRight - uLeft < 18f * density) continue
@@ -435,6 +640,7 @@ class SeasonalSnowState(
 
     internal fun stepPhysics(dtSec: Float, canvasW: Float, canvasH: Float, density: Float) {
         synchronized(lock) {
+            val activeLayer = effectiveActiveLayerLocked()
             // 1. Advance sinking flakes (smoothly settling into the snow pile).
             for (i in 0 until MAX_SINK_PUFFS) {
                 if (!sinkActive[i]) continue
@@ -450,7 +656,7 @@ class SeasonalSnowState(
             val fallAlpha = (dtSec * 9.5f).coerceIn(0f, 1f)
             for (si in surfaceList.indices) {
                 val s = surfaceList[si]
-                if (s.totalMass <= 0.01f) continue
+                if (s.totalMass <= 0.01f || !isSurfaceInActiveLayerLocked(s, activeLayer)) continue
                 val bins = s.bins
                 val targets = s.targetBins
                 for (b in 0 until SURFACE_BINS) {
@@ -484,8 +690,7 @@ class SeasonalSnowState(
                     val ignoreId = shedIgnoreSurfaceId[i]
                     for (si in surfaceList.indices) {
                         val s = surfaceList[si]
-                        if (!s.visible || s.id == ignoreId) continue
-                        if (abs(s.rootWidthPx - canvasW) > 10f || abs(s.rootHeightPx - canvasH) > 10f) continue
+                        if (!s.visible || s.id == ignoreId || s.alpha <= 0.02f || !isSurfaceInActiveLayerLocked(s, activeLayer)) continue
                         val uLeft = s.usableLeft
                         val uRight = s.usableRight
                         if (shedX[i] < uLeft || shedX[i] > uRight) continue
@@ -508,7 +713,7 @@ class SeasonalSnowState(
                 val maxSlope = 1.9f * density
                 for (si in surfaceList.indices) {
                     val s = surfaceList[si]
-                    if (!s.visible || s.totalMass <= 0.5f) continue
+                    if (!s.visible || s.totalMass <= 0.5f || !isSurfaceInActiveLayerLocked(s, activeLayer)) continue
                     val bins = s.targetBins
                     var changed = false
 
@@ -664,6 +869,33 @@ class SeasonalSnowState(
 }
 
 val LocalSeasonalSnowState = compositionLocalOf { SeasonalSnowState.Disabled }
+val LocalSeasonalSnowLayer = compositionLocalOf { "root" }
+
+/**
+ * Isolates seasonal snow surfaces within a logical layer (such as a tab or full-screen overlay).
+ *
+ * - `"root"` and `"tab:*"` tag surfaces without pushing onto the overlay stack; tab switching
+ *   is coordinated via [SeasonalSnowState.setActiveTab] so AnimatedContent crossfades never corrupt
+ *   the stack.
+ * - Any other layer ID (e.g. `"overlay:..."`) pushes onto [SeasonalSnowState.layerStack],
+ *   immediately clearing transient puffs/clumps and suppressing underlying chrome and tab snow
+ *   until disposed.
+ */
+@Composable
+fun SeasonalSnowLayerScope(
+    layerId: String,
+    content: @Composable () -> Unit,
+) {
+    val state = LocalSeasonalSnowState.current
+    val isOverlay = layerId != "root" && !layerId.startsWith("tab:")
+    if (state.enabled && isOverlay) {
+        DisposableEffect(state, layerId) {
+            val token = state.pushLayer(layerId)
+            onDispose { state.popLayer(token) }
+        }
+    }
+    CompositionLocalProvider(LocalSeasonalSnowLayer provides layerId, content = content)
+}
 
 @Composable
 fun ProvideSeasonalSnow(
@@ -840,11 +1072,13 @@ fun SeasonalSnowOverlay(
 
     if (!state.reducedMotion) {
         LaunchedEffect(state, field, density) {
-            var lastNanos = withFrameNanos { it }
+            var lastStepNanos = withFrameNanos { it }
             while (true) {
                 val nowNanos = withFrameNanos { it }
-                val dt = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                lastNanos = nowNanos
+                val elapsedNanos = nowNanos - lastStepNanos
+                if (elapsedNanos < 32_000_000L) continue
+                val dt = (elapsedNanos / 1_000_000_000f).coerceIn(0f, 0.06f)
+                lastStepNanos = nowNanos
                 val speedScale = if (state.calm) 0.68f else 1f
                 elapsed[0] += dt
                 val w = dims[0]
@@ -862,7 +1096,17 @@ fun SeasonalSnowOverlay(
     val reducedAlphaScale = if (state.reducedMotion) 0.58f else 1f
     val alphaScale = calmAlphaScale * reducedAlphaScale
 
-    Canvas(modifier.fillMaxSize()) {
+    Canvas(
+        modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coords ->
+                if (coords.isAttached) {
+                    val p = coords.positionInRoot()
+                    state.overlayOriginX = p.x
+                    state.overlayOriginY = p.y
+                }
+            },
+    ) {
         @Suppress("UNUSED_VARIABLE")
         val tick = frameTick
         val w = size.width
@@ -873,31 +1117,52 @@ fun SeasonalSnowOverlay(
 
         val t = elapsed[0]
 
+        // Refresh live coordinates in the draw phase (post-layout, post-scroll, post-graphicsLayer)
+        // so snow caps lock cleanly to scrolling lists, scaled cards, and resized foldables.
+        state.refreshLiveBounds(density, triggerScrollShed = true)
+
         // 1. Far background flakes (drift softly behind accumulated surfaces).
         for (i in 0 until field.count) {
             if (field.depth[i] >= 0.45f) continue
             drawFlake(field, i, w, h, t, palette, alphaScale)
         }
 
-        // 2. Bumpy snow heightfields on every registered UI surface (only where snow has landed!).
+        // 2. Bumpy snow heightfields on registered UI surfaces in the active layer only.
         state.snapshotSurfaces(surfaceBuf)
         for (si in 0 until surfaceBuf.size) {
             val s = surfaceBuf[si]
-            if (!s.visible || s.totalMass <= 0.4f) continue
-            if (abs(s.rootWidthPx - w) > 10f || abs(s.rootHeightPx - h) > 10f) continue
-            drawBumpySurfaceSnow(s, palette, fillPath, crestPath)
+            if (!s.visible || s.totalMass <= 0.4f || s.alpha <= 0.02f) continue
+            if (!state.isSurfaceInActiveLayer(s)) continue
+            val cLeft = s.clipLeftPx.coerceIn(0f, w)
+            val cRight = s.clipRightPx.coerceIn(0f, w)
+            val cBottom = s.clipBottomPx.coerceIn(0f, h)
+            if (cRight - cLeft < 8f) continue
+            val clipHoriz = cLeft > s.usableLeft + 0.5f || cRight < s.usableRight - 0.5f
+            val clipVert = s.clipBottomPx < s.bottomPx - 0.5f && cBottom < s.topPx + 4f * density
+            if (clipHoriz || clipVert) {
+                clipRect(
+                    left = cLeft,
+                    top = 0f,
+                    right = cRight,
+                    bottom = if (clipVert) cBottom else h,
+                ) {
+                    drawBumpySurfaceSnow(s, palette, fillPath, crestPath)
+                }
+            } else {
+                drawBumpySurfaceSnow(s, palette, fillPath, crestPath)
+            }
         }
 
         // 3. Flakes actively sinking into snow surfaces.
         for (i in 0 until MAX_SINK_PUFFS) {
             if (!state.sinkActive[i]) continue
             val s = state.sinkSurface[i] ?: continue
-            if (!s.visible) continue
+            if (!s.visible || s.alpha <= 0.02f || !state.isSurfaceInActiveLayer(s)) continue
             val p = (state.sinkAge[i] / 0.24f).coerceIn(0f, 1f)
             val cx = s.leftPx + state.sinkRelX[i]
             val cy = s.topPx + state.sinkStartOffsetY[i] + p * 3.2.dp.toPx()
             val r = state.sinkRadius[i] * (1f - p * 0.52f)
-            val color = palette.flakes[state.sinkColorSlot[i]].copy(alpha = (1f - p) * 0.85f)
+            val color = palette.flakes[state.sinkColorSlot[i]].copy(alpha = (1f - p) * 0.85f * s.alpha)
             drawCircle(color = color, radius = r, center = Offset(cx, cy))
         }
 
@@ -1018,7 +1283,7 @@ private fun DrawScope.drawBumpySurfaceSnow(
         fillPath.quadraticTo(backX, backY, segLeftX, baseEdgeY)
         fillPath.close()
 
-        val densityAlpha = (maxSegH / (2.4.dp.toPx())).coerceIn(0.35f, 1f)
+        val densityAlpha = (maxSegH / (2.4.dp.toPx())).coerceIn(0.35f, 1f) * s.alpha.coerceIn(0f, 1f)
 
         drawContext.canvas.save()
         drawContext.transform.translate(0f, shadeShift)
@@ -1077,15 +1342,34 @@ fun Modifier.seasonalSnowCap(
     shedVersion: Int = 0,
     seedBias: Int = 0,
     catchChance: Float = 0.52f,
+    topOffset: Dp = 0.dp,
+    alpha: Float = 1f,
 ): Modifier {
     val state = LocalSeasonalSnowState.current
     if (!state.enabled) return this
 
+    val layerId = LocalSeasonalSnowLayer.current
     val density = LocalDensity.current.density
     val insetPx = cornerInset.value * density
     val maxDepthPx = maxHeight.value * density
+    val topOffsetPx = topOffset.value * density
     val surface = remember(state, seedBias) {
-        state.registerSurface(insetPx, maxDepthPx, catchChance, seedBias)
+        state.registerSurface(
+            insetPx = insetPx,
+            maxDepthPx = maxDepthPx,
+            catchChance = catchChance,
+            seed = seedBias,
+            topOffsetPx = topOffsetPx,
+            alpha = alpha,
+            layerId = layerId,
+        )
+    }
+
+    SideEffect {
+        surface.alpha = alpha
+        if (surface.layerId != layerId) {
+            state.setSurfaceLayer(surface, layerId)
+        }
     }
 
     DisposableEffect(state, surface) {
@@ -1101,31 +1385,26 @@ fun Modifier.seasonalSnowCap(
     }
 
     return this.onGloballyPositioned { coords ->
-        if (!coords.isAttached) {
-            state.updateBounds(surface, 0f, 0f, 0f, 0f, 0f, 0f, visible = false, density = density)
-            return@onGloballyPositioned
-        }
-        val visibleRect = coords.boundsInRoot()
-        val pos = coords.positionInRoot()
-        val size = coords.size
-        val root = coords.findRootCoordinates()
-        val topExposed = visibleRect.width >= 24f * density &&
-            visibleRect.height >= 12f * density &&
-            pos.y >= visibleRect.top - 4f * density &&
-            pos.y >= 4f * density
+        surface.coords = if (coords.isAttached) coords else null
         surface.insetPx = insetPx
         surface.maxDepthPx = maxDepthPx
         surface.catchChance = catchChance
-        state.updateBounds(
-            surface = surface,
-            left = pos.x,
-            top = pos.y,
-            right = pos.x + size.width,
-            bottom = pos.y + size.height,
-            rootW = root.size.width.toFloat(),
-            rootH = root.size.height.toFloat(),
-            visible = topExposed,
-            density = density,
-        )
+        surface.topOffsetPx = topOffsetPx
+        surface.alpha = alpha
+        surface.boundsDirty = true
+        if (!coords.isAttached || alpha <= 0.02f) {
+            state.updateBounds(
+                surface = surface,
+                left = 0f,
+                top = 0f,
+                right = 0f,
+                bottom = 0f,
+                rootW = 0f,
+                rootH = 0f,
+                visible = false,
+                density = density,
+                triggerScrollShed = false,
+            )
+        }
     }
 }

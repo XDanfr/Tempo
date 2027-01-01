@@ -1,7 +1,9 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import {
+  computeAncestorClip,
   getSeasonalTouchesEnabled,
   isSeasonalTouchesSeason,
+  resolveActiveSnowScope,
   setSeasonalTouchesEnabled,
   SnowSimulation,
 } from "../SeasonalSnow";
@@ -88,6 +90,7 @@ describe("SeasonalSnow", () => {
   });
 
   it("mounts the canvas into document.body with 100% viewport sizing (never 100vh)", async () => {
+    setSeasonalTouchesEnabled(true);
     const { render, cleanup } = await import("@testing-library/react");
     const { SeasonalSnowOverlay } = await import("../SeasonalSnow");
     try {
@@ -100,6 +103,144 @@ describe("SeasonalSnow", () => {
       expect(canvas.style.height).not.toContain("vh");
     } finally {
       cleanup();
+    }
+  });
+
+  it("clears transient sinks and sheds on clearTransients and stores clip rects", () => {
+    const sim = new SnowSimulation(12);
+    const s = sim.createSurface(12, 8, 1.0, 3, false);
+    sim.updateBounds(s, 100, 300, 500, 360, true, false, 120, 290, 480, 355);
+    expect(s.clipLeft).toBe(120);
+    expect(s.clipTop).toBe(290);
+    expect(s.clipRight).toBe(480);
+    expect(s.clipBottom).toBe(355);
+
+    for (let i = 0; i < 6; i++) {
+      expect(sim.tryLandFlake(200, 294, 302, 3.0, 0)).toBe(true);
+    }
+    sim.shakeSurface(s, 0.5);
+    expect(sim.sinks.some((p) => p.active)).toBe(true);
+    expect(sim.sheds.some((p) => p.active)).toBe(true);
+
+    sim.clearTransients();
+    expect(sim.sinks.some((p) => p.active)).toBe(false);
+    expect(sim.sheds.some((p) => p.active)).toBe(false);
+  });
+
+  it("isolates snow scope to topmost visible modal/dialog or immersive chat shell", () => {
+    document.body.innerHTML = "";
+    const pageCard = document.createElement("div");
+    pageCard.className = "tempo-bento-card";
+    document.body.appendChild(pageCard);
+
+    expect(resolveActiveSnowScope(false)).toEqual({ kind: "page", root: document });
+
+    // Immersive chat thread isolates to .tempo-chat-shell
+    const chatShell = document.createElement("div");
+    chatShell.className = "tempo-chat-shell";
+    document.body.appendChild(chatShell);
+    expect(resolveActiveSnowScope(false)).toEqual({ kind: "page", root: document });
+    expect(resolveActiveSnowScope(true)).toEqual({ kind: "immersive", root: chatShell });
+
+    // Closing/missing chat shell during immersive mode does NOT leak background page snow
+    chatShell.style.display = "none";
+    expect(resolveActiveSnowScope(true)).toEqual({ kind: "none", root: null });
+    chatShell.style.display = "";
+
+    // Topmost visible modal overrides both page and immersive chat shell
+    const modal = document.createElement("div");
+    modal.className = "tempo-modal-backdrop";
+    modal.setAttribute("role", "dialog");
+    document.body.appendChild(modal);
+    expect(resolveActiveSnowScope(false)).toEqual({ kind: "modal", root: modal });
+    expect(resolveActiveSnowScope(true)).toEqual({ kind: "modal", root: modal });
+
+    // Closing modal (data-state="closing") falls back cleanly
+    modal.setAttribute("data-state", "closing");
+    expect(resolveActiveSnowScope(true)).toEqual({ kind: "immersive", root: chatShell });
+    expect(resolveActiveSnowScope(false)).toEqual({ kind: "page", root: document });
+
+    // Hidden dialog (aria-hidden) is ignored
+    const hiddenModal = document.createElement("div");
+    hiddenModal.className = "tempo-sheet-backdrop";
+    hiddenModal.setAttribute("aria-hidden", "true");
+    document.body.appendChild(hiddenModal);
+    expect(resolveActiveSnowScope(false)).toEqual({ kind: "page", root: document });
+
+    document.body.innerHTML = "";
+  });
+
+  it("computes ancestor overflow clip rects and rejects hidden/opacity-0/aria-hidden surfaces", () => {
+    document.body.innerHTML = "";
+    const scroller = document.createElement("div");
+    scroller.style.overflowY = "auto";
+    scroller.style.overflowX = "hidden";
+    scroller.getBoundingClientRect = () =>
+      ({ left: 20, top: 80, right: 320, bottom: 480, width: 300, height: 400, x: 20, y: 80, toJSON: () => {} }) as DOMRect;
+
+    const card = document.createElement("div");
+    card.className = "tempo-bento-card";
+    scroller.appendChild(card);
+    document.body.appendChild(scroller);
+
+    const clip = computeAncestorClip(card, 0, 0);
+    expect(clip).toEqual({ clipLeft: 20, clipTop: 80, clipRight: 320, clipBottom: 480 });
+
+    scroller.style.opacity = "0";
+    expect(computeAncestorClip(card, 0, 0)).toBeNull();
+    scroller.style.opacity = "1";
+
+    scroller.style.visibility = "hidden";
+    expect(computeAncestorClip(card, 0, 0)).toBeNull();
+    scroller.style.visibility = "visible";
+
+    scroller.setAttribute("aria-hidden", "true");
+    expect(computeAncestorClip(card, 0, 0)).toBeNull();
+
+    document.body.innerHTML = "";
+  });
+
+  it("re-syncs synchronously when routeKey or immersive changes and clears old transients", async () => {
+    setSeasonalTouchesEnabled(true);
+    const { render, cleanup } = await import("@testing-library/react");
+    const { SeasonalSnowOverlay } = await import("../SeasonalSnow");
+
+    const drawRectCalls: number[] = [];
+    const origGetContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = vi.fn().mockReturnValue({
+      setTransform: vi.fn(),
+      clearRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      quadraticCurveTo: vi.fn(),
+      closePath: vi.fn(),
+      arc: vi.fn(),
+      fill: vi.fn(),
+      stroke: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      rect: vi.fn((...args: number[]) => drawRectCalls.push(...args)),
+      clip: vi.fn(),
+      globalAlpha: 1,
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 1,
+      lineCap: "round",
+    }) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+
+    try {
+      const qsaSpy = vi.spyOn(document, "querySelectorAll");
+      const { rerender } = render(<SeasonalSnowOverlay routeKey="/meetups" immersive={false} />);
+      const initialCalls = qsaSpy.mock.calls.length;
+
+      rerender(<SeasonalSnowOverlay routeKey="/meetups/thread-1" immersive={true} />);
+      expect(qsaSpy.mock.calls.length).toBeGreaterThan(initialCalls);
+      qsaSpy.mockRestore();
+    } finally {
+      HTMLCanvasElement.prototype.getContext = origGetContext;
+      cleanup();
+      document.body.innerHTML = "";
     }
   });
 });

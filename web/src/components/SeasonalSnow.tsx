@@ -164,6 +164,10 @@ export interface SnowSurface {
   top: number;
   right: number;
   bottom: number;
+  clipLeft: number;
+  clipTop: number;
+  clipRight: number;
+  clipBottom: number;
   inset: number;
   maxDepth: number;
   catchChance: number;
@@ -298,6 +302,10 @@ export class SnowSimulation {
       top: 0,
       right: 0,
       bottom: 0,
+      clipLeft: -Infinity,
+      clipTop: -Infinity,
+      clipRight: Infinity,
+      clipBottom: Infinity,
       inset,
       maxDepth,
       catchChance,
@@ -328,6 +336,16 @@ export class SnowSimulation {
     if (idx >= 0) this.surfaces.splice(idx, 1);
   }
 
+  clearTransients(): void {
+    for (let i = 0; i < MAX_SINKS; i++) {
+      this.sinks[i].active = false;
+      this.sinks[i].surface = null;
+    }
+    for (let i = 0; i < MAX_SHED; i++) {
+      this.sheds[i].active = false;
+    }
+  }
+
   updateBounds(
     s: SnowSurface,
     left: number,
@@ -336,6 +354,10 @@ export class SnowSimulation {
     bottom: number,
     visible: boolean,
     reducedMotion: boolean,
+    clipLeft = -Infinity,
+    clipTop = -Infinity,
+    clipRight = Infinity,
+    clipBottom = Infinity,
   ): void {
     const wasPositioned = s.positionedOnce;
     const prevLeft = s.left;
@@ -344,6 +366,10 @@ export class SnowSimulation {
     s.top = top;
     s.right = right;
     s.bottom = bottom;
+    s.clipLeft = clipLeft;
+    s.clipTop = clipTop;
+    s.clipRight = clipRight;
+    s.clipBottom = clipBottom;
     s.visible = visible;
     s.positionedOnce = true;
 
@@ -696,6 +722,23 @@ function drawBumpySurface(ctx: CanvasRenderingContext2D, s: SnowSurface, palette
   const uWidth = w - inset * 2;
   if (uWidth < 14) return;
 
+  const hasHorizClip = s.clipLeft > uLeft + 0.5 || s.clipRight < uLeft + uWidth - 0.5;
+  const hasBottomClip = Number.isFinite(s.clipBottom) && s.clipBottom < s.bottom - 0.5 && s.clipBottom < s.top + 4;
+  const needsClip = hasHorizClip || hasBottomClip;
+
+  if (needsClip) {
+    const cLeft = Number.isFinite(s.clipLeft) ? s.clipLeft : uLeft - 4;
+    const cRight = Number.isFinite(s.clipRight) ? s.clipRight : uLeft + uWidth + 4;
+    if (cRight - cLeft < 8) return;
+    const cTop = s.top - s.maxDepth * 1.5 - 4;
+    const cBottom = hasBottomClip ? s.clipBottom : s.bottom + 8;
+    if (cBottom - cTop < 2) return;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cLeft, cTop, cRight - cLeft, cBottom - cTop);
+    ctx.clip();
+  }
+
   const binW = uWidth / SURFACE_BINS;
   const bins = s.bins;
   const minDraw = 0.35;
@@ -780,6 +823,10 @@ function drawBumpySurface(ctx: CanvasRenderingContext2D, s: SnowSurface, palette
     ctx.lineCap = "round";
     ctx.stroke();
   }
+
+  if (needsClip) {
+    ctx.restore();
+  }
 }
 
 function surfaceSpecFor(el: Element): { inset: number; maxDepth: number; catchChance: number } {
@@ -808,9 +855,120 @@ function surfaceSpecFor(el: Element): { inset: number; maxDepth: number; catchCh
   return { inset: 14, maxDepth: 4.2, catchChance: 0.54 };
 }
 
-export function SeasonalSnowOverlay() {
+const OVERLAY_SCOPE_SELECTOR = '.tempo-modal-backdrop, [role="dialog"], .tempo-sheet-backdrop';
+const OVERFLOW_CLIP_RE = /(auto|scroll|hidden|clip)/;
+
+export interface SnowScope {
+  kind: "modal" | "immersive" | "page" | "none";
+  root: Document | Element | null;
+}
+
+function isElementRendered(el: Element): boolean {
+  if (!el.isConnected) return false;
+  if (el.getAttribute("data-state") === "closing") return false;
+  if (el.closest('[aria-hidden="true"]')) return false;
+  let cur: Element | null = el;
+  while (cur) {
+    const cs = window.getComputedStyle(cur);
+    if (cs.display === "none" || cs.visibility === "hidden") return false;
+    const opacity = Number.parseFloat(cs.opacity || "1");
+    if (Number.isFinite(opacity) && opacity <= 0.05) return false;
+    cur = cur.parentElement;
+  }
+  return true;
+}
+
+/**
+ * Determines the single active DOM scope allowed to catch & display snow:
+ * 1. Topmost visible modal/dialog/sheet backdrop (completely suppresses background page snow).
+ * 2. `.tempo-chat-shell` when `immersive` is true.
+ * 3. The full document page otherwise.
+ */
+export function resolveActiveSnowScope(immersive: boolean): SnowScope {
+  if (typeof document === "undefined") return { kind: "none", root: null };
+
+  const overlays = document.querySelectorAll(OVERLAY_SCOPE_SELECTOR);
+  for (let i = overlays.length - 1; i >= 0; i--) {
+    const candidate = overlays[i];
+    if (isElementRendered(candidate)) {
+      return { kind: "modal", root: candidate };
+    }
+  }
+
+  if (immersive) {
+    const chatShell = document.querySelector(".tempo-chat-shell");
+    if (chatShell && isElementRendered(chatShell)) {
+      return { kind: "immersive", root: chatShell };
+    }
+    return { kind: "none", root: null };
+  }
+
+  return { kind: "page", root: document };
+}
+
+/**
+ * Walks ancestors to verify true CSS visibility and compute the tightest overflow clip rect
+ * in canvas-relative coordinates. Returns `null` when hidden by `display:none`,
+ * `visibility:hidden`, `opacity <= 0.05`, or `[aria-hidden="true"]`.
+ */
+export function computeAncestorClip(
+  el: Element,
+  canvasLeft: number,
+  canvasTop: number,
+): { clipLeft: number; clipTop: number; clipRight: number; clipBottom: number } | null {
+  if (!el.isConnected || el.closest('[aria-hidden="true"]')) return null;
+  let clipLeft = -Infinity;
+  let clipTop = -Infinity;
+  let clipRight = Infinity;
+  let clipBottom = Infinity;
+
+  let cur: Element | null = el;
+  while (cur) {
+    const cs = window.getComputedStyle(cur);
+    if (cs.display === "none" || cs.visibility === "hidden") return null;
+    const opacity = Number.parseFloat(cs.opacity || "1");
+    if (Number.isFinite(opacity) && opacity <= 0.05) return null;
+
+    if (cur !== el && cur !== document.documentElement && cur !== document.body) {
+      const oxClip = OVERFLOW_CLIP_RE.test(cs.overflowX || cs.overflow || "");
+      const oyClip = OVERFLOW_CLIP_RE.test(cs.overflowY || cs.overflow || "");
+      if (oxClip || oyClip) {
+        const ar = cur.getBoundingClientRect();
+        if (ar.width > 0 && ar.height > 0) {
+          if (oxClip) {
+            clipLeft = Math.max(clipLeft, ar.left - canvasLeft);
+            clipRight = Math.min(clipRight, ar.right - canvasLeft);
+          }
+          if (oyClip) {
+            clipTop = Math.max(clipTop, ar.top - canvasTop);
+            clipBottom = Math.min(clipBottom, ar.bottom - canvasTop);
+          }
+        }
+      }
+    }
+    cur = cur.parentElement;
+  }
+
+  return { clipLeft, clipTop, clipRight, clipBottom };
+}
+
+export interface SeasonalSnowOverlayProps {
+  routeKey?: string;
+  immersive?: boolean;
+}
+
+export function SeasonalSnowOverlay({ routeKey, immersive = false }: SeasonalSnowOverlayProps = {}) {
   const [enabled] = useSeasonalTouches();
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const routeKeyRef = useRef(routeKey);
+  const immersiveRef = useRef(immersive);
+  const transitionSyncRef = useRef<(() => void) | null>(null);
+  routeKeyRef.current = routeKey;
+  immersiveRef.current = immersive;
+
+  useEffect(() => {
+    transitionSyncRef.current?.();
+  }, [routeKey, immersive]);
 
   useEffect(() => {
     if (!enabled || typeof window === "undefined") return;
@@ -828,6 +986,10 @@ export function SeasonalSnowOverlay() {
     let palette = readMaterialSnowPalette();
     let paletteTick = 0;
     let domSyncTick = 0;
+    let needsDomSync = false;
+    let prevScopeKind: SnowScope["kind"] = "none";
+    let prevScopeRoot: Document | Element | null = null;
+    let oneShotSyncRaf = 0;
 
     let width = window.innerWidth;
     let height = window.innerHeight;
@@ -864,27 +1026,68 @@ export function SeasonalSnowOverlay() {
     };
     syncCanvasSize();
 
-    const measureOccluders = () => {
-      const topbar = document.querySelector(".tempo-topbar");
-      const nav = document.querySelector(".tempo-floating-nav");
+    interface Occluders {
+      topbarBottom: number;
+      navTop: number;
+      chatHeaders: Map<Element, number>;
+      pinBanners: Map<Element, { el: Element; bottom: number }>;
+    }
+
+    const measureOccluders = (scope: SnowScope): Occluders => {
       let topbarBottom = 0;
-      if (topbar) {
-        const r = topbar.getBoundingClientRect();
-        if (r.height > 0) topbarBottom = r.bottom - canvasTop;
-      }
       let navTop = 0;
-      if (nav) {
-        const r = nav.getBoundingClientRect();
-        if (r.height > 0) navTop = r.top - canvasTop;
+      const chatHeaders = new Map<Element, number>();
+      const pinBanners = new Map<Element, { el: Element; bottom: number }>();
+
+      if (scope.kind === "page") {
+        const topbar = document.querySelector(".tempo-topbar");
+        if (topbar) {
+          const r = topbar.getBoundingClientRect();
+          if (r.height > 0) topbarBottom = r.bottom - canvasTop;
+        }
+        const nav = document.querySelector(".tempo-floating-nav");
+        if (nav) {
+          const r = nav.getBoundingClientRect();
+          if (r.height > 0) navTop = r.top - canvasTop;
+        }
       }
-      return { topbarBottom, navTop };
+
+      if (scope.root) {
+        const shells: Element[] = [];
+        if (scope.root instanceof Element && scope.root.matches(".tempo-chat-shell")) {
+          shells.push(scope.root);
+        } else {
+          scope.root.querySelectorAll(".tempo-chat-shell").forEach((sh) => shells.push(sh));
+        }
+        for (const shell of shells) {
+          const header = shell.querySelector(".tempo-chat-header");
+          if (header) {
+            const hr = header.getBoundingClientRect();
+            if (hr.height > 0) chatHeaders.set(shell, hr.bottom - canvasTop);
+          }
+          const pin = shell.querySelector(".tempo-pin-banner");
+          if (pin) {
+            const pr = pin.getBoundingClientRect();
+            if (pr.height > 0) pinBanners.set(shell, { el: pin, bottom: pr.bottom - canvasTop });
+          }
+        }
+      }
+
+      return { topbarBottom, navTop, chatHeaders, pinBanners };
     };
 
     const applyElementBounds = (
       el: Element,
       s: SnowSurface,
-      occluders: { topbarBottom: number; navTop: number },
+      scope: SnowScope,
+      occluders: Occluders,
     ) => {
+      const clip = computeAncestorClip(el, canvasLeft, canvasTop);
+      if (!clip) {
+        sim.updateBounds(s, 0, 0, 0, 0, false, reducedMotion);
+        return;
+      }
+
       const rect = el.getBoundingClientRect();
       const left = rect.left - canvasLeft;
       const top = rect.top - canvasTop;
@@ -892,39 +1095,95 @@ export function SeasonalSnowOverlay() {
       const bottom = rect.bottom - canvasTop;
 
       const isChrome = Boolean(
-        el.closest(".tempo-topbar, .tempo-floating-nav, .tempo-fab-slot, .tempo-modal-backdrop"),
+        el.closest(`.tempo-topbar, .tempo-floating-nav, .tempo-fab-slot, ${OVERLAY_SCOPE_SELECTOR}`),
       );
-      const hiddenUnderTopbar = !isChrome && occluders.topbarBottom > 0 && top < occluders.topbarBottom - 2;
-      const hiddenUnderNav = !isChrome && occluders.navTop > 0 && top > occluders.navTop - 4;
+      const hiddenUnderTopbar =
+        scope.kind === "page" && !isChrome && occluders.topbarBottom > 0 && top < occluders.topbarBottom - 2;
+      const hiddenUnderNav =
+        scope.kind === "page" && !isChrome && occluders.navTop > 0 && top > occluders.navTop - 4;
+
+      let hiddenUnderChatChrome = false;
+      const chatShell = el.closest(".tempo-chat-shell");
+      if (chatShell && !el.closest(".tempo-chat-header")) {
+        const headerBottom = occluders.chatHeaders.get(chatShell);
+        if (headerBottom && headerBottom > 0 && top < headerBottom - 2) {
+          hiddenUnderChatChrome = true;
+        }
+        const pinInfo = occluders.pinBanners.get(chatShell);
+        if (
+          pinInfo &&
+          el !== pinInfo.el &&
+          !pinInfo.el.contains(el) &&
+          Boolean(pinInfo.el.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+          top < pinInfo.bottom - 2
+        ) {
+          hiddenUnderChatChrome = true;
+        }
+      }
+
+      const hiddenByAncestorClip =
+        (Number.isFinite(clip.clipTop) && top < clip.clipTop - 2) ||
+        (Number.isFinite(clip.clipBottom) && top > clip.clipBottom - 2) ||
+        (Number.isFinite(clip.clipLeft) && right <= clip.clipLeft + 4) ||
+        (Number.isFinite(clip.clipRight) && left >= clip.clipRight - 4);
 
       const visible =
         !hiddenUnderTopbar &&
         !hiddenUnderNav &&
+        !hiddenUnderChatChrome &&
+        !hiddenByAncestorClip &&
         rect.width >= 24 &&
         rect.height >= 12 &&
         top >= 4 &&
         top <= height - 4 &&
         right >= 8 &&
         left <= width - 8;
-      sim.updateBounds(s, left, top, right, bottom, visible, reducedMotion);
+
+      sim.updateBounds(
+        s,
+        left,
+        top,
+        right,
+        bottom,
+        visible,
+        reducedMotion,
+        clip.clipLeft,
+        clip.clipTop,
+        clip.clipRight,
+        clip.clipBottom,
+      );
     };
 
     const syncElements = () => {
-      const occluders = measureOccluders();
-      const nodes = document.querySelectorAll(SNOW_SURFACE_SELECTOR);
+      const scope = resolveActiveSnowScope(immersiveRef.current);
+      if (scope.kind !== prevScopeKind || scope.root !== prevScopeRoot) {
+        prevScopeKind = scope.kind;
+        prevScopeRoot = scope.root;
+        sim.clearTransients();
+      }
+
+      const occluders = measureOccluders(scope);
       const present = new Set<Element>();
-      nodes.forEach((el) => {
-        // Ignore elements inside closed dialogs or off-tree nodes.
-        if (!el.isConnected) return;
-        present.add(el);
-        let s = tracked.get(el);
-        if (!s) {
-          const spec = surfaceSpecFor(el);
-          s = sim.createSurface(spec.inset, spec.maxDepth, spec.catchChance, seedCounter++, reducedMotion);
-          tracked.set(el, s);
+
+      if (scope.root) {
+        const collect = (el: Element) => {
+          if (!el.isConnected) return;
+          if (!isElementRendered(el)) return;
+          present.add(el);
+          let s = tracked.get(el);
+          if (!s) {
+            const spec = surfaceSpecFor(el);
+            s = sim.createSurface(spec.inset, spec.maxDepth, spec.catchChance, seedCounter++, reducedMotion);
+            tracked.set(el, s);
+          }
+          applyElementBounds(el, s, scope, occluders);
+        };
+
+        if (scope.root instanceof Element && scope.root.matches(SNOW_SURFACE_SELECTOR)) {
+          collect(scope.root);
         }
-        applyElementBounds(el, s, occluders);
-      });
+        scope.root.querySelectorAll(SNOW_SURFACE_SELECTOR).forEach(collect);
+      }
 
       for (const [el, s] of tracked.entries()) {
         if (!present.has(el)) {
@@ -935,14 +1194,19 @@ export function SeasonalSnowOverlay() {
     };
 
     const updateExistingRects = () => {
-      const occluders = measureOccluders();
+      const scope = resolveActiveSnowScope(immersiveRef.current);
+      if (scope.kind !== prevScopeKind || scope.root !== prevScopeRoot) {
+        syncElements();
+        return;
+      }
+      const occluders = measureOccluders(scope);
       for (const [el, s] of tracked.entries()) {
         if (!el.isConnected) {
           sim.removeSurface(s);
           tracked.delete(el);
           continue;
         }
-        applyElementBounds(el, s, occluders);
+        applyElementBounds(el, s, scope, occluders);
       }
     };
 
@@ -990,7 +1254,50 @@ export function SeasonalSnowOverlay() {
       ctx.globalAlpha = 1;
     };
 
+    const scheduleDomSync = () => {
+      needsDomSync = true;
+      if (reducedMotion && !oneShotSyncRaf) {
+        oneShotSyncRaf = window.requestAnimationFrame(() => {
+          oneShotSyncRaf = 0;
+          needsDomSync = false;
+          syncElements();
+          render();
+        });
+      }
+    };
+
+    transitionSyncRef.current = () => {
+      sim.clearTransients();
+      for (const [el, s] of tracked.entries()) {
+        if (!el.isConnected || !isElementRendered(el)) {
+          sim.removeSurface(s);
+          tracked.delete(el);
+        }
+      }
+      syncElements();
+      if (reducedMotion) render();
+    };
+
     syncElements();
+
+    const observeTarget = document.getElementById("root") ?? document.body;
+    const mutationObserver =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver((records) => {
+            for (let i = 0; i < records.length; i++) {
+              if (records[i].target !== canvas) {
+                scheduleDomSync();
+                return;
+              }
+            }
+          })
+        : null;
+    mutationObserver?.observe(observeTarget, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class", "style", "aria-hidden", "open"],
+    });
 
     const onPointerDown = (e: PointerEvent) => {
       if (reducedMotion) return;
@@ -1039,7 +1346,8 @@ export function SeasonalSnowOverlay() {
       syncCanvasSize();
 
       domSyncTick++;
-      if (domSyncTick >= 10) {
+      if (needsDomSync || domSyncTick >= 10) {
+        needsDomSync = false;
         domSyncTick = 0;
         syncElements();
       } else {
@@ -1064,7 +1372,10 @@ export function SeasonalSnowOverlay() {
     }
 
     return () => {
+      transitionSyncRef.current = null;
       if (rafId) window.cancelAnimationFrame(rafId);
+      if (oneShotSyncRaf) window.cancelAnimationFrame(oneShotSyncRaf);
+      mutationObserver?.disconnect();
       window.removeEventListener("resize", onResize);
       vv?.removeEventListener("resize", onResize);
       vv?.removeEventListener("scroll", onScroll);
