@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Today
 import androidx.compose.material.icons.outlined.ViewWeek
@@ -62,6 +63,7 @@ fun TimetableHubScreen(
     checkIn: (LocalDate, Session, Boolean) -> Unit,
     onTopChanged: (Boolean) -> Unit,
     openSubjects: () -> Unit,
+    openAssignments: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
@@ -94,6 +96,19 @@ fun TimetableHubScreen(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Outlined.CollectionsBookmark, stringResource(R.string.library_subjects), Modifier.size(20.dp))
+                }
+            }
+            if (openAssignments != null) {
+                ExpressiveSurface(
+                    onClick = openAssignments,
+                    shape = if (expressive) RoundedCornerShape(14.dp) else CircleShape,
+                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                    modifier = Modifier.size(46.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.Assignment, "Assignments", Modifier.size(20.dp))
+                    }
                 }
             }
         }

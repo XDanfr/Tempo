@@ -9,6 +9,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "build:prod": "vite build && npm run verify:prod-dist",
+    "build:oss": "VITE_TEMPO_DISABLE_PLUS=true vite build --outDir dist-oss",
+    "verify:prod-dist": "node ../scripts/check_web_prod_dist.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,10 +25,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AppShortcut
 import androidx.compose.material.icons.outlined.AutoAwesome
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -68,7 +70,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -96,31 +105,28 @@ import cc.xdan.tempo.plus.TempoPlusPlugin
 import kotlinx.coroutines.launch
 
 /**
- * Vibrant, friendly, unmistakable Tempo Plus palette pairing warm gold/amber with bright
- * Tempo emerald-lime accents in both light and dark modes.
+ * Crisp solid-tonal Material 3 Expressive Tempo Plus palette pairing warm gold containers
+ * with fresh emerald containers — bold, flat, and unmistakable in light and dark modes.
  */
 object PlusColors {
-    fun goldContainer(dark: Boolean): Color = if (dark) Color(0xFF3E2D07) else Color(0xFFFFE7A3)
-    fun goldCard(dark: Boolean): Color = if (dark) Color(0xFF2B210A) else Color(0xFFFFF4CC)
-    fun goldAccent(dark: Boolean): Color = if (dark) Color(0xFFFFC857) else Color(0xFFE09100)
+    fun goldContainer(dark: Boolean): Color = if (dark) Color(0xFF3B2D00) else Color(0xFFFFE082)
+    fun goldCard(dark: Boolean): Color = if (dark) Color(0xFF3B2D00) else Color(0xFFFFE082)
+    fun goldAccent(dark: Boolean): Color = if (dark) Color(0xFFFFCA28) else Color(0xFFC78500)
     fun goldAccentBright(dark: Boolean): Color = if (dark) Color(0xFFFFE082) else Color(0xFFFFB703)
-    fun emeraldAccent(dark: Boolean): Color = if (dark) Color(0xFF7BE495) else Color(0xFF1F7A3E)
-    fun emeraldContainer(dark: Boolean): Color = if (dark) Color(0xFF123620) else Color(0xFFD5F5DF)
-    fun onGold(dark: Boolean): Color = if (dark) Color(0xFF2A1B00) else Color(0xFF261700)
-    fun onGoldContainer(dark: Boolean): Color = if (dark) Color(0xFFFFE5A0) else Color(0xFF422800)
-    fun subtleText(dark: Boolean): Color = if (dark) Color(0xFFE7CE92) else Color(0xFF6B4800)
-    fun border(dark: Boolean): Color = if (dark) Color(0xFF8A6518) else Color(0xFFE6B64B)
+    fun emeraldAccent(dark: Boolean): Color = if (dark) Color(0xFFB7F397) else Color(0xFF1F6B2E)
+    fun emeraldContainer(dark: Boolean): Color = if (dark) Color(0xFF14330C) else Color(0xFFB7F397)
+    fun onGold(dark: Boolean): Color = if (dark) Color(0xFF2B1F00) else Color(0xFF2B1F00)
+    fun onGoldContainer(dark: Boolean): Color = if (dark) Color(0xFFFFE082) else Color(0xFF3B2D00)
+    fun onEmeraldContainer(dark: Boolean): Color = if (dark) Color(0xFFB7F397) else Color(0xFF14330C)
+    fun subtleText(dark: Boolean): Color = if (dark) Color(0xFFE7CE8A) else Color(0xFF5D4600)
+    fun border(dark: Boolean): Color = if (dark) Color(0xFF9C7B1C) else Color(0xFFD9A62E)
 
     fun badgeBrush(dark: Boolean): Brush = Brush.linearGradient(
-        colors = listOf(goldAccentBright(dark), goldAccent(dark), emeraldAccent(dark)),
+        colors = listOf(goldAccentBright(dark), goldAccentBright(dark)),
     )
 
     fun cardBrush(dark: Boolean): Brush = Brush.linearGradient(
-        colors = if (dark) {
-            listOf(Color(0xFF3A2B09), Color(0xFF183121))
-        } else {
-            listOf(Color(0xFFFFF0B8), Color(0xFFE2F7E7))
-        },
+        colors = listOf(goldCard(dark), goldCard(dark)),
     )
 }
 
@@ -176,17 +182,33 @@ fun PlusNameBadge(
             .clip(shape)
             .then(
                 if (active) {
-                    Modifier.background(PlusColors.badgeBrush(dark))
-                } else {
                     Modifier
-                        .background(PlusColors.goldContainer(dark).copy(alpha = 0.28f))
-                        .border(1.5.dp, PlusColors.border(dark).copy(alpha = 0.85f), shape)
+                        .background(PlusColors.goldAccentBright(dark))
+                        .border(1.5.dp, PlusColors.emeraldContainer(dark), shape)
+                } else {
+                    Modifier.background(PlusColors.goldContainer(dark).copy(alpha = if (dark) 0.35f else 0.25f))
                 },
             )
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = desc },
         contentAlignment = Alignment.Center,
     ) {
+        if (!active) {
+            val outlineColor = PlusColors.goldAccent(dark)
+            Canvas(Modifier.matchParentSize()) {
+                val strokePx = 1.6.dp.toPx()
+                val outline = shape.createOutline(this.size, layoutDirection, this)
+                val path = Path().apply { addOutline(outline) }
+                drawPath(
+                    path = path,
+                    color = outlineColor,
+                    style = Stroke(
+                        width = strokePx,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f),
+                    ),
+                )
+            }
+        }
         Icon(
             imageVector = Icons.Rounded.Add,
             contentDescription = null,
@@ -331,6 +353,42 @@ fun BadgeDetailDialog(badge: BadgeDefinition, onDismiss: () -> Unit) {
 }
 
 /**
+ * Signature Tempo Plus emblem linked directly to Tempo's 3-bar rhythm icon:
+ * the bottom-right dot transforms into an unmistakable sculpted "+" mark.
+ * Supports brushed gold and platinum finishes.
+ */
+@Composable
+fun TempoPlusEmblem(
+    size: Dp = 44.dp,
+    platinum: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val bg = if (platinum) Color(0xFF181C24) else Color(0xFF241B07)
+    val rim = if (platinum) Color(0xFFC7D2E8) else Color(0xFFE6B84C)
+    val bar = if (platinum) Color(0xFFE7ECF6) else Color(0xFFF8D570)
+    val barSoft = if (platinum) Color(0xFFC9B6FF) else Color(0xFF8CF2B5)
+    val plusColor = if (platinum) Color(0xFF8CF2B5) else Color(0xFFFFE89A)
+    Canvas(modifier = modifier.size(size)) {
+        val unit = this.size.minDimension / 108f
+        val inset = 1.5f * unit
+        val rectSize = Size(105f * unit, 105f * unit)
+        val corner = CornerRadius(24f * unit, 24f * unit)
+        drawRoundRect(color = bg, topLeft = Offset(inset, inset), size = rectSize, cornerRadius = corner)
+        drawRoundRect(color = rim, topLeft = Offset(inset, inset), size = rectSize, cornerRadius = corner, style = Stroke(width = 3f * unit))
+        // Left tall bar
+        drawRoundRect(bar, Offset(30f * unit, 28f * unit), Size(14f * unit, 52f * unit), CornerRadius(5f * unit, 5f * unit))
+        // Middle split bars
+        drawRoundRect(bar, Offset(47f * unit, 28f * unit), Size(14f * unit, 22f * unit), CornerRadius(5f * unit, 5f * unit))
+        drawRoundRect(barSoft, Offset(47f * unit, 55f * unit), Size(14f * unit, 25f * unit), CornerRadius(5f * unit, 5f * unit))
+        // Right upper bar
+        drawRoundRect(bar, Offset(64f * unit, 28f * unit), Size(14f * unit, 32f * unit), CornerRadius(5f * unit, 5f * unit))
+        // Bottom-right dot transformed into a crisp sculpted "+"
+        drawRoundRect(plusColor, Offset(67.5f * unit, 62.5f * unit), Size(7f * unit, 22f * unit), CornerRadius(3.5f * unit, 3.5f * unit))
+        drawRoundRect(plusColor, Offset(60f * unit, 70f * unit), Size(22f * unit, 7f * unit), CornerRadius(3.5f * unit, 3.5f * unit))
+    }
+}
+
+/**
  * Reusable vibrant Tempo Plus card for Settings and the You tab.
  * Warm gold/emerald sculpted aesthetic with an oversized rotating `+` SoftBurst medallion.
  */
@@ -371,18 +429,16 @@ fun TempoPlusCard(
     Surface(
         onClick = onOpenUpgrade,
         shape = RoundedCornerShape(if (expressive) 28.dp else 20.dp),
-        color = Color.Transparent,
+        color = if (entitled) PlusColors.emeraldContainer(dark) else PlusColors.goldContainer(dark),
         border = BorderStroke(
-            width = if (entitled) 1.5.dp else 1.2.dp,
-            color = PlusColors.border(dark).copy(alpha = if (entitled) 0.9f else 0.7f),
+            width = 1.2.dp,
+            color = if (entitled) PlusColors.emeraldAccent(dark).copy(alpha = 0.35f) else PlusColors.border(dark),
         ),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .background(PlusColors.cardBrush(dark)),
-        ) {
+        val cardContentColor = if (entitled) PlusColors.onEmeraldContainer(dark) else PlusColors.onGoldContainer(dark)
+        val cardSubtleColor = if (entitled) PlusColors.onEmeraldContainer(dark).copy(alpha = 0.82f) else PlusColors.subtleText(dark)
+        Box(Modifier.fillMaxWidth()) {
             // Oversized expressive + watermark
             Box(
                 modifier = Modifier
@@ -391,13 +447,16 @@ fun TempoPlusCard(
                     .size(116.dp)
                     .graphicsLayer { rotationZ = spin }
                     .clip(if (expressive) CachedExpressiveShapes.SoftBurst else CircleShape)
-                    .background(PlusColors.goldAccent(dark).copy(alpha = if (dark) 0.14f else 0.22f)),
+                    .background(
+                        if (entitled) PlusColors.emeraldAccent(dark).copy(alpha = if (dark) 0.14f else 0.18f)
+                        else PlusColors.goldAccent(dark).copy(alpha = if (dark) 0.18f else 0.22f),
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
                     contentDescription = null,
-                    tint = PlusColors.onGoldContainer(dark).copy(alpha = 0.22f),
+                    tint = cardContentColor.copy(alpha = 0.22f),
                     modifier = Modifier.size(64.dp),
                 )
             }
@@ -412,33 +471,32 @@ fun TempoPlusCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    PlusNameBadge(active = entitled || pluginInstalled, onClick = onOpenUpgrade, size = 44.dp)
+                    TempoPlusEmblem(
+                        size = 46.dp,
+                        platinum = !entitled,
+                        modifier = Modifier.clickable(onClick = onOpenUpgrade),
+                    )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Text(
-                                text = if (entitled) "Tempo Plus active" else "More of what you love",
-                                style = TempoEmphasizedType.titleEmphasized,
-                                fontSize = 16.sp,
-                                color = PlusColors.onGoldContainer(dark),
-                            )
-                        }
+                        Text(
+                            text = if (entitled) "Tempo Plus active" else "More of what you love",
+                            style = TempoEmphasizedType.titleEmphasized,
+                            fontSize = 16.sp,
+                            color = cardContentColor,
+                        )
                         Text(
                             text = when {
-                                entitled -> "Custom HEX, profile themes, seasonal palettes & app icons unlocked."
-                                pluginInstalled -> "Expressive stays free forever. Plus adds extra colour, style & joy."
+                                entitled -> "Custom HEX, profile themes, holiday seasons, assignments, .ics sync & app icons unlocked."
+                                pluginInstalled -> "Custom HEX, profile themes, holiday palettes, assignments, .ics sync & app icons."
                                 else -> "Available on Google Play and Tempo Web (not included in this OSS build)."
                             },
                             style = MaterialTheme.typography.bodySmall,
-                            color = PlusColors.subtleText(dark),
+                            color = cardSubtleColor,
                         )
                     }
                     Icon(
                         Icons.Outlined.ChevronRight,
                         contentDescription = null,
-                        tint = PlusColors.onGoldContainer(dark),
+                        tint = cardContentColor,
                     )
                 }
 
@@ -450,8 +508,9 @@ fun TempoPlusCard(
                         if (sourceLabel != null) {
                             Surface(
                                 shape = CircleShape,
-                                color = PlusColors.emeraldContainer(dark),
-                                contentColor = PlusColors.emeraldAccent(dark),
+                                color = PlusColors.goldContainer(dark),
+                                contentColor = PlusColors.onGoldContainer(dark),
+                                border = BorderStroke(1.dp, PlusColors.border(dark).copy(alpha = 0.45f)),
                             ) {
                                 Text(
                                     sourceLabel,
@@ -461,14 +520,15 @@ fun TempoPlusCard(
                                 )
                             }
                         }
-                        if (status.plus.seq != null && status.plus.seq in 1..10) {
+                        if (status.plus.seq != null && status.plus.seq in 0..10) {
                             Surface(
                                 shape = CircleShape,
                                 color = PlusColors.goldContainer(dark),
                                 contentColor = PlusColors.onGoldContainer(dark),
+                                border = BorderStroke(1.dp, PlusColors.border(dark).copy(alpha = 0.45f)),
                             ) {
                                 Text(
-                                    "Early Supporter #${status.plus.seq}",
+                                    "#${status.plus.seq} · Early Supporter",
                                     style = TempoEmphasizedType.labelEmphasized,
                                     fontSize = 11.sp,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -502,7 +562,7 @@ fun TempoPlusCard(
                             Text(
                                 "Show + badge next to name",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = PlusColors.onGoldContainer(dark),
+                                color = cardContentColor,
                                 modifier = Modifier.weight(1f),
                             )
                             Switch(
@@ -516,11 +576,12 @@ fun TempoPlusCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        listOf("Custom HEX", "Profile themes", "Seasonal", "App icons").forEach { chip ->
+                        listOf("Custom HEX", "Profile themes", "Holiday palettes", "Assignments", ".ics sync", "App icons").forEach { chip ->
                             Surface(
                                 shape = CircleShape,
-                                color = PlusColors.goldContainer(dark).copy(alpha = 0.72f),
+                                color = if (dark) Color(0xFF4D3B00) else Color(0xFFFFEEB2),
                                 contentColor = PlusColors.onGoldContainer(dark),
+                                border = BorderStroke(1.dp, PlusColors.border(dark).copy(alpha = 0.4f)),
                             ) {
                                 Text(
                                     chip,
@@ -536,7 +597,7 @@ fun TempoPlusCard(
                             onClick = onOpenUpgrade,
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = PlusColors.goldAccent(dark),
+                                containerColor = PlusColors.goldAccentBright(dark),
                                 contentColor = PlusColors.onGold(dark),
                             ),
                             contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
@@ -635,94 +696,107 @@ fun PlusUpgradeSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        sheetGesturesEnabled = true,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
+        LazyColumn(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                PlusNameBadge(active = true, onClick = {}, size = 50.dp)
-                Column(Modifier.weight(1f)) {
-                    Text("Tempo Plus", style = TempoEmphasizedType.headlineEmphasized)
-                    Text(
-                        if (entitled) "Unlocked on your account — thank you for supporting Tempo."
-                        else "One-time unlock. Expressive & all core timetable features stay free forever.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            if (status.plus.seq != null && status.plus.seq in 1..10) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = PlusColors.goldContainer(dark),
-                    contentColor = PlusColors.onGoldContainer(dark),
+            item(key = "header") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Outlined.Favorite, null, tint = PlusColors.goldAccent(dark), modifier = Modifier.size(18.dp))
+                    TempoPlusEmblem(size = 52.dp, platinum = !entitled)
+                    Column(Modifier.weight(1f)) {
+                        Text("Tempo Plus", style = TempoEmphasizedType.headlineEmphasized)
                         Text(
-                            "Early Supporter #${status.plus.seq} of 10",
-                            style = TempoEmphasizedType.labelEmphasized,
+                            if (entitled) "Unlocked on your account — thank you for supporting Tempo."
+                            else "One-time unlock for custom themes, holiday seasons, assignments, .ics sync & app icons.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    plugin.plusFeatures().forEach { feature ->
+            if (status.plus.seq != null && status.plus.seq in 0..10) {
+                item(key = "earlySupporter") {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = PlusColors.goldContainer(dark),
+                        contentColor = PlusColors.onGoldContainer(dark),
+                        border = BorderStroke(1.dp, PlusColors.border(dark)),
+                    ) {
                         Row(
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Icon(
-                                if (entitled) Icons.Outlined.CheckCircle else Icons.Outlined.Palette,
-                                null,
-                                tint = if (entitled) PlusColors.emeraldAccent(dark) else PlusColors.goldAccent(dark),
-                                modifier = Modifier.padding(top = 2.dp).size(18.dp),
+                            Icon(Icons.Outlined.Favorite, null, tint = PlusColors.goldAccent(dark), modifier = Modifier.size(18.dp))
+                            Text(
+                                "#${status.plus.seq} · Early Supporter",
+                                style = TempoEmphasizedType.labelEmphasized,
                             )
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        }
+                    }
+                }
+            }
+
+            item(key = "features") {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        plugin.plusFeatures().forEach { feature ->
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                ExpressiveShapeMedallion(
+                                    shape = CachedExpressiveShapes.Cookie6Sided,
+                                    containerColor = if (entitled) PlusColors.emeraldContainer(dark) else PlusColors.goldContainer(dark),
+                                    contentColor = if (entitled) PlusColors.onEmeraldContainer(dark) else PlusColors.onGoldContainer(dark),
+                                    size = 30.dp,
                                 ) {
-                                    Text(feature.title, style = TempoEmphasizedType.titleEmphasized, fontSize = 14.sp)
-                                    if (feature.comingSoon) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.secondaryContainer,
-                                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                        ) {
-                                            Text(
-                                                "Soon",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                            )
+                                    Icon(
+                                        if (entitled) Icons.Outlined.CheckCircle else Icons.Outlined.Palette,
+                                        null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Text(feature.title, style = TempoEmphasizedType.titleEmphasized, fontSize = 14.sp)
+                                        if (feature.comingSoon) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            ) {
+                                                Text(
+                                                    "Soon",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                )
+                                            }
                                         }
                                     }
+                                    Text(
+                                        feature.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                                Text(
-                                    feature.description,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
                             }
                         }
                     }
@@ -730,104 +804,118 @@ fun PlusUpgradeSheet(
             }
 
             if (entitled) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                item(key = "badgeToggle") {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = PlusColors.emeraldContainer(dark),
+                        contentColor = PlusColors.onEmeraldContainer(dark),
+                        border = BorderStroke(1.dp, PlusColors.emeraldAccent(dark).copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Show Tempo Plus + badge", style = TempoEmphasizedType.titleEmphasized, fontSize = 14.sp)
-                            Text(
-                                "Opt-in badge next to your name on your profile and for friends.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Show Tempo Plus + badge", style = TempoEmphasizedType.titleEmphasized, fontSize = 14.sp)
+                                Text(
+                                    "Opt-in badge next to your name on your profile and for friends.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = PlusColors.onEmeraldContainer(dark).copy(alpha = 0.82f),
+                                )
+                            }
+                            Switch(
+                                checked = status.plus.showBadge,
+                                onCheckedChange = onToggleBadge,
+                                enabled = !busy,
                             )
                         }
-                        Switch(
-                            checked = status.plus.showBadge,
-                            onCheckedChange = onToggleBadge,
-                            enabled = !busy,
-                        )
                     }
                 }
             }
 
             if (!message.isNullOrBlank()) {
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                ) {
-                    Text(
-                        message,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
+                item(key = "message") {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    ) {
+                        Text(
+                            message,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
+                    }
                 }
             }
 
             if (!plugin.isPluginInstalled) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                ) {
-                    Text(
-                        "Tempo Plus features aren't included in this open-source build — available on Google Play and Tempo Web.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                    )
+                item(key = "ossNote") {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    ) {
+                        Text(
+                            "Tempo Plus features aren't included in this open-source build — available on Google Play and Tempo Web.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        )
+                    }
                 }
             } else if (!entitled) {
-                Button(
-                    onClick = onPurchase,
-                    enabled = !busy && plugin.supportsPlayBilling,
-                    shape = CircleShape,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PlusColors.goldAccent(dark),
-                        contentColor = PlusColors.onGold(dark),
-                    ),
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                ) {
-                    if (busy) {
-                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = PlusColors.onGold(dark))
-                        Spacer(Modifier.width(8.dp))
+                item(key = "purchase") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = onPurchase,
+                            enabled = !busy && plugin.supportsPlayBilling,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = PlusColors.goldAccentBright(dark),
+                                contentColor = PlusColors.onGold(dark),
+                            ),
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                        ) {
+                            if (busy) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = PlusColors.onGold(dark))
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            Text(
+                                if (!priceLabel.isNullOrBlank()) "Unlock Tempo Plus · $priceLabel" else "Unlock Tempo Plus",
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        Text(
+                            "Already unlocked Tempo Plus on another platform? Sign in with your passkey and tap Restore purchases.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        )
                     }
-                    Text(
-                        if (!priceLabel.isNullOrBlank()) "Unlock Tempo Plus · $priceLabel" else "Unlock Tempo Plus",
-                        fontWeight = FontWeight.SemiBold,
-                    )
                 }
-                Text(
-                    "Already unlocked Tempo Plus on another platform? Sign in with your passkey and tap Restore purchases.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                )
             }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedButton(
-                    onClick = onRestore,
-                    enabled = !busy,
-                    shape = CircleShape,
-                    modifier = Modifier.weight(1f),
+            item(key = "actions") {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Outlined.Restore, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Restore purchases", maxLines = 1)
-                }
-                TextButton(onClick = onDismiss, shape = CircleShape) {
-                    Text("Close")
+                    OutlinedButton(
+                        onClick = onRestore,
+                        enabled = !busy,
+                        shape = CircleShape,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Outlined.Restore, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Restore purchases", maxLines = 1)
+                    }
+                    TextButton(onClick = onDismiss, shape = CircleShape) {
+                        Text("Close")
+                    }
                 }
             }
         }

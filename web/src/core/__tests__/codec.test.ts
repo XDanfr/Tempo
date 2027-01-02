@@ -165,4 +165,47 @@ describe("Codec & Transfer", () => {
       ),
     ).toThrow();
   });
+
+  it("round-trips and validates optional assignments array", () => {
+    const tt = createTimetable({
+      onboarded: true,
+      subjects: [{ id: "s1", name: "History", colour: 0xffffd59b, icon: "HISTORY", location: "B12" }],
+      assignments: [
+        {
+          id: "a1",
+          title: "Essay draft",
+          subjectId: "s1",
+          dueDate: "2026-10-20",
+          dueMinute: 540,
+          notes: "1200 words",
+          completed: false,
+        },
+      ],
+    });
+    const decoded = decodeTransfer(encodeTransfer(tt));
+    expect(decoded.assignments).toHaveLength(1);
+    expect(decoded.assignments?.[0].title).toBe("Essay draft");
+    expect(decoded.assignments?.[0].dueMinute).toBe(540);
+
+    // Invalid subject reference rejected
+    expect(() =>
+      decodeTimetable(
+        JSON.stringify({
+          schemaVersion: 3,
+          name: "Bad assignment",
+          assignments: [
+            {
+              id: "a1",
+              title: "Ghost homework",
+              subjectId: "missing",
+              dueDate: "2026-10-20",
+              dueMinute: null,
+              notes: "",
+              completed: false,
+            },
+          ],
+        }),
+      ),
+    ).toThrow(/Unknown assignment subject/i);
+  });
 });

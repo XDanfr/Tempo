@@ -59,6 +59,9 @@ fun SettingsScreen(
     editable: Boolean = true,
     initialPage: SettingsPage? = null,
     onPageChange: (SettingsPage?) -> Unit = {},
+    openAssignments: (() -> Unit)? = null,
+    onImportIcs: (() -> Unit)? = null,
+    onExportIcs: (() -> Unit)? = null,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
@@ -155,10 +158,49 @@ fun SettingsScreen(
                             val hoursSummary = timetable.days.sortedBy { it.day }.let { days ->
                                 if (days.isEmpty()) stringResource(R.string.action_off) else days.joinToString(" ") { context.getString(weekdayShortRes(it.day)) }
                             }
+                            val showPlusTools = plugin.isPluginInstalled && (openAssignments != null || onImportIcs != null || onExportIcs != null)
+                            val tableRowCount = 3 + (if (showPlusTools && openAssignments != null) 1 else 0) + (if (showPlusTools && onImportIcs != null) 1 else 0) + (if (showPlusTools && onExportIcs != null) 1 else 0)
+                            var rIdx = 0
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                SettingsSegmentedRow(0, 3, Icons.Outlined.CalendarMonth, stringResource(R.string.settings_schedule), if (timetable.cycle.weeks > 1) stringResource(R.string.settings_cycle_weeks, timetable.cycle.weeks) else null) { page = SettingsPage.SCHEDULE }
-                                SettingsSegmentedRow(1, 3, Icons.Outlined.Schedule, stringResource(R.string.settings_hours), hoursSummary) { page = SettingsPage.HOURS }
-                                SettingsSegmentedRow(2, 3, Icons.Outlined.ViewAgenda, stringResource(R.string.settings_periods), if (timetable.periods.isEmpty()) stringResource(R.string.action_off) else pluralStringResource(R.plurals.count_periods, timetable.periods.size, timetable.periods.size)) { page = SettingsPage.PERIODS }
+                                SettingsSegmentedRow(rIdx++, tableRowCount, Icons.Outlined.CalendarMonth, stringResource(R.string.settings_schedule), if (timetable.cycle.weeks > 1) stringResource(R.string.settings_cycle_weeks, timetable.cycle.weeks) else null) { page = SettingsPage.SCHEDULE }
+                                SettingsSegmentedRow(rIdx++, tableRowCount, Icons.Outlined.Schedule, stringResource(R.string.settings_hours), hoursSummary) { page = SettingsPage.HOURS }
+                                SettingsSegmentedRow(rIdx++, tableRowCount, Icons.Outlined.ViewAgenda, stringResource(R.string.settings_periods), if (timetable.periods.isEmpty()) stringResource(R.string.action_off) else pluralStringResource(R.plurals.count_periods, timetable.periods.size, timetable.periods.size)) { page = SettingsPage.PERIODS }
+                                if (showPlusTools && openAssignments != null) {
+                                    SettingsSegmentedRow(
+                                        index = rIdx++,
+                                        count = tableRowCount,
+                                        icon = Icons.Outlined.Assignment,
+                                        title = "Assignments",
+                                        value = if (plusEntitled) "${timetable.assignments.count { !it.completed }} open" else "Tempo Plus",
+                                        trailing = if (!plusEntitled) ({ PlusNameBadge(active = false, showWhenInactive = true, onClick = { showPlusSheet = true }, size = 20.dp) }) else null,
+                                    ) {
+                                        if (plusEntitled) openAssignments() else showPlusSheet = true
+                                    }
+                                }
+                                if (showPlusTools && onImportIcs != null) {
+                                    SettingsSegmentedRow(
+                                        index = rIdx++,
+                                        count = tableRowCount,
+                                        icon = Icons.Outlined.FileOpen,
+                                        title = "Import .ics calendar",
+                                        value = if (plusEntitled) "From Google, Apple or Outlook" else "Tempo Plus",
+                                        trailing = if (!plusEntitled) ({ PlusNameBadge(active = false, showWhenInactive = true, onClick = { showPlusSheet = true }, size = 20.dp) }) else null,
+                                    ) {
+                                        if (plusEntitled) onImportIcs() else showPlusSheet = true
+                                    }
+                                }
+                                if (showPlusTools && onExportIcs != null) {
+                                    SettingsSegmentedRow(
+                                        index = rIdx,
+                                        count = tableRowCount,
+                                        icon = Icons.Outlined.FileDownload,
+                                        title = "Export .ics calendar",
+                                        value = if (plusEntitled) "Sync sessions & open assignments" else "Tempo Plus",
+                                        trailing = if (!plusEntitled) ({ PlusNameBadge(active = false, showWhenInactive = true, onClick = { showPlusSheet = true }, size = 20.dp) }) else null,
+                                    ) {
+                                        if (plusEntitled) onExportIcs() else showPlusSheet = true
+                                    }
+                                }
                             }
                         }
                     }

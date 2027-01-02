@@ -63,23 +63,38 @@ fun defaultPlusFeatures(): List<PlusFeatureSummary> = listOf(
     ),
     PlusFeatureSummary(
         id = "seasonal_anytime",
-        title = "Seasonal themes & effects anytime",
-        description = "Auto-themes in October & December stay free — unlock Winter, Halloween, Blossom & Solstice year-round.",
+        title = "Holiday seasonal themes anytime",
+        description = "Unlock Christmas, Halloween, St. Patrick's Day & Easter palettes and ambient shapes year-round.",
+    ),
+    PlusFeatureSummary(
+        id = "assignments",
+        title = "Homework & assignments",
+        description = "Track deadlines, overdue items, subject chips, and completion notes right inside Tempo.",
+    ),
+    PlusFeatureSummary(
+        id = "ics_sync",
+        title = ".ics calendar sync",
+        description = "Import and export recurring sessions and open assignments with Google, Apple & Outlook calendars.",
+    ),
+    PlusFeatureSummary(
+        id = "exports_widgets",
+        title = "Landscape PNG & widget options",
+        description = "Export 1920×1080 dotted time-grids, holiday palettes, custom HEX widget accents & free-friends filter.",
     ),
     PlusFeatureSummary(
         id = "launcher_icons",
-        title = "Custom launcher icons",
-        description = "8 themed Tempo icons including Ocean, Violet, Rose, Halloween, Winter, and Plus Gold.",
+        title = "18 custom launcher icons",
+        description = "Plus-badged icons, Gift Wrap, Christmas Tree, Pumpkin, St. Patrick's, Easter & theme colours.",
     ),
     PlusFeatureSummary(
         id = "supporter_badge",
         title = "Opt-in + supporter badge",
-        description = "Show a vibrant Tempo Plus + medallion next to your name (toggleable anytime).",
+        description = "Show a solid-tonal Tempo Plus + medallion next to your name (toggleable anytime).",
     ),
     PlusFeatureSummary(
         id = "upcoming",
-        title = "Future Plus perks included",
-        description = "Extra export layouts, homework & assignments, .ics calendar sync, and Wear OS companion.",
+        title = "Wear OS companion",
+        description = "Glanceable wrist timetable included in Tempo Plus when it ships.",
         comingSoon = true,
     ),
 )

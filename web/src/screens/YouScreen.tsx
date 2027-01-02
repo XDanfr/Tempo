@@ -24,6 +24,7 @@ import {
   SettingsIcon,
   ShareIcon,
   ShieldIcon,
+  TempoPlusEmblem,
   TrophyIcon,
 } from "../components/Icons";
 import { ModalSheet } from "../components/ModalSheet";
@@ -270,11 +271,18 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
       ) : !entitled && plusPlugin.isPluginInstalled ? (
         <section className="tempo-plus-vibrant-card tempo-stagger" style={{ ["--i" as string]: 1 }}>
           <div className="tempo-plus-vibrant-card-row">
-            <PlusNameBadge active size={46} onClick={() => setPlusModalOpen(true)} />
+            <button
+              type="button"
+              onClick={() => setPlusModalOpen(true)}
+              aria-label="Explore Tempo Plus"
+              style={{ border: 0, background: "transparent", padding: 0, cursor: "pointer", display: "inline-flex" }}
+            >
+              <TempoPlusEmblem size={46} variant="gold" />
+            </button>
             <div style={{ minWidth: 0, flex: 1 }}>
               <strong style={{ fontSize: 16, display: "block" }}>Tempo Plus</strong>
               <span className="tempo-plus-vibrant-sub">
-                Custom HEX themes, profile palettes &amp; avatar shapes, and seasonal vibes. Expressive stays free for everyone.
+                Custom HEX themes, profile palettes &amp; shapes, holiday themes, assignments, .ics sync &amp; extra exports.
               </span>
             </div>
             <button

@@ -10,6 +10,9 @@ routes = [
   { pattern = "web.tempo.xdan.cc", custom_domain = true },
 ]
 
+[build]
+command = "node ../../scripts/check_web_prod_dist.mjs"
+
 [assets]
 directory = "../../web/dist"
 binding = "ASSETS"
@@ -49,6 +52,9 @@ EXTRA_ORIGINS = "https://web.tempo.xdan.cc"
 name = "tempo-share-preview"
 workers_dev = false
 routes = [{ pattern = "web.tempo.xdan.cc", custom_domain = true }]
+
+[env.preview.build]
+command = "node ../../scripts/check_web_prod_dist.mjs"
 
 [env.preview.assets]
 directory = "../../web/dist"

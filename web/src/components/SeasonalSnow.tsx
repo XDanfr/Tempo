@@ -36,12 +36,19 @@ const SNOW_SURFACE_SELECTOR = [
 const listeners = new Set<() => void>();
 
 export function isSeasonalTouchesSeason(date: Date = new Date()): boolean {
-  return date.getMonth() === 11;
+  const m = date.getMonth();
+  const d = date.getDate();
+  return m === 11 || m === 9 || (m === 2 && d >= 14 && d <= 18);
 }
 
 function seasonOverridePeriod(date: Date): string {
   const year = date.getFullYear();
-  return isSeasonalTouchesSeason(date) ? `${year}-dec` : `${year}-off`;
+  const m = date.getMonth();
+  const d = date.getDate();
+  if (m === 11) return `${year}-dec`;
+  if (m === 9) return `${year}-oct`;
+  if (m === 2 && d >= 14 && d <= 18) return `${year}-stp`;
+  return `${year}-off`;
 }
 
 function readStored(now: Date = new Date()): boolean {
@@ -683,6 +690,86 @@ function drawCrystal(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: n
   ctx.fill();
 }
 
+function drawPumpkin(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(Math.sin(angle) * 0.25);
+  // Subtle rounded pumpkin body
+  ctx.fillStyle = "#ff6d1a";
+  ctx.beginPath();
+  ctx.ellipse(-r * 0.34, r * 0.08, r * 0.56, r * 0.68, 0, 0, Math.PI * 2);
+  ctx.ellipse(r * 0.34, r * 0.08, r * 0.56, r * 0.68, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#ff8a3d";
+  ctx.beginPath();
+  ctx.ellipse(0, r * 0.06, r * 0.52, r * 0.72, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Stem
+  ctx.fillStyle = "#4d7c3f";
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.14, -r * 0.92, r * 0.28, r * 0.42, r * 0.08);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawFourLeafClover(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number): void {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle * 0.6);
+  ctx.fillStyle = "#1ec96b";
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI) / 2);
+    ctx.beginPath();
+    ctx.arc(-r * 0.24, -r * 0.46, r * 0.32, 0, Math.PI * 2);
+    ctx.arc(r * 0.24, -r * 0.46, r * 0.32, 0, Math.PI * 2);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(-r * 0.48, -r * 0.36);
+    ctx.lineTo(r * 0.48, -r * 0.36);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  // Tiny stem
+  ctx.strokeStyle = "#148f4b";
+  ctx.lineWidth = Math.max(1, r * 0.18);
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(0, r * 0.12);
+  ctx.quadraticCurveTo(r * 0.16, r * 0.7, r * 0.42, r * 0.95);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawEasterEgg(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number, slot: number): void {
+  const tints = ["#c9a7ff", "#ffd1e8", "#a9e5bb", "#ffe8a3"];
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(Math.sin(angle) * 0.32);
+  ctx.fillStyle = tints[slot % tints.length];
+  ctx.beginPath();
+  ctx.ellipse(0, 0, r * 0.66, r * 0.88, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255,255,255,0.65)";
+  ctx.lineWidth = Math.max(1, r * 0.16);
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.56, 0);
+  ctx.lineTo(r * 0.56, 0);
+  ctx.stroke();
+  ctx.restore();
+}
+
+type AmbientSeasonMode = "snow" | "halloween" | "st-patricks" | "easter";
+
+function readAmbientSeasonMode(): AmbientSeasonMode {
+  if (typeof document === "undefined") return "snow";
+  const attr = document.documentElement.getAttribute("data-tempo-season");
+  if (attr === "halloween") return "halloween";
+  if (attr === "st-patricks") return "st-patricks";
+  if (attr === "easter") return "easter";
+  return "snow";
+}
+
 function drawFlake(
   ctx: CanvasRenderingContext2D,
   sim: SnowSimulation,
@@ -691,12 +778,33 @@ function drawFlake(
   h: number,
   palette: SnowPalette,
   alphaScale: number,
+  seasonMode: AmbientSeasonMode,
 ): void {
   const sway = Math.sin(sim.elapsed * sim.swayFreq[i] + sim.phase[i]) * sim.swayAmp[i];
   const cx = sim.x[i] * w + sway;
   const cy = sim.y[i] * h;
   const r = sim.radius[i];
-  if (cx < -r * 2 || cx > w + r * 2 || cy < -r * 2 || cy > h + r * 2) return;
+  if (cx < -r * 4 || cx > w + r * 4 || cy < -r * 4 || cy > h + r * 4) return;
+
+  if (seasonMode === "halloween") {
+    // Render fewer, subtle ambient floating pumpkins
+    if (i % 3 !== 0) return;
+    ctx.globalAlpha = Math.max(0, Math.min(0.42, sim.alpha[i] * 0.52 * alphaScale));
+    drawPumpkin(ctx, cx, cy, 4.2 + sim.depth[i] * 3.8, sim.rotation[i]);
+    return;
+  }
+  if (seasonMode === "st-patricks") {
+    if (i % 3 !== 0) return;
+    ctx.globalAlpha = Math.max(0, Math.min(0.44, sim.alpha[i] * 0.54 * alphaScale));
+    drawFourLeafClover(ctx, cx, cy, 4.2 + sim.depth[i] * 3.8, sim.rotation[i]);
+    return;
+  }
+  if (seasonMode === "easter") {
+    if (i % 3 !== 0) return;
+    ctx.globalAlpha = Math.max(0, Math.min(0.42, sim.alpha[i] * 0.5 * alphaScale));
+    drawEasterEgg(ctx, cx, cy, 4.0 + sim.depth[i] * 3.2, sim.rotation[i], sim.colorSlot[i]);
+    return;
+  }
 
   ctx.globalAlpha = Math.max(0, Math.min(1, sim.alpha[i] * alphaScale));
   const color = palette.flakes[sim.colorSlot[i]];
@@ -1214,42 +1322,45 @@ export function SeasonalSnowOverlay({ routeKey, immersive = false }: SeasonalSno
       ctx.clearRect(0, 0, width, height);
       const calm = document.documentElement.dataset.tempoFeel === "calm";
       const alphaScale = (calm ? 0.76 : 1) * (reducedMotion ? 0.58 : 1);
+      const seasonMode = readAmbientSeasonMode();
 
       for (let i = 0; i < sim.flakeCount; i++) {
         if (sim.depth[i] >= 0.45) continue;
-        drawFlake(ctx, sim, i, width, height, palette, alphaScale);
+        drawFlake(ctx, sim, i, width, height, palette, alphaScale, seasonMode);
       }
 
-      for (let i = 0; i < sim.surfaces.length; i++) {
-        const s = sim.surfaces[i];
-        if (!s.visible || s.totalMass <= 0.4) continue;
-        drawBumpySurface(ctx, s, palette);
-      }
+      if (seasonMode === "snow") {
+        for (let i = 0; i < sim.surfaces.length; i++) {
+          const s = sim.surfaces[i];
+          if (!s.visible || s.totalMass <= 0.4) continue;
+          drawBumpySurface(ctx, s, palette);
+        }
 
-      for (let i = 0; i < MAX_SINKS; i++) {
-        const p = sim.sinks[i];
-        if (!p.active || !p.surface || !p.surface.visible) continue;
-        const frac = Math.min(1, p.age / 0.24);
-        ctx.globalAlpha = (1 - frac) * 0.82;
-        ctx.fillStyle = palette.flakes[p.colorSlot];
-        ctx.beginPath();
-        ctx.arc(p.surface.left + p.relX, p.surface.top + p.startOffsetY + frac * 3.0, p.radius * (1 - frac * 0.5), 0, Math.PI * 2);
-        ctx.fill();
-      }
+        for (let i = 0; i < MAX_SINKS; i++) {
+          const p = sim.sinks[i];
+          if (!p.active || !p.surface || !p.surface.visible) continue;
+          const frac = Math.min(1, p.age / 0.24);
+          ctx.globalAlpha = (1 - frac) * 0.82;
+          ctx.fillStyle = palette.flakes[p.colorSlot];
+          ctx.beginPath();
+          ctx.arc(p.surface.left + p.relX, p.surface.top + p.startOffsetY + frac * 3.0, p.radius * (1 - frac * 0.5), 0, Math.PI * 2);
+          ctx.fill();
+        }
 
-      for (let i = 0; i < MAX_SHED; i++) {
-        const p = sim.sheds[i];
-        if (!p.active) continue;
-        ctx.globalAlpha = Math.max(0, Math.min(1, p.alpha));
-        ctx.fillStyle = palette.capFill;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-        ctx.fill();
+        for (let i = 0; i < MAX_SHED; i++) {
+          const p = sim.sheds[i];
+          if (!p.active) continue;
+          ctx.globalAlpha = Math.max(0, Math.min(1, p.alpha));
+          ctx.fillStyle = palette.capFill;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       for (let i = 0; i < sim.flakeCount; i++) {
         if (sim.depth[i] < 0.45) continue;
-        drawFlake(ctx, sim, i, width, height, palette, alphaScale);
+        drawFlake(ctx, sim, i, width, height, palette, alphaScale, seasonMode);
       }
       ctx.globalAlpha = 1;
     };

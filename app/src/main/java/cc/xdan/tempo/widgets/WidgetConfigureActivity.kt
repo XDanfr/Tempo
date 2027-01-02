@@ -39,6 +39,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Colorize
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +67,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cc.xdan.tempo.plus.AccountStatusStore
+import cc.xdan.tempo.plus.PlusRegistry
+import cc.xdan.tempo.ui.PlusNameBadge
+import cc.xdan.tempo.ui.TempoPlusUpgradeSheet
 import cc.xdan.tempo.data.TimetableRepository
 import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.design.TempoMotion
@@ -130,6 +137,10 @@ class WidgetConfigureActivity : ComponentActivity() {
             val collection = cc.xdan.tempo.showcase.ShowcaseHooks.session?.collection ?: persistedCollection
             var config by remember { mutableStateOf(WidgetConfigStore.read(applicationContext, appWidgetId)) }
             var choosingCustomTheme by rememberSaveable { mutableStateOf(false) }
+            var showWidgetHexPicker by rememberSaveable { mutableStateOf(false) }
+            var showPlusSheet by rememberSaveable { mutableStateOf(false) }
+            val plusEntitled by AccountStatusStore.isPlusEntitled.collectAsStateWithLifecycle()
+            val plugin = PlusRegistry.plugin
 
             val isFriendsWidget = remember(appWidgetId) {
                 AppWidgetManager.getInstance(applicationContext)
@@ -378,6 +389,55 @@ class WidgetConfigureActivity : ComponentActivity() {
                             }
                         }
 
+                        if (plugin.isPluginInstalled) {
+                            ConfigGroupCard(title = "Tempo Plus") {
+                                if (isFriendsWidget) {
+                                    ConfigToggleRow(
+                                        title = "Only free friends",
+                                        description = "Hide friends who are currently in a session",
+                                        checked = plusEntitled && config.friendsOnlyFree,
+                                        onCheckedChange = { checked ->
+                                            if (plusEntitled) config = config.copy(friendsOnlyFree = checked)
+                                            else showPlusSheet = true
+                                        },
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    if (!plusEntitled) {
+                                        PlusNameBadge(active = false, showWhenInactive = true, onClick = { showPlusSheet = true }, size = 22.dp)
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text("Custom HEX widget accent", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            when {
+                                                plusEntitled && config.customSeedArgb != null -> "#%06X · Active".format(config.customSeedArgb!! and 0xFFFFFFL)
+                                                plusEntitled -> "Override this widget with any exact HEX colour"
+                                                else -> "Unlock custom widget colours & filters with Tempo Plus"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (plusEntitled && config.customSeedArgb != null) {
+                                        IconButton(onClick = { config = config.copy(customSeedArgb = null) }) {
+                                            Icon(Icons.Outlined.Close, "Clear custom HEX")
+                                        }
+                                    } else {
+                                        FilledTonalButton(
+                                            onClick = { if (plusEntitled) showWidgetHexPicker = true else showPlusSheet = true },
+                                        ) {
+                                            Icon(Icons.Outlined.Colorize, null, Modifier.padding(end = 4.dp))
+                                            Text(if (plusEntitled) "Pick" else "Plus")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         if (Build.VERSION.SDK_INT >= 31) {
                             var accurateTiming by remember {
                                 mutableStateOf(WidgetAlarmScheduler.hasAccurateTiming(applicationContext))
@@ -436,9 +496,24 @@ class WidgetConfigureActivity : ComponentActivity() {
                             config = config.copy(
                                 preset = updated.selectedPreset,
                                 mode = updated.mode,
+                                customSeedArgb = null,
                             )
                         }
                     }
+                }
+                if (showWidgetHexPicker && plugin.isPluginInstalled) {
+                    plugin.CustomHexPickerSheet(
+                        initialArgb = config.customSeedArgb ?: 0xFF2E6F40L,
+                        title = "Widget HEX colour",
+                        onPick = { picked ->
+                            config = config.copy(customSeedArgb = picked)
+                            showWidgetHexPicker = false
+                        },
+                        onDismiss = { showWidgetHexPicker = false },
+                    )
+                }
+                if (showPlusSheet) {
+                    TempoPlusUpgradeSheet(onDismiss = { showPlusSheet = false })
                 }
             }
         }

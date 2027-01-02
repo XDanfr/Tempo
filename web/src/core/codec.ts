@@ -1,5 +1,6 @@
 import {
   Appearance,
+  Assignment,
   BlockStyle,
   BreakKind,
   CheckIn,
@@ -34,7 +35,16 @@ export const TRANSFER_MAX_BYTES = 2 * 1024 * 1024;
 const MAX_NESTING_DEPTH = 32;
 
 const THEME_PRESETS = new Set<ThemePreset>(["FOREST", "OCEAN", "AMBER", "MATERIAL_YOU", "RED", "VIOLET", "ROSE"]);
-const SEASONAL_THEMES = new Set<SeasonalTheme>(["AUTO", "WINTER", "HALLOWEEN", "BLOSSOM", "SOLSTICE"]);
+const SEASONAL_THEMES = new Set<SeasonalTheme>([
+  "AUTO",
+  "CHRISTMAS",
+  "HALLOWEEN",
+  "EASTER",
+  "ST_PATRICKS",
+  "WINTER",
+  "BLOSSOM",
+  "SOLSTICE",
+]);
 const PROFILE_AVATAR_SHAPES = new Set<ProfileAvatarShape>(["COOKIE_9", "SOFT_BURST", "CLOVER_4", "SUNNY", "ARCH", "CIRCLE"]);
 const THEME_MODES = new Set<ThemeMode>(["SYSTEM", "LIGHT", "DARK"]);
 const EXPRESSIVE_FEELS = new Set<ExpressiveFeel>(["EXPRESSIVE", "CALM"]);
@@ -260,10 +270,28 @@ function decodeCheckIn(v: unknown): CheckIn {
   return { date: asString(v.date), sessionId: asString(v.sessionId) };
 }
 
+function decodeAssignment(v: unknown): Assignment {
+  if (!isPlainObject(v)) throw new Error("Expected Assignment object");
+  rejectUnknownKeys(
+    v,
+    new Set(["id", "title", "subjectId", "dueDate", "dueMinute", "notes", "completed"]),
+    "Assignment",
+  );
+  return {
+    id: asString(v.id),
+    title: asString(v.title),
+    subjectId: asNullableString(v.subjectId, null),
+    dueDate: asString(v.dueDate),
+    dueMinute: asNullableInt(v.dueMinute, null),
+    notes: asString(v.notes, ""),
+    completed: asBool(v.completed, false),
+  };
+}
+
 const TIMETABLE_KEYS = new Set([
   "schemaVersion", "name", "onboarded", "onboardingStep", "subjects", "sessions", "breaks",
   "days", "periods", "appearance", "cycle", "holidays", "exceptions", "purpose",
-  "progress", "setupStep", "checkIns", "frozenDays", "person",
+  "progress", "setupStep", "checkIns", "frozenDays", "person", "assignments",
 ]);
 
 export function decodeTimetableObject(raw: unknown): Timetable {
@@ -305,6 +333,7 @@ export function decodeTimetableObject(raw: unknown): Timetable {
     checkIns: asArray(obj.checkIns, []).map(decodeCheckIn),
     frozenDays: asArray(obj.frozenDays, []).map((d) => asString(d)),
     person: asNullableString(obj.person, null),
+    assignments: asArray(obj.assignments, []).map(decodeAssignment),
   };
   validateTimetable(timetable);
   return timetable;

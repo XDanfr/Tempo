@@ -11,6 +11,7 @@ import {
   todayIsoLocal,
 } from "./core/model";
 import { achievementBonusXp, evaluateAchievements } from "./core/achievements";
+import { AssignmentsModal } from "./components/AssignmentsModal";
 import { CelebrationHost } from "./components/CelebrationHost";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useI18n } from "./i18n";
@@ -40,7 +41,8 @@ import { ShareViewScreen } from "./screens/ShareViewScreen";
 import { TimetableScreen } from "./screens/TimetableScreen";
 import { YouScreen } from "./screens/YouScreen";
 import { parseDemoQuery } from "./demo/demoMode";
-import { useAccountStore } from "./state/accountStore";
+import { plusPlugin } from "./plus";
+import { isPlusEntitled, useAccountStore } from "./state/accountStore";
 import { useTempoStore } from "./state/store";
 
 function routeKindFromPath(path: string): RouteKind {
@@ -81,11 +83,14 @@ export function App() {
     setShowImageExport,
   } = useTempoStore();
 
-  const { accountReady, restore, syncNow } = useAccountStore();
+  const { accountReady, accountStatus, restore, syncNow } = useAccountStore();
+  const plusEntitled = isPlusEntitled(accountStatus);
 
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [applySw, setApplySw] = useState<(() => Promise<void>) | null>(null);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
+  const [showAssignments, setShowAssignments] = useState(false);
+  const [showGlobalPlus, setShowGlobalPlus] = useState(false);
 
   // Editor modal states
   const [sessionModal, setSessionModal] = useState<{
@@ -154,6 +159,29 @@ export function App() {
       },
     });
   }, []);
+
+  useEffect(() => {
+    const onOpenAssignments = () => {
+      if (isPlusEntitled(useAccountStore.getState().accountStatus)) {
+        setShowAssignments(true);
+      } else {
+        setShowGlobalPlus(true);
+      }
+    };
+    const onOpenTimetables = () => setShowTimetables(true);
+    const onOpenExport = () => setShowImageExport(true);
+    const onOpenPlus = () => setShowGlobalPlus(true);
+    window.addEventListener("tempo:open-assignments", onOpenAssignments);
+    window.addEventListener("tempo:open-timetables", onOpenTimetables);
+    window.addEventListener("tempo:open-image-export", onOpenExport);
+    window.addEventListener("tempo:open-plus", onOpenPlus);
+    return () => {
+      window.removeEventListener("tempo:open-assignments", onOpenAssignments);
+      window.removeEventListener("tempo:open-timetables", onOpenTimetables);
+      window.removeEventListener("tempo:open-image-export", onOpenExport);
+      window.removeEventListener("tempo:open-plus", onOpenPlus);
+    };
+  }, [setShowTimetables, setShowImageExport]);
 
   const routeKind = routeKindFromPath(location);
   const active = useMemo(() => (collection ? activeTimetable(collection) : null), [collection]);
@@ -387,6 +415,18 @@ export function App() {
         timetable={active}
         dateIso={selectedDate}
         onClose={() => setShowImageExport(false)}
+      />
+
+      <AssignmentsModal
+        open={showAssignments && plusEntitled}
+        timetable={active}
+        readOnly={readOnly}
+        onClose={() => setShowAssignments(false)}
+      />
+
+      <plusPlugin.PlusModal
+        open={showGlobalPlus}
+        onClose={() => setShowGlobalPlus(false)}
       />
 
       <WhatsNewModal

@@ -75,7 +75,7 @@ fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.appearance_seasonal_touches), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "Auto-enables Halloween orange in October & Winter snow in December. Free for everyone.",
+                    "Auto-enables Halloween, Christmas, St. Patrick's & Easter palettes in season. Free for everyone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -94,7 +94,7 @@ fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     if (!entitled) {
-                        PlusNameBadge(active = true, onClick = { showSeasonalPlusSheet = true }, size = 18.dp)
+                        PlusNameBadge(active = false, showWhenInactive = true, onClick = { showSeasonalPlusSheet = true }, size = 18.dp)
                     }
                 }
                 @OptIn(ExperimentalLayoutApi::class)
@@ -102,15 +102,17 @@ fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val options = listOf(
-                        SeasonalTheme.AUTO to "Auto",
-                        SeasonalTheme.WINTER to "Winter",
-                        SeasonalTheme.HALLOWEEN to "Halloween",
-                        SeasonalTheme.BLOSSOM to "Blossom",
-                        SeasonalTheme.SOLSTICE to "Solstice",
-                    )
-                    options.forEach { (theme, label) ->
-                        val selected = appearance.seasonalTheme == theme
+                    val normalizedCurrent = appearance.seasonalTheme.normalized()
+                    SeasonalTheme.selectableSeasons.forEach { theme ->
+                        val label = when (theme) {
+                            SeasonalTheme.AUTO -> "Auto"
+                            SeasonalTheme.CHRISTMAS -> "Christmas"
+                            SeasonalTheme.HALLOWEEN -> "Halloween"
+                            SeasonalTheme.EASTER -> "Easter"
+                            SeasonalTheme.ST_PATRICKS -> "St. Patrick's"
+                            else -> theme.name
+                        }
+                        val selected = normalizedCurrent == theme
                         val locked = !entitled && theme != SeasonalTheme.AUTO
                         FilterChip(
                             selected = selected,

@@ -2,8 +2,9 @@ import { displayDate, minuteLabel, ThemePreset } from "../core/model";
 import { ImageRow, ScheduleImagePlan } from "../core/schedule";
 import {
   argbToHex,
+  ExportPaletteId,
+  exportPaletteScheme,
   hexToArgb,
-  presetColorScheme,
   subjectForeground,
   subjectOutline,
   TempoColorRoles,
@@ -26,7 +27,7 @@ import {
 } from "./canvasCore";
 
 export type ExportAspectPreset = "AUTO" | "POST_4_5" | "SQUARE_1_1" | "STORY_9_16";
-export type ExportLayoutStyle = "LIST" | "GRID";
+export type ExportLayoutStyle = "LIST" | "GRID" | "LANDSCAPE_GRID";
 
 export interface AspectPresetSpec {
   preset: ExportAspectPreset;
@@ -61,6 +62,7 @@ export function resolveExportWidth(aspect: ExportAspectPreset, customWidth: numb
 export interface ScheduleRenderOptions {
   aspect: ExportAspectPreset;
   preset: ThemePreset;
+  paletteId?: ExportPaletteId;
   dark: boolean;
   showTitle: boolean;
   showFooter: boolean;
@@ -155,14 +157,17 @@ export function renderScheduleCanvas(
   plan: ScheduleImagePlan,
   options: ScheduleRenderOptions,
 ): ScheduleRenderResult {
+  if (options.layout === "LANDSCAPE_GRID") {
+    return renderScheduleGridCanvas(plan, options, true);
+  }
   const useGrid = plan.days.length > 1 && (options.layout === "GRID" || options.aspect !== "AUTO");
   if (useGrid) {
-    return renderScheduleGridCanvas(plan, options);
+    return renderScheduleGridCanvas(plan, options, false);
   }
 
   const spec = EXPORT_ASPECT_SPECS[options.aspect];
   const width = spec.width ?? plan.width;
-  const scheme: TempoColorRoles = presetColorScheme(options.preset, options.dark);
+  const scheme: TempoColorRoles = exportPaletteScheme(options.paletteId ?? options.preset, options.dark);
   const surfaceArgb = hexToArgb(scheme.surfaceContainerLow);
   const showDayHeaders = plan.days.length > 1;
 
@@ -499,18 +504,19 @@ function weekdayShortLabel(isoDate: string): string {
 function renderScheduleGridCanvas(
   plan: ScheduleImagePlan,
   options: ScheduleRenderOptions,
+  landscape = false,
 ): ScheduleRenderResult {
   const spec = EXPORT_ASPECT_SPECS[options.aspect];
-  const width = spec.width ?? plan.width;
-  const wScale = width / 1080;
-  const scheme: TempoColorRoles = presetColorScheme(options.preset, options.dark);
+  const width = landscape ? 1920 : (spec.width ?? plan.width);
+  const wScale = landscape ? 1.15 : width / 1080;
+  const scheme: TempoColorRoles = exportPaletteScheme(options.paletteId ?? options.preset, options.dark);
   const surfaceArgb = hexToArgb(scheme.surfaceContainerLow);
   const showIcons = options.showIcons !== false;
-  const showLegend = false;
+  const showLegend = landscape;
 
-  const padX = Math.round((options.aspect === "AUTO" ? 40 : 52) * wScale);
-  const topMargin = spec.safeTop > 0 ? Math.round(spec.safeTop * wScale) : Math.round(52 * wScale);
-  const bottomMargin = spec.safeBottom > 0 ? Math.round(spec.safeBottom * wScale) : Math.round(48 * wScale);
+  const padX = Math.round((landscape ? 64 : options.aspect === "AUTO" ? 40 : 52) * wScale);
+  const topMargin = landscape ? Math.round(52 * wScale) : (spec.safeTop > 0 ? Math.round(spec.safeTop * wScale) : Math.round(52 * wScale));
+  const bottomMargin = landscape ? Math.round(44 * wScale) : (spec.safeBottom > 0 ? Math.round(spec.safeBottom * wScale) : Math.round(48 * wScale));
   const footerH = options.showFooter ? Math.round(62 * wScale) : 0;
   const footerGap = options.showFooter ? Math.round(18 * wScale) : 0;
   const headerH = options.showTitle ? Math.round(100 * wScale) : Math.round(46 * wScale);
@@ -538,14 +544,16 @@ function renderScheduleGridCanvas(
     ? Math.round(34 * wScale) + legendRowsEst * (legendChipH + legendGapY) + Math.round(14 * wScale)
     : 0;
 
-  const totalHeight = spec.height !== null
-    ? spec.height
-    : Math.max(
-      Math.round(width * 0.55),
-      Math.round(
-        topMargin + headerH + dayHeaderH + (totalMinutes / 60) * (88 * wScale) + legendH + footerGap + footerH + bottomMargin,
-      ),
-    );
+  const totalHeight = landscape
+    ? 1080
+    : spec.height !== null
+      ? spec.height
+      : Math.max(
+        Math.round(width * 0.55),
+        Math.round(
+          topMargin + headerH + dayHeaderH + (totalMinutes / 60) * (88 * wScale) + legendH + footerGap + footerH + bottomMargin,
+        ),
+      );
 
   const canvas = document.createElement("canvas");
   canvas.width = width;

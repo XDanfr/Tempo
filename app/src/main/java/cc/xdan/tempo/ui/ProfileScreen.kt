@@ -132,6 +132,7 @@ fun ProfileAvatar(
     size: androidx.compose.ui.unit.Dp,
     spin: Boolean = false,
     avatarShape: ProfileAvatarShape? = null,
+    seasonalShape: androidx.compose.ui.graphics.Shape? = null,
 ) {
     val feel = cc.xdan.tempo.design.LocalExpressiveFeel.current
     val expressive = feel == cc.xdan.tempo.model.ExpressiveFeel.EXPRESSIVE
@@ -146,12 +147,13 @@ fun ProfileAvatar(
             ProfileAvatarShape.ARCH -> CachedExpressiveShapes.Arch
             ProfileAvatarShape.CIRCLE -> CircleShape
         }
+        seasonalShape != null -> seasonalShape
         expressive -> CachedExpressiveShapes.Cookie9Sided
         else -> CircleShape
     }
     val rotation by turn.animateFloat(
         0f,
-        if (spin && expressive && avatarShape != ProfileAvatarShape.CIRCLE && avatarShape != ProfileAvatarShape.ARCH) 360f else 0f,
+        if (spin && expressive && avatarShape != ProfileAvatarShape.CIRCLE && avatarShape != ProfileAvatarShape.ARCH && seasonalShape == null) 360f else 0f,
         infiniteRepeatable(tween(30_000, easing = androidx.compose.animation.core.LinearEasing)),
         label = "spin",
     )
@@ -301,11 +303,19 @@ fun ProfileScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
+                                    val seasonalTouchesOn = rememberSeasonalTouchesEnabled()
+                                    val resolvedSeason = cc.xdan.tempo.design.activeSeasonalTheme(
+                                        appearance = ownAppearance,
+                                        allowCustomTheme = plusEntitled,
+                                        seasonalTouchesEnabled = seasonalTouchesOn,
+                                    )
+                                    val seasonalAvatarShape = activeSeasonalShape(resolvedSeason, expressive)
                                     ProfileAvatar(
                                         name = profileName,
                                         size = 64.dp,
                                         spin = true,
                                         avatarShape = if (plusEntitled) ownAppearance.profileAvatarShape else null,
+                                        seasonalShape = seasonalAvatarShape,
                                     )
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Row(
@@ -689,6 +699,11 @@ fun ProfileScreen(
             appearance = ownAppearance,
             onUpdateAppearance = setAppearance,
             onDismiss = { showProfileThemeSheet = false },
+            profileName = profileName,
+            handle = headerHandle,
+            level = summary.level,
+            xpLabel = stringResource(R.string.ap_profile_xp_today, summary.xpToday),
+            showBadge = effectiveBadges.contains("plus"),
         )
     }
     if (showAppIconSheet && plugin.isPluginInstalled) {

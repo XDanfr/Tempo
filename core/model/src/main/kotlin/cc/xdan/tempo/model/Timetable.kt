@@ -49,7 +49,37 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 @Serializable
 enum class ExpressiveFeel { EXPRESSIVE, CALM }
 @Serializable
-enum class SeasonalTheme { AUTO, WINTER, HALLOWEEN, BLOSSOM, SOLSTICE }
+enum class SeasonalTheme {
+    AUTO, CHRISTMAS, HALLOWEEN, EASTER, ST_PATRICKS, WINTER, BLOSSOM, SOLSTICE;
+
+    fun normalized(): SeasonalTheme = when (this) {
+        WINTER -> CHRISTMAS
+        BLOSSOM -> EASTER
+        SOLSTICE -> AUTO
+        else -> this
+    }
+
+    companion object {
+        val selectableSeasons: List<SeasonalTheme> = listOf(AUTO, CHRISTMAS, HALLOWEEN, EASTER, ST_PATRICKS)
+    }
+}
+
+@Serializable
+data class Assignment(
+    val id: String,
+    val title: String,
+    val subjectId: String? = null,
+    val dueDate: String,
+    val dueMinute: Int? = null,
+    val notes: String = "",
+    val completed: Boolean = false,
+) {
+    init {
+        require(id.isNotBlank() && title.isNotBlank())
+        LocalDate.parse(dueDate)
+        require(dueMinute == null || dueMinute in 0..1439)
+    }
+}
 @Serializable
 enum class ProfileAvatarShape { COOKIE_9, SOFT_BURST, CLOVER_4, SUNNY, ARCH, CIRCLE }
 
@@ -175,6 +205,8 @@ data class Timetable(
     val frozenDays: List<String> = emptyList(),
     /** Set when this is someone else's timetable saved on this device, e.g. "Alex". */
     val person: String? = null,
+    /** Homework & assignment items attached to this timetable. */
+    val assignments: List<Assignment> = emptyList(),
     /** XP earned app-wide outside check-ins (achievements); filled in at runtime, never saved or shared. */
     @kotlinx.serialization.Transient val bonusXp: Int = 0,
 ) {

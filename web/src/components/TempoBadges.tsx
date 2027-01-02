@@ -104,6 +104,9 @@ export function PlusNameBadge({
         <path
           d={PLUS_SCALLOP_PATH}
           className="tempo-plus-name-badge-bg"
+          strokeDasharray={active ? undefined : "4.2 3.1"}
+          strokeLinecap="round"
+          strokeLinejoin="round"
         />
         <path
           d="M20 12.2v15.6M12.2 20h15.6"

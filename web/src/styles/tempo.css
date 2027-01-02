@@ -3209,13 +3209,14 @@ button.tempo-now-card {
 }
 
 .tempo-plus-name-badge.is-outlined .tempo-plus-name-badge-bg {
-  fill: color-mix(in srgb, #f5b935 12%, transparent);
-  stroke: color-mix(in srgb, #1b8a5a 70%, #f5b935);
-  stroke-width: 2.5;
+  fill: transparent;
+  stroke: color-mix(in srgb, #1b8a5a 78%, #d69610);
+  stroke-width: 2.6;
+  stroke-dasharray: 4.2 3.1;
 }
 
 .tempo-plus-name-badge.is-outlined .tempo-plus-name-badge-glyph {
-  stroke: color-mix(in srgb, #1b8a5a 75%, #d69610);
+  stroke: color-mix(in srgb, #1b8a5a 82%, #b57c08);
   stroke-width: 3.6;
 }
 
@@ -3231,14 +3232,43 @@ button.tempo-now-card {
 }
 
 :root[style*="color-scheme: dark"] .tempo-plus-name-badge.is-outlined .tempo-plus-name-badge-bg {
-  fill: color-mix(in srgb, #ffd166 12%, transparent);
-  stroke: color-mix(in srgb, #ffd166 78%, #56e39f);
-  stroke-width: 2.4;
+  fill: transparent;
+  stroke: #ffd166;
+  stroke-width: 2.5;
+  stroke-dasharray: 4.2 3.1;
 }
 
 :root[style*="color-scheme: dark"] .tempo-plus-name-badge.is-outlined .tempo-plus-name-badge-glyph {
   stroke: #ffd166;
   stroke-width: 3.6;
+}
+
+.tempo-plus-inline-pip {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1.5px dashed #145c39;
+  color: #145c39;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-inline-pip {
+  border-color: #ffd166;
+  color: #ffd166;
+}
+
+.tempo-plus-gated-chip {
+  border-style: dashed !important;
+  border-color: color-mix(in srgb, #145c39 55%, var(--md-sys-color-outline)) !important;
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-gated-chip {
+  border-color: color-mix(in srgb, #ffd166 55%, var(--md-sys-color-outline)) !important;
 }
 
 .tempo-badge-pill.tempo-badge-plus-cta {
@@ -3439,26 +3469,19 @@ button.tempo-now-card {
   flex-shrink: 0;
 }
 
-/* Vibrant Warm Gold / Emerald Plus Identity */
+/* Crisp Solid-Tonal Warm Gold / Emerald Plus Identity (M3 Expressive) */
 .tempo-plus-vibrant-card {
   border-radius: var(--tempo-shape-lg);
   padding: 16px 18px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, #ffd166 28%, var(--md-sys-color-surface-container-high)) 0%,
-    color-mix(in srgb, #56e39f 22%, var(--md-sys-color-surface-container-high)) 100%
-  );
-  border: 1.5px solid color-mix(in srgb, #1b8a5a 32%, #f5b935);
-  color: var(--md-sys-color-on-surface);
+  background: #f9efc9;
+  border: 1.5px solid #c99d24;
+  color: #201a08;
 }
 
 :root[style*="color-scheme: dark"] .tempo-plus-vibrant-card {
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, #ffd166 18%, var(--md-sys-color-surface-container-high)) 0%,
-    color-mix(in srgb, #2dc485 16%, var(--md-sys-color-surface-container-high)) 100%
-  );
-  border-color: color-mix(in srgb, #ffd166 42%, #56e39f);
+  background: #232016;
+  border-color: #d6aa33;
+  color: #f6eed9;
 }
 
 .tempo-plus-vibrant-card-row {
@@ -3477,21 +3500,15 @@ button.tempo-now-card {
 .tempo-plus-hero-vibrant {
   padding: 14px 16px;
   border-radius: var(--tempo-shape-lg);
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, #ffd166 30%, var(--md-sys-color-surface-container-high)) 0%,
-    color-mix(in srgb, #56e39f 22%, var(--md-sys-color-surface-container-high)) 100%
-  );
-  border: 1.5px solid color-mix(in srgb, #1b8a5a 28%, #f5b935);
+  background: #f9efc9;
+  border: 1.5px solid #c99d24;
+  color: #201a08;
 }
 
 :root[style*="color-scheme: dark"] .tempo-plus-hero-vibrant {
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, #ffd166 20%, var(--md-sys-color-surface-container-high)) 0%,
-    color-mix(in srgb, #2dc485 18%, var(--md-sys-color-surface-container-high)) 100%
-  );
-  border-color: color-mix(in srgb, #ffd166 40%, #56e39f);
+  background: #232016;
+  border-color: #d6aa33;
+  color: #f6eed9;
 }
 
 .tempo-plus-hero-sub {
@@ -3506,13 +3523,20 @@ button.tempo-now-card {
   justify-content: center;
   flex-shrink: 0;
   border-radius: 999px;
-  background: color-mix(in srgb, #ffd166 26%, #56e39f);
-  color: #133b24;
+  background: #d2f5e2;
+  color: #0e3822;
+  border: 1.5px solid #1b8a5a;
 }
 
 .tempo-plus-hero-medallion.is-large {
-  padding: 6px;
-  background: radial-gradient(circle, color-mix(in srgb, #ffd166 45%, transparent) 0%, transparent 72%);
+  padding: 10px;
+  background: #143f26;
+  border: 2px solid #ffd166;
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-hero-medallion.is-large {
+  background: #143121;
+  border-color: #ffd166;
 }
 
 .tempo-plus-cta-btn {
@@ -3536,12 +3560,15 @@ button.tempo-now-card {
   gap: 6px;
   padding: 12px 14px;
   border-radius: 16px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, #ffd166 20%, var(--md-sys-color-surface-container-lowest)) 0%,
-    color-mix(in srgb, #56e39f 14%, var(--md-sys-color-surface-container-lowest)) 100%
-  );
-  border: 1px solid color-mix(in srgb, #f5b935 45%, transparent);
+  background: #e3f5eb;
+  border: 1.5px solid #1b8a5a;
+  color: #0e3822;
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-price-box {
+  background: #132c1f;
+  border-color: #36c080;
+  color: #dcf7e8;
 }
 
 .tempo-plus-price-main {
@@ -3665,15 +3692,53 @@ button.tempo-now-card {
   gap: 16px;
 }
 
-.tempo-profile-theme-preview {
+.tempo-profile-theme-preview-card {
   display: flex;
-  align-items: center;
-  gap: 14px;
+  flex-direction: column;
+  gap: 12px;
   padding: 16px;
   border-radius: var(--tempo-shape-lg);
+  background: var(--md-sys-color-background);
+  color: var(--md-sys-color-on-background);
+  border: 1.5px solid var(--md-sys-color-outline-variant);
+}
+
+.tempo-profile-theme-preview-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tempo-profile-preview-handle {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--md-sys-color-primary);
+  margin-top: 1px;
+}
+
+.tempo-profile-preview-xp {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--md-sys-color-surface-container);
+}
+
+.tempo-profile-preview-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tempo-profile-preview-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 14px;
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
-  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 24%, transparent);
 }
 
 .tempo-profile-palette-grid {
@@ -3741,15 +3806,45 @@ button.tempo-now-card {
   font-weight: 700;
 }
 
-/* Plus Onboarding Modal */
+/* Nitro-style Plus Onboarding Modal */
+@keyframes tempo-onb-slide-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(26px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+@keyframes tempo-onb-slide-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-26px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
 .tempo-plus-onb-stage {
   position: relative;
-  min-height: 220px;
+  min-height: 250px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   overflow: hidden;
   border-radius: var(--tempo-shape-md);
+}
+
+.tempo-plus-onb-slide {
+  animation: tempo-onb-slide-in-right 340ms cubic-bezier(0.22, 1.32, 0.36, 1) both;
+}
+
+.tempo-plus-onb-slide.is-back {
+  animation-name: tempo-onb-slide-in-left;
 }
 
 .tempo-plus-onb-hero {
@@ -3758,7 +3853,37 @@ button.tempo-now-card {
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: 20px 12px;
+  padding: 18px 10px 10px;
+}
+
+.tempo-plus-onb-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.tempo-plus-onb-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1.5px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--tempo-font);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.22, 1.4, 0.36, 1), border-color 160ms ease;
+}
+
+.tempo-plus-onb-jump:hover {
+  transform: translateY(-1px);
+  border-color: var(--md-sys-color-primary);
 }
 
 .tempo-plus-onb-panel {
@@ -3782,17 +3907,57 @@ button.tempo-now-card {
   text-align: left;
   padding: 14px 16px;
   border-radius: var(--tempo-shape-md);
-  border: 1.5px solid color-mix(in srgb, var(--md-sys-color-outline) 30%, transparent);
+  border: 1.5px solid var(--md-sys-color-outline-variant);
   background: var(--md-sys-color-surface-container-high);
   color: var(--md-sys-color-on-surface);
   font-family: var(--tempo-font);
   cursor: pointer;
-  transition: transform 160ms ease, border-color 160ms ease;
+  transition: transform 200ms cubic-bezier(0.22, 1.4, 0.36, 1), border-color 160ms ease, background-color 160ms ease;
 }
 
 .tempo-plus-onb-card-btn:hover {
-  transform: translateY(-1px);
+  transform: translateY(-2px);
   border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.tempo-plus-onb-icon-chip {
+  width: 38px;
+  height: 38px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.tempo-plus-onb-icon-chip.is-pumpkin {
+  background: #3a1f10;
+}
+
+.tempo-plus-onb-arrow {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--md-sys-color-primary);
+  flex-shrink: 0;
+  transition: transform 180ms ease;
+}
+
+.tempo-plus-onb-card-btn:hover .tempo-plus-onb-arrow {
+  transform: translateX(3px);
+}
+
+.tempo-plus-onb-badge-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--tempo-shape-md);
+  background: var(--md-sys-color-surface-container-high);
+  border: 1px solid var(--md-sys-color-outline-variant);
 }
 
 .tempo-plus-onb-divider {
@@ -3807,16 +3972,197 @@ button.tempo-now-card {
 }
 
 .tempo-plus-onb-dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: none;
+  cursor: pointer;
   border-radius: 999px;
   background: color-mix(in srgb, var(--md-sys-color-outline) 40%, transparent);
   transition: width 220ms cubic-bezier(0.22, 1.4, 0.36, 1), background-color 200ms ease;
 }
 
 .tempo-plus-onb-dot.is-active {
-  width: 20px;
-  background: #f5b935;
+  width: 22px;
+  background: #145c39;
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-onb-dot.is-active {
+  background: #ffd166;
+}
+
+/* Assignments Modal */
+.tempo-assignments-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tempo-assignments-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.tempo-assignments-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  font-family: var(--tempo-font);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 180ms ease, color 180ms ease;
+}
+
+.tempo-assignments-tab.is-active {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.tempo-assignments-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 10%, transparent);
+}
+
+.tempo-assignments-tab.has-alert:not(.is-active) .tempo-assignments-count {
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+.tempo-assignments-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tempo-assignment-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.tempo-assignment-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--tempo-shape-md);
+  background: var(--md-sys-color-surface-container-high);
+  border: 1.5px solid var(--md-sys-color-outline-variant);
+}
+
+.tempo-assignment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tempo-assignment-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--tempo-shape-md);
+  background: var(--md-sys-color-surface-container-high);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+
+.tempo-assignment-row.is-completed {
+  opacity: 0.72;
+}
+
+.tempo-assignment-row.is-completed .tempo-assignment-title {
+  text-decoration: line-through;
+}
+
+.tempo-assignment-check {
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  border: 2px solid var(--md-sys-color-outline);
+  background: transparent;
+  color: var(--md-sys-color-on-primary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.tempo-assignment-check.is-checked {
+  background: var(--md-sys-color-primary);
+  border-color: var(--md-sys-color-primary);
+}
+
+.tempo-assignment-title {
+  font-weight: 700;
+  font-size: 14.5px;
+  line-height: 1.3;
+}
+
+.tempo-assignment-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 12px;
+}
+
+.tempo-assignment-subject-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 11px;
+}
+
+.tempo-assignment-overdue {
+  color: var(--md-sys-color-error);
+  font-weight: 700;
+}
+
+/* Subtle seasonal theme surface accent cues */
+:root[data-tempo-season="halloween"] {
+  --tempo-season-accent: #ff6d1a;
+}
+
+:root[data-tempo-season="christmas"] {
+  --tempo-season-accent: #7bcbff;
+}
+
+:root[data-tempo-season="easter"] {
+  --tempo-season-accent: #c9a7ff;
+}
+
+:root[data-tempo-season="st-patricks"] {
+  --tempo-season-accent: #1ec96b;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tempo-plus-onb-slide {
+    animation: none;
+  }
 }
 
 .tempo-custom-theme-row {

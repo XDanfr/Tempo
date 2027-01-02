@@ -10,10 +10,12 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import cc.xdan.tempo.design.colourContrast
 import cc.xdan.tempo.design.presetColorScheme
+import cc.xdan.tempo.design.seedColorScheme
 import cc.xdan.tempo.design.subjectOutline
 import cc.xdan.tempo.model.Appearance
 import cc.xdan.tempo.model.ThemeMode
 import cc.xdan.tempo.model.ThemePreset
+import cc.xdan.tempo.plus.AccountStatusStore
 
 internal data class WidgetResolvedPalette(
     val outerSurface: Color,
@@ -64,10 +66,12 @@ internal fun resolveColorScheme(
     val mode = if (config.preset == null) appearance.mode else config.mode
     val nightMask = context.resources.configuration.uiMode and 0x30
     val dark = mode == ThemeMode.DARK || (mode == ThemeMode.SYSTEM && nightMask == 0x20)
-    val scheme = if (selectedPreset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= 31) {
-        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else {
-        presetColorScheme(selectedPreset, dark)
+    val customSeed = config.customSeedArgb?.takeIf { AccountStatusStore.isPlusEntitled.value }
+    val scheme = when {
+        customSeed != null -> seedColorScheme(customSeed, dark)
+        selectedPreset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= 31 ->
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        else -> presetColorScheme(selectedPreset, dark)
     }
     return scheme to dark
 }

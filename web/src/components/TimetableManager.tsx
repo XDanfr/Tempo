@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { recordAchievementEvent } from "../core/achievements";
 import { decodeTransferBytes, encodeTransfer } from "../core/codec";
 import { decryptShare, parseShareLink } from "../core/crypto";
+import { downloadIcsFile, importIcsToTimetable } from "../core/ics";
 import {
   activeTimetable,
   addTimetableToCollection,
@@ -12,7 +13,9 @@ import {
   updateTimetableInCollection,
 } from "../core/model";
 import { overview } from "../core/schedule";
+import { plusPlugin } from "../plus";
 import { fetchShareCiphertext, ShareStore } from "../services/shareSync";
+import { isPlusEntitled, useAccountStore } from "../state/accountStore";
 import { updateCollectionAtomic } from "../storage/db";
 import { useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
@@ -53,7 +56,11 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
   const [linkBusy, setLinkBusy] = useState(false);
   const [importPreview, setImportPreview] = useState<Timetable | null>(null);
   const [shareTarget, setShareTarget] = useState<{ id: string; timetable: Timetable } | null>(null);
+  const [plusModalOpen, setPlusModalOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const icsFileRef = useRef<HTMLInputElement | null>(null);
+  const { accountStatus } = useAccountStore();
+  const entitled = isPlusEntitled(accountStatus);
 
   if (!collection) return null;
   const ownTables = collection.timetables.filter((t) => t.timetable.person === null);
@@ -87,6 +94,39 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
       setImportPreview(decodeTransferBytes(bytes));
     } catch (e) {
       showError(e instanceof Error ? e.message : t("wh_import_error"));
+    }
+  };
+
+  const handleExportIcs = () => {
+    if (!entitled) {
+      setPlusModalOpen(true);
+      return;
+    }
+    try {
+      downloadIcsFile(active);
+      info(`Exported ${active.name}.ics`);
+    } catch (e) {
+      showError(e instanceof Error ? e.message : "Could not export .ics file.");
+    }
+  };
+
+  const handleIcsFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (!entitled) {
+      setPlusModalOpen(true);
+      return;
+    }
+    try {
+      const text = await file.text();
+      const baseName = file.name.replace(/\.ics$/i, "").trim() || "Imported calendar";
+      const parsed = importIcsToTimetable(text, baseName);
+      if (parsed.sessions.length === 0 && (parsed.assignments?.length ?? 0) === 0) {
+        showError("No events found in this .ics calendar file.");
+        return;
+      }
+      setImportPreview(parsed);
+    } catch (e) {
+      showError(e instanceof Error ? e.message : "Could not parse .ics file.");
     }
   };
 
@@ -175,6 +215,26 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
             <button type="button" className="tempo-pill-btn outlined" onClick={handleExport}>
               {t("wh_export_file")}
             </button>
+            {plusPlugin.isPluginInstalled && (
+              <>
+                <button
+                  type="button"
+                  className="tempo-pill-btn outlined"
+                  onClick={() => (entitled ? icsFileRef.current?.click() : setPlusModalOpen(true))}
+                >
+                  <span>Import .ics</span>
+                  {!entitled && <span className="tempo-plus-inline-pip" aria-hidden="true">+</span>}
+                </button>
+                <button
+                  type="button"
+                  className="tempo-pill-btn outlined"
+                  onClick={handleExportIcs}
+                >
+                  <span>Export .ics</span>
+                  {!entitled && <span className="tempo-plus-inline-pip" aria-hidden="true">+</span>}
+                </button>
+              </>
+            )}
             {collection.timetables.length >= 2 && (
               <button
                 type="button"
@@ -197,6 +257,16 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
           hidden
           onChange={(e) => {
             void handleFile(e.target.files?.[0]);
+            e.currentTarget.value = "";
+          }}
+        />
+        <input
+          ref={icsFileRef}
+          type="file"
+          accept=".ics,text/calendar"
+          hidden
+          onChange={(e) => {
+            void handleIcsFile(e.target.files?.[0]);
             e.currentTarget.value = "";
           }}
         />
@@ -504,6 +574,7 @@ export function TimetableManager({ open, onClose, navigate }: TimetableManagerPr
         timetable={shareTarget?.timetable ?? null}
         onClose={() => setShareTarget(null)}
       />
+      <plusPlugin.PlusModal open={plusModalOpen} onClose={() => setPlusModalOpen(false)} />
     </>
   );
   void PersonIcon;

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { displayDate, ThemeMode, ThemePreset, Timetable } from "../core/model";
 import { ImagePrivacy, scheduleImagePlan } from "../core/schedule";
+import { ExportPaletteId } from "../design/theme";
 import {
   downloadPngBlob,
   ensureExportFontsReady,
@@ -14,6 +15,8 @@ import {
   resolveExportWidth,
 } from "../export/scheduleExport";
 import { TranslationKey, useI18n } from "../i18n";
+import { plusPlugin } from "../plus";
+import { isPlusEntitled, useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
 import { SegmentedChoiceGroup, TempoSwitchRow } from "./AccessibleControls";
 import { DownloadIcon, ShareIcon } from "./Icons";
@@ -27,6 +30,13 @@ interface PngExportModalProps {
 }
 
 const PRESETS: ThemePreset[] = ["FOREST", "OCEAN", "AMBER", "RED", "VIOLET", "ROSE"];
+const PLUS_EXPORT_PALETTES: Array<{ id: ExportPaletteId; label: string; dot: string }> = [
+  { id: "HALLOWEEN", label: "Halloween", dot: "#ff6d1a" },
+  { id: "CHRISTMAS", label: "Christmas", dot: "#7bcbff" },
+  { id: "ST_PATRICKS", label: "St. Patrick's", dot: "#1ec96b" },
+  { id: "EASTER", label: "Easter", dot: "#c9a7ff" },
+  { id: "MIDNIGHT_GOLD", label: "Midnight Gold", dot: "#ffd166" },
+];
 const PRESET_KEYS: Record<ThemePreset, TranslationKey> = {
   FOREST: "theme_preset_forest",
   OCEAN: "theme_preset_ocean",
@@ -51,6 +61,9 @@ const ASPECT_OPTIONS: Array<{ value: ExportAspectPreset; key: TranslationKey }> 
 export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportModalProps) {
   const { t } = useI18n();
   const { info } = useTempoStore();
+  const { accountStatus } = useAccountStore();
+  const entitled = isPlusEntitled(accountStatus);
+  const [plusModalOpen, setPlusModalOpen] = useState(false);
   const [exportDate, setExportDate] = useState(dateIso);
   const [week, setWeek] = useState(false);
   const [layout, setLayout] = useState<ExportLayoutStyle>("LIST");
@@ -59,6 +72,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
   const [aspect, setAspect] = useState<ExportAspectPreset>("AUTO");
   const [customWidth, setCustomWidth] = useState(1080);
   const [preset, setPreset] = useState<ThemePreset>(timetable.appearance.preset);
+  const [paletteId, setPaletteId] = useState<ExportPaletteId>(timetable.appearance.preset);
   const [themeMode, setThemeMode] = useState<ThemeMode>("SYSTEM");
   const [dimensions, setDimensions] = useState<{ w: number; h: number } | null>(null);
   const [privacy, setPrivacy] = useState<ImagePrivacy>({
@@ -74,6 +88,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
     if (open) {
       setExportDate(dateIso);
       setPreset(timetable.appearance.preset);
+      setPaletteId(timetable.appearance.preset);
       setThemeMode(timetable.appearance.mode);
     }
   }, [open, dateIso, timetable.appearance.preset, timetable.appearance.mode]);
@@ -105,6 +120,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
       const result = renderScheduleCanvas(plan, {
         aspect,
         preset,
+        paletteId,
         dark,
         showTitle: privacy.timetableName,
         showFooter: true,
@@ -113,7 +129,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
         moreLabel: (count) => t("export_more_items", { count }),
         layout,
         showIcons,
-        showLegend: false,
+        showLegend: layout === "LANDSCAPE_GRID",
       });
 
       setDimensions({ w: result.width, h: result.height });
@@ -145,7 +161,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
       cancelled = true;
       if (urlToRevoke) URL.revokeObjectURL(urlToRevoke);
     };
-  }, [open, plan, aspect, themeMode, preset, week, exportDate, privacy.timetableName, layout, showIcons]);
+  }, [open, plan, aspect, themeMode, preset, paletteId, week, exportDate, privacy.timetableName, layout, showIcons]);
 
   const filename = sanitizePngFilename(plan.title);
 
@@ -167,8 +183,9 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
   };
 
   return (
-    <ModalSheet
-      open={open}
+    <>
+      <ModalSheet
+        open={open}
       onClose={onClose}
       title={t("export_modal_title")}
       subtitle={dimensions ? t("export_modal_subtitle_dims", { width: dimensions.w, height: dimensions.h }) : t("export_modal_subtitle")}
@@ -214,12 +231,20 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
                 aria-label={t("export_layout")}
                 value={layout}
                 onChange={(nextLayout) => {
+                  if (nextLayout === "LANDSCAPE_GRID" && !entitled) {
+                    setPlusModalOpen(true);
+                    return;
+                  }
                   setLayoutTouched(true);
                   setLayout(nextLayout);
                 }}
                 options={[
                   { value: "GRID" as ExportLayoutStyle, label: t("export_layout_grid") },
                   { value: "LIST" as ExportLayoutStyle, label: t("export_layout_list") },
+                  {
+                    value: "LANDSCAPE_GRID" as ExportLayoutStyle,
+                    label: entitled ? "Landscape 16:9" : "Landscape +",
+                  },
                 ]}
               />
             )}
@@ -278,10 +303,51 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
             <SegmentedChoiceGroup
               variant="chip"
               aria-label={t("wy_onb_theme_colour")}
-              value={preset}
-              onChange={setPreset}
-              options={PRESETS.map((p) => ({ value: p, label: t(PRESET_KEYS[p]) }))}
+              value={paletteId}
+              onChange={(next) => {
+                if (PRESETS.includes(next as ThemePreset)) {
+                  setPreset(next as ThemePreset);
+                  setPaletteId(next);
+                } else {
+                  setPaletteId(next);
+                }
+              }}
+              options={PRESETS.map((p) => ({ value: p as ExportPaletteId, label: t(PRESET_KEYS[p]) }))}
             />
+            {plusPlugin.isPluginInstalled && (
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 2 }}>
+                {PLUS_EXPORT_PALETTES.map((pal) => {
+                  const selected = paletteId === pal.id;
+                  return (
+                    <button
+                      key={pal.id}
+                      type="button"
+                      className={`tempo-seasonal-chip ${selected ? "is-selected" : ""}`}
+                      style={{ height: 32, padding: "0 11px", fontSize: 12 }}
+                      onClick={() => {
+                        if (!entitled) {
+                          setPlusModalOpen(true);
+                          return;
+                        }
+                        setPaletteId(pal.id);
+                      }}
+                    >
+                      <span
+                        className="tempo-profile-swatch-dot"
+                        style={{ width: 12, height: 12, background: pal.dot }}
+                        aria-hidden="true"
+                      />
+                      <span>{pal.label}</span>
+                      {!entitled && (
+                        <span className="tempo-plus-inline-pip" aria-hidden="true">
+                          +
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="tempo-settings-list">
@@ -339,5 +405,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
         </div>
       </div>
     </ModalSheet>
+      <plusPlugin.PlusModal open={plusModalOpen} onClose={() => setPlusModalOpen(false)} />
+    </>
   );
 }

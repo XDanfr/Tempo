@@ -2992,5 +2992,99 @@ test("Admin API is strictly guarded and manages stats, accounts, badges, Plus, a
   assert.equal(aliceAfterUnban.ban, null);
 });
 
+test("Admin @dan reserves plus_seq = 0 while non-admin supporters occupy 1..10 for early_supporter", async () => {
+  const { env } = makeEnv();
+  env.ALLOW_DEV_ENTITLEMENT = "true";
+  env.ENVIRONMENT = "test";
+  const devReq = (method, urlPath, opts = {}) => req(env, method, urlPath, { ...opts, host: "localhost" });
+
+  const dan = await registerUser(env, "198.51.100.160");
+  await setHandle(env, dan, "dan", "Dan");
+
+  // @dan claims Plus -> gets plus_seq === 0 and early_supporter badge
+  const danPlus = await (await devReq("POST", "/api/me/entitlement/play", {
+    session: dan.session,
+    body: { purchaseToken: "play_tok_dan_zero", productId: "tempo_plus_lifetime" },
+  })).json();
+  assert.equal(danPlus.plus.active, true);
+  assert.equal(danPlus.plus.seq, 0);
+  assert.ok(danPlus.badges.includes("early_supporter"));
+  assert.ok(danPlus.badges.includes("plus"));
+
+  // Next 10 real non-admin supporters get plus_seq 1..10 and all get early_supporter
+  for (let i = 1; i <= 10; i++) {
+    const u = await registerUser(env, `198.51.100.${160 + i}`);
+    const res = await (await devReq("POST", "/api/me/entitlement/play", {
+      session: u.session,
+      body: { purchaseToken: `play_tok_supporter_${i}`, productId: "tempo_plus_lifetime" },
+    })).json();
+    assert.equal(res.plus.seq, i, `supporter ${i} should get seq ${i}`);
+    assert.ok(res.badges.includes("early_supporter"), `supporter ${i} should get early_supporter`);
+    assert.ok(res.badges.includes("plus"));
+  }
+
+  // 11th real non-admin supporter gets plus_seq === 11 and does NOT get early_supporter
+  const u11 = await registerUser(env, "198.51.100.171");
+  const res11 = await (await devReq("POST", "/api/me/entitlement/play", {
+    session: u11.session,
+    body: { purchaseToken: "play_tok_supporter_11", productId: "tempo_plus_lifetime" },
+  })).json();
+  assert.equal(res11.plus.seq, 11);
+  assert.ok(!res11.badges.includes("early_supporter"), "11th non-admin supporter must NOT get early_supporter");
+  assert.ok(res11.badges.includes("plus"));
+
+  // Verify admin stats counts @dan (plus_seq = 0) properly as Plus
+  const stats = await (await req(env, "GET", "/api/admin/stats", { session: dan.session })).json();
+  assert.equal(stats.plusTotal, 12);
+  assert.equal(stats.plusBySource.play, 12);
+  assert.equal(stats.badgeCounts.early_supporter, 11);
+
+  // Also verify admin account row reports plusSeq: 0 (not null)
+  const danAccts = await (await req(env, "GET", "/api/admin/accounts?q=dan", { session: dan.session })).json();
+  assert.equal(danAccts.accounts.length, 1);
+  assert.equal(danAccts.accounts[0].plusSeq, 0);
+  assert.equal(danAccts.accounts[0].plusActive, true);
+});
+
+test("Migration 0008 shifts @dan from 1 to 0 and following supporters down safely without collisions", () => {
+  const sqlite = new DatabaseSync(":memory:");
+  const migrationsDir = path.resolve(import.meta.dirname, "../migrations");
+  const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort();
+  assert.ok(files.includes("0008_admin_seq_zero.sql"));
+
+  // Apply 0001..0007 first
+  for (const file of files.filter((f) => f < "0008")) {
+    sqlite.exec(fs.readFileSync(path.join(migrationsDir, file), "utf8"));
+  }
+
+  const now = Date.now();
+  sqlite.prepare("INSERT INTO accounts (id, created_at) VALUES (?, ?), (?, ?), (?, ?)").run("acct_dan", now, "acct_u2", now, "acct_u3", now);
+  sqlite.prepare("INSERT INTO handles (handle, account_id, display_name, updated_at) VALUES (?, ?, ?, ?), (?, ?, ?, ?), (?, ?, ?, ?)")
+    .run("dan", "acct_dan", "Dan", now, "user2", "acct_u2", "User 2", now, "user3", "acct_u3", "User 3", now);
+  sqlite.prepare(
+    "INSERT INTO entitlements (account_id, plus_active, plus_source, plus_granted_at, plus_seq, show_plus_badge) VALUES (?, 1, 'admin', ?, 1, 1), (?, 1, 'play', ?, 2, 1), (?, 1, 'sponsor', ?, 3, 1)"
+  ).run("acct_dan", now, "acct_u2", now, "acct_u3", now);
+
+  // Run 0008 migration
+  const mig0008 = fs.readFileSync(path.join(migrationsDir, "0008_admin_seq_zero.sql"), "utf8");
+  sqlite.exec(mig0008);
+
+  const seqByAcct = Object.fromEntries(
+    sqlite.prepare("SELECT account_id, plus_seq FROM entitlements ORDER BY plus_seq ASC").all().map((r) => [r.account_id, r.plus_seq])
+  );
+  assert.deepEqual(seqByAcct, { acct_dan: 0, acct_u2: 1, acct_u3: 2 });
+
+  const danBadge = sqlite.prepare("SELECT badge_id FROM account_badges WHERE account_id = 'acct_dan' AND badge_id = 'early_supporter'").get();
+  assert.ok(danBadge);
+
+  // Re-running 0008 must be completely idempotent
+  sqlite.exec(mig0008);
+  const seqAfterRerun = Object.fromEntries(
+    sqlite.prepare("SELECT account_id, plus_seq FROM entitlements ORDER BY plus_seq ASC").all().map((r) => [r.account_id, r.plus_seq])
+  );
+  assert.deepEqual(seqAfterRerun, { acct_dan: 0, acct_u2: 1, acct_u3: 2 });
+});
+
+
 
 

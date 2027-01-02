@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cc.xdan.tempo.data.TimetableRepository
 import cc.xdan.tempo.data.TimetableTransfer
+import cc.xdan.tempo.data.exportTimetableToIcs
+import cc.xdan.tempo.data.importIcsToTimetable
 import android.content.ContentResolver
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
@@ -277,6 +279,47 @@ class TempoViewModel(
                 info("Exported ${snapshot.name}")
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { showError("Could not export your timetable. " + (e.message ?: "Try another location.")) }
+            finally { mutable.value = mutable.value.copy(fileBusy = false) }
+        }
+    }
+    fun beginIcsExport(): String? {
+        val timetable = mutable.value.timetable ?: return null
+        exportSnapshot = timetable
+        return timetable.name.replace(Regex("[^\\p{L}\\p{N} ._-]"), "_").take(80).trim().ifBlank { "Timetable" } + ".ics"
+    }
+    fun writeIcsExport(resolver: ContentResolver, uri: Uri?) {
+        if (uri == null) { exportSnapshot = null; return }
+        val snapshot = exportSnapshot
+        exportSnapshot = null
+        if (snapshot == null) { showError("Calendar export was interrupted. Please try again."); return }
+        mutable.value = mutable.value.copy(fileBusy = true)
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val ics = exportTimetableToIcs(snapshot)
+                    val bytes = ics.toByteArray(Charsets.UTF_8)
+                    resolver.openOutputStream(uri, "wt")?.use { it.write(bytes) } ?: error("Could not write to the chosen location")
+                }
+                info("Exported ${snapshot.name} (.ics)")
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { showError("Could not export .ics calendar. " + (e.message ?: "Try another location.")) }
+            finally { mutable.value = mutable.value.copy(fileBusy = false) }
+        }
+    }
+    fun readIcsImport(resolver: ContentResolver, uri: Uri?) {
+        if (uri == null) return
+        val target = importTargetId ?: mutable.value.collection?.activeId ?: return
+        mutable.value = mutable.value.copy(fileBusy = true)
+        viewModelScope.launch {
+            try {
+                val timetable = withContext(Dispatchers.IO) {
+                    val text = resolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                        ?: error("Could not open the selected .ics file")
+                    importIcsToTimetable(text, "Imported calendar")
+                }
+                mutable.value = mutable.value.copy(importPreview = ImportPreview(timetable, target))
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { showError("Could not import .ics file. " + (e.message ?: "Choose a valid calendar file.")) }
             finally { mutable.value = mutable.value.copy(fileBusy = false) }
         }
     }

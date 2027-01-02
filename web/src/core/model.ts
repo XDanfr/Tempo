@@ -69,7 +69,53 @@ export interface PeriodTemplate {
 }
 
 export type ThemePreset = "FOREST" | "OCEAN" | "AMBER" | "MATERIAL_YOU" | "RED" | "VIOLET" | "ROSE";
-export type SeasonalTheme = "AUTO" | "WINTER" | "HALLOWEEN" | "BLOSSOM" | "SOLSTICE";
+export type SeasonalTheme =
+  | "AUTO"
+  | "CHRISTMAS"
+  | "HALLOWEEN"
+  | "EASTER"
+  | "ST_PATRICKS"
+  | "WINTER"
+  | "BLOSSOM"
+  | "SOLSTICE";
+
+export const SELECTABLE_SEASONAL_THEMES = [
+  "AUTO",
+  "CHRISTMAS",
+  "HALLOWEEN",
+  "EASTER",
+  "ST_PATRICKS",
+] as const;
+
+export function normalizeSeasonalTheme(season: SeasonalTheme | null | undefined): SeasonalTheme {
+  switch (season) {
+    case "WINTER":
+      return "CHRISTMAS";
+    case "BLOSSOM":
+      return "EASTER";
+    case "SOLSTICE":
+      return "AUTO";
+    case "CHRISTMAS":
+    case "HALLOWEEN":
+    case "EASTER":
+    case "ST_PATRICKS":
+    case "AUTO":
+      return season;
+    default:
+      return "AUTO";
+  }
+}
+
+export interface Assignment {
+  id: string;
+  title: string;
+  subjectId: string | null;
+  dueDate: string;
+  dueMinute: number | null;
+  notes: string;
+  completed: boolean;
+}
+
 export type ProfileAvatarShape = "COOKIE_9" | "SOFT_BURST" | "CLOVER_4" | "SUNNY" | "ARCH" | "CIRCLE";
 export type ThemeMode = "SYSTEM" | "LIGHT" | "DARK";
 export type ExpressiveFeel = "EXPRESSIVE" | "CALM";
@@ -181,6 +227,7 @@ export interface Timetable {
   checkIns: CheckIn[];
   frozenDays: string[];
   person: string | null;
+  assignments?: Assignment[];
 }
 
 export interface SavedTimetable {
@@ -330,6 +377,7 @@ export function createTimetable(overrides: Partial<Timetable> = {}): Timetable {
     checkIns: [],
     frozenDays: [],
     person: null,
+    assignments: [],
     ...overrides,
   };
 }
@@ -464,6 +512,20 @@ export function validateTimetable(t: Timetable): void {
   for (const d of t.frozenDays) {
     validateReasonableIsoDate(d, "frozen day");
   }
+
+  const assignments = t.assignments ?? [];
+  for (const a of assignments) {
+    assertNonBlank(a.id, "Assignment ID cannot be blank");
+    assertNonBlank(a.title, "Assignment title cannot be blank");
+    parseIsoDateUtcMs(a.dueDate);
+    if (a.dueMinute !== null && (!Number.isInteger(a.dueMinute) || a.dueMinute < 0 || a.dueMinute > 1439)) {
+      throw new Error("Invalid assignment dueMinute");
+    }
+    if (a.subjectId !== null && !subjectIds.has(a.subjectId)) {
+      throw new Error("Unknown assignment subject");
+    }
+  }
+  assertUnique(assignments.map((a) => a.id), "Duplicate assignment IDs");
 
   if (
     t.schemaVersion !== 3 &&

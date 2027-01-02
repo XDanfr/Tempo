@@ -1,6 +1,7 @@
 package cc.xdan.tempo.widgets
 
 import cc.xdan.tempo.model.TimetableCollection
+import cc.xdan.tempo.plus.AccountStatusStore
 import cc.xdan.tempo.schedule.ScheduleBlock
 import cc.xdan.tempo.schedule.overview
 import cc.xdan.tempo.schedule.sharedFrees
@@ -151,6 +152,7 @@ internal fun buildFriendsWidgetSnapshot(
             sortOrder = order,
         )
     }.filter { !config.pauseAfterLastLesson || it.sortOrder < 3 }
+        .filter { !(config.friendsOnlyFree && AccountStatusStore.isPlusEntitled.value) || it.isFree }
         .sortedWith(compareBy({ it.sortOrder }, { it.name.lowercase() }))
 
     val freeNowRows = if (config.showFreePeriods) rows.filter { it.isFree } else emptyList()

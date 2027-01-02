@@ -137,10 +137,13 @@ fun TempoApp(
     val ownAppearance = state.collection?.ownAppearance ?: timetable?.appearance ?: Appearance()
     val seasonalTouchesPref = rememberSeasonalTouchesEnabled() && !showcaseActive
     val todayForSeason = remember(TempoClock.revision) { TempoClock.localDate() }
-    val snowActive = seasonalTouchesPref && (
-        todayForSeason.month == java.time.Month.DECEMBER ||
-            (isPlusEntitled && ownAppearance.seasonalTheme == SeasonalTheme.WINTER)
-        )
+    val activeSeason = cc.xdan.tempo.design.activeSeasonalTheme(
+        appearance = ownAppearance,
+        allowCustomTheme = isPlusEntitled,
+        seasonalTouchesEnabled = seasonalTouchesPref,
+        today = todayForSeason,
+    )
+    val snowActive = seasonalTouchesPref && activeSeason?.normalized() == SeasonalTheme.CHRISTMAS
     TempoTheme(
         appearance = ownAppearance,
         allowCustomTheme = isPlusEntitled,
@@ -160,6 +163,8 @@ fun TempoApp(
         var showComparison by rememberSaveable { mutableStateOf(false) }
         var showTimetables by rememberSaveable { mutableStateOf(false) }
         var showImageExport by rememberSaveable { mutableStateOf(false) }
+        var showAssignments by rememberSaveable { mutableStateOf(false) }
+        var showPlusUpgradeFromHub by rememberSaveable { mutableStateOf(false) }
         var showProgress by rememberSaveable { mutableStateOf(false) }
         var forceUpdatePrompt by rememberSaveable { mutableStateOf(false) }
         var forceWhatsNew by rememberSaveable { mutableStateOf(false) }
@@ -483,6 +488,12 @@ fun TempoApp(
                                     },
                                     onTopChanged = { fabExpanded = it },
                                     openSubjects = { destination = Destination.LIBRARY },
+                                    openAssignments = if (cc.xdan.tempo.plus.PlusRegistry.plugin.isPluginInstalled) {
+                                        {
+                                            if (isPlusEntitled) showAssignments = true
+                                            else showPlusUpgradeFromHub = true
+                                        }
+                                    } else null,
                                 )
                                 Destination.MEETUPS -> {
                                     val socialContext = androidx.compose.ui.platform.LocalContext.current
@@ -562,6 +573,9 @@ fun TempoApp(
                                     appearance = state.collection?.ownAppearance ?: timetable.appearance, setAppearance = model::setOwnAppearance, editable = !readOnly,
                                     initialPage = pendingSettingsPage,
                                     onPageChange = { pendingSettingsPage = it },
+                                    openAssignments = if (!readOnly) ({ showAssignments = true }) else null,
+                                    onImportIcs = files.importIcs,
+                                    onExportIcs = files.exportIcs,
                                 )
                             }
                             }
@@ -644,8 +658,21 @@ fun TempoApp(
                     },
                 )
             }
+            if (showAssignments && timetable != null) {
+                AssignmentsSheet(
+                    timetable = timetable,
+                    onUpdate = { transform -> model.update("Updated assignments", transform) },
+                    onDismiss = { showAssignments = false },
+                )
+            }
+            if (showPlusUpgradeFromHub) {
+                TempoPlusUpgradeSheet(onDismiss = { showPlusUpgradeFromHub = false })
+            }
             if (showPlusOnboarding && cc.xdan.tempo.plus.PlusRegistry.plugin.isPluginInstalled) {
                 val onboardingScope = rememberCoroutineScope()
+                val onboardingSummary = timetable?.let { t ->
+                    remember(t, TempoClock.revision) { cc.xdan.tempo.schedule.Progress.summary(t, TempoClock.localDate()) }
+                }
                 cc.xdan.tempo.plus.PlusRegistry.plugin.PlusOnboardingSheet(
                     appearance = ownAppearance,
                     onUpdateAppearance = model::setOwnAppearance,
@@ -654,6 +681,22 @@ fun TempoApp(
                     },
                     showBadge = accountStatus.plus.showBadge,
                     onDismiss = { cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext) },
+                    profileName = state.collection?.profileName ?: "",
+                    handle = accountStatus.handle,
+                    level = onboardingSummary?.level ?: 1,
+                    xpLabel = onboardingSummary?.let { "${it.xpToday} XP today" } ?: "",
+                    onOpenAssignments = {
+                        cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext)
+                        showAssignments = true
+                    },
+                    onOpenIcsSync = {
+                        cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext)
+                        showTimetables = true
+                    },
+                    onOpenPngExport = {
+                        cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext)
+                        showImageExport = true
+                    },
                 )
             }
             if (!showcaseActive || forceWhatsNew) {
@@ -780,8 +823,9 @@ fun TempoApp(
             if (state.error != null && timetable != null) AlertDialog(onDismissRequest = model::dismissError,
                 title = { Text("Something needs attention") }, text = { Text(state.error!!) },
                 confirmButton = { TextButton(onClick = model::dismissError) { Text("Close") } })
-            SeasonalSnowOverlay()
-            TempoLaunchOverlay(enabled = !showcaseActive)
+            if (snowActive) SeasonalSnowOverlay()
+            else if (seasonalTouchesPref) SeasonalAmbientOverlay(activeSeason)
+            TempoLaunchOverlay(enabled = !showcaseActive, isPlus = isPlusEntitled)
             }
         }
         }

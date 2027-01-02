@@ -18,11 +18,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cc.xdan.tempo.R
 import cc.xdan.tempo.TempoViewModel
 import cc.xdan.tempo.design.LocalExpressiveFeel
 import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.model.*
+import cc.xdan.tempo.plus.AccountStatusStore
+import cc.xdan.tempo.plus.PlusRegistry
 import cc.xdan.tempo.schedule.ScheduleBlock
 import cc.xdan.tempo.schedule.overview
 import java.time.LocalDateTime
@@ -47,6 +50,9 @@ fun TimetableManager(
     var pasting by rememberSaveable { mutableStateOf(false) }
     var pasted by rememberSaveable { mutableStateOf("") }
     var personName by rememberSaveable { mutableStateOf("") }
+    var showPlusSheet by rememberSaveable { mutableStateOf(false) }
+    val plusEntitled by AccountStatusStore.isPlusEntitled.collectAsStateWithLifecycle()
+    val pluginInstalled = PlusRegistry.plugin.isPluginInstalled
     val own = remember(collection) { collection.timetables.filter { it.timetable.person == null } }
     val others = remember(collection) { collection.timetables.filter { it.timetable.person != null } }
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -215,26 +221,59 @@ fun TimetableManager(
                 Icon(Icons.Outlined.FileOpen, null); Text(stringResource(R.string.action_import), Modifier.padding(start = 8.dp), style = TempoEmphasizedType.labelEmphasized)
             }
         }
-        val extraCount = if (collection.timetables.size >= 2) 3 else 2
+        val hasCompare = collection.timetables.size >= 2
+        val extraCount = (if (hasCompare) 3 else 2) + if (pluginInstalled) 2 else 0
+        var extraIdx = 0
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            ExpressiveSegmentedRow(0, extraCount, onClick = { dismiss(); openFriends() }, containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
+            ExpressiveSegmentedRow(extraIdx++, extraCount, onClick = { dismiss(); openFriends() }, containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer) {
                 Icon(Icons.Outlined.Group, null, Modifier.size(20.dp))
                 Text(stringResource(R.string.ap_mgr_share_with_friends), style = TempoEmphasizedType.labelEmphasized, modifier = Modifier.weight(1f))
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp))
             }
-            ExpressiveSegmentedRow(1, extraCount, onClick = { pasted = ""; pasting = true }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            ExpressiveSegmentedRow(extraIdx++, extraCount, onClick = { pasted = ""; pasting = true }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 Icon(Icons.Outlined.AddLink, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                 Text(stringResource(R.string.ap_mgr_add_from_link), style = TempoEmphasizedType.labelEmphasized, modifier = Modifier.weight(1f))
                 Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (collection.timetables.size >= 2) {
-                ExpressiveSegmentedRow(2, extraCount, onClick = { dismiss(); compare() }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            if (hasCompare) {
+                ExpressiveSegmentedRow(extraIdx++, extraCount, onClick = { dismiss(); compare() }, containerColor = MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Icon(Icons.Outlined.ViewColumn, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
                     Text(stringResource(R.string.ap_compare_title), style = TempoEmphasizedType.labelEmphasized, modifier = Modifier.weight(1f))
                     Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            if (pluginInstalled) {
+                ExpressiveSegmentedRow(
+                    extraIdx++,
+                    extraCount,
+                    onClick = {
+                        if (plusEntitled) { files.importIcs(); dismiss() } else showPlusSheet = true
+                    },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Icon(Icons.Outlined.CalendarMonth, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("Import .ics calendar", style = TempoEmphasizedType.labelEmphasized, modifier = Modifier.weight(1f))
+                    if (!plusEntitled) PlusNameBadge(active = false, showWhenInactive = true, onClick = { showPlusSheet = true }, size = 20.dp)
+                    else Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                ExpressiveSegmentedRow(
+                    extraIdx,
+                    extraCount,
+                    onClick = {
+                        if (plusEntitled) { files.exportIcs(); dismiss() } else showPlusSheet = true
+                    },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Icon(Icons.Outlined.FileDownload, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text("Export .ics calendar", style = TempoEmphasizedType.labelEmphasized, modifier = Modifier.weight(1f))
+                    if (!plusEntitled) PlusNameBadge(active = false, showWhenInactive = true, onClick = { showPlusSheet = true }, size = 20.dp)
+                    else Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
+    }
+    if (showPlusSheet) {
+        TempoPlusUpgradeSheet(onDismiss = { showPlusSheet = false })
     }
     if (naming) AlertDialog(
         onDismissRequest = { naming = false },

@@ -10,7 +10,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -108,7 +111,7 @@ private fun Path.addQuadraticRoundedRect(shape: TempoRect, unit: Float): Boolean
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun TempoLaunchOverlay(enabled: Boolean = true) {
+fun TempoLaunchOverlay(enabled: Boolean = true, isPlus: Boolean = false) {
     if (!enabled) return
     var finished by rememberSaveable { mutableStateOf(false) }
     if (finished) return
@@ -128,9 +131,9 @@ fun TempoLaunchOverlay(enabled: Boolean = true) {
     val t = clamp01(brandTime.value)
     val e = exit.value
     val path = remember { Path() }
-    val backingColor = Color(0xFF142718)
-    val limeBar = Color(0xFFB7F397)
-    val tealCut = Color(0xFF79B89D)
+    val backingColor = if (isPlus) Color(0xFF2B1F00) else Color(0xFF142718)
+    val limeBar = if (isPlus) Color(0xFFFFE082) else Color(0xFFB7F397)
+    val tealCut = if (isPlus) Color(0xFF7BE495) else Color(0xFF79B89D)
 
     Box(
         modifier = Modifier
@@ -228,6 +231,14 @@ fun TempoLaunchOverlay(enabled: Boolean = true) {
                         color = limeBar,
                         modifier = Modifier.size(60.dp),
                     )
+                    if (isPlus) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = backingColor,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
                 }
             }
         }

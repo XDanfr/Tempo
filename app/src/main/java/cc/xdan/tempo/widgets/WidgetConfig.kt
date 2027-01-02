@@ -19,6 +19,8 @@ data class WidgetConfig(
     val showLocation: Boolean = true,
     val showFreePeriods: Boolean = true,
     val pauseAfterLastLesson: Boolean = false,
+    val friendsOnlyFree: Boolean = false,
+    val customSeedArgb: Long? = null,
 )
 
 internal object WidgetConfigStore {
@@ -43,6 +45,8 @@ internal object WidgetConfigStore {
         "location",
         "freePeriods",
         "doneForDay",
+        "friendsOnlyFree",
+        "customSeedArgb",
     )
 
     fun read(context: Context, id: Int): WidgetConfig {
@@ -62,6 +66,8 @@ internal object WidgetConfigStore {
         val showLocation = prefs.getBoolean("$id.location", true)
         val showFreePeriods = prefs.getBoolean("$id.freePeriods", true)
         val pauseAfterLastLesson = prefs.getBoolean("$id.doneForDay", false)
+        val friendsOnlyFree = prefs.getBoolean("$id.friendsOnlyFree", false)
+        val customSeedArgb = if (prefs.contains("$id.customSeedArgb")) prefs.getLong("$id.customSeedArgb", 0L).takeIf { it != 0L } else null
         return WidgetConfig(
             timetableId = timetableId,
             preset = preset,
@@ -70,6 +76,8 @@ internal object WidgetConfigStore {
             showLocation = showLocation,
             showFreePeriods = showFreePeriods,
             pauseAfterLastLesson = pauseAfterLastLesson,
+            friendsOnlyFree = friendsOnlyFree,
+            customSeedArgb = customSeedArgb,
         )
     }
 
@@ -82,6 +90,8 @@ internal object WidgetConfigStore {
             putBoolean("$id.location", config.showLocation)
             putBoolean("$id.freePeriods", config.showFreePeriods)
             putBoolean("$id.doneForDay", config.pauseAfterLastLesson)
+            putBoolean("$id.friendsOnlyFree", config.friendsOnlyFree)
+            if (config.customSeedArgb == null) remove("$id.customSeedArgb") else putLong("$id.customSeedArgb", config.customSeedArgb)
             legacyKeys.forEach { remove("$id.$it") }
         }.apply()
     }

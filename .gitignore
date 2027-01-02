@@ -21,3 +21,4 @@ tools/social-studio/out/
 
 # Separate private Tempo Plus plugin repository.
 /plus/
+web/dist-oss/

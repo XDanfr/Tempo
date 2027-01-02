@@ -13,6 +13,7 @@ enum class ExportAspectPreset(val width: Int?, val height: Int?) {
 enum class ExportLayoutStyle {
     LIST,
     GRID,
+    LANDSCAPE_GRID,
 }
 
 fun breakAccentArgb(kind: BreakKind): Long = when (kind) {

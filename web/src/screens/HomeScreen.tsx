@@ -21,7 +21,8 @@ import { argbToHex, breakAccentArgb, hexToArgb, subjectForeground } from "../des
 import { renderWeeklyRecapStoryCard } from "../export/socialCards";
 import { ShareCardModal } from "../components/ShareCardModal";
 import { localizedAchievementDetail, localizedAchievementTitle, localizedSessionWord, t as translate, useI18n } from "../i18n";
-import { useAccountStore } from "../state/accountStore";
+import { plusPlugin } from "../plus";
+import { isPlusEntitled, useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
 import {
   AddLocationIcon,
@@ -145,7 +146,9 @@ function formatDur(minutes: number): string {
 export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSession }: HomeScreenProps) {
   const { t } = useI18n();
   const { collection, update, select, setSelectedDate, setTimetableIsWeek, setShowTimetables, info, showError } = useTempoStore();
-  const { accountId, vaultKey } = useAccountStore();
+  const { accountId, vaultKey, accountStatus } = useAccountStore();
+  const entitled = isPlusEntitled(accountStatus);
+  const openAssignmentsCount = (timetable.assignments ?? []).filter((a) => !a.completed).length;
 
   const isReadOnly = readOnly ?? isReadOnlyTimetable(timetable);
   const ownEntry = useMemo(
@@ -324,20 +327,37 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
       {/* Date + Active Timetable Selector Subtitle */}
-      <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: -2 }}>
-        <span className="tempo-muted" style={{ fontSize: 13, fontWeight: 600 }}>
-          {formatShortHomeDate(todayIso)}
-        </span>
-        <span className="tempo-muted" style={{ fontSize: 13 }}>·</span>
-        <button
-          type="button"
-          className="tempo-text-action"
-          style={{ padding: "2px 4px", fontSize: 13 }}
-          onClick={() => setShowTimetables(true)}
-        >
-          <span>{timetable.name}</span>
-          <ExpandMoreIcon size={15} />
-        </button>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginTop: -2 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span className="tempo-muted" style={{ fontSize: 13, fontWeight: 600 }}>
+            {formatShortHomeDate(todayIso)}
+          </span>
+          <span className="tempo-muted" style={{ fontSize: 13 }}>·</span>
+          <button
+            type="button"
+            className="tempo-text-action"
+            style={{ padding: "2px 4px", fontSize: 13 }}
+            onClick={() => setShowTimetables(true)}
+          >
+            <span>{timetable.name}</span>
+            <ExpandMoreIcon size={15} />
+          </button>
+        </div>
+        {!isReadOnly && plusPlugin.isPluginInstalled && (
+          <button
+            type="button"
+            className={`tempo-choice-chip tempo-pressable ${!entitled ? "tempo-plus-gated-chip" : ""}`}
+            style={{ height: 32, padding: "0 12px", fontSize: 12.5, fontWeight: 700 }}
+            onClick={() => window.dispatchEvent(new CustomEvent("tempo:open-assignments"))}
+          >
+            <CheckIcon size={14} />
+            <span>
+              Assignments
+              {entitled && openAssignmentsCount > 0 ? ` · ${openAssignmentsCount}` : ""}
+            </span>
+            {!entitled && <span className="tempo-plus-inline-pip" aria-hidden="true">+</span>}
+          </button>
+        )}
       </div>
 
       {isReadOnly && (

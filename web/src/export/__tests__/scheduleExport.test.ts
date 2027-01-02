@@ -227,4 +227,38 @@ describe("export/scheduleExport", () => {
       expect(colourContrast(bg, fg)).toBeGreaterThanOrEqual(4.5);
     }
   });
+
+  it("renders 1920x1080 LANDSCAPE_GRID with holiday export palette and legend", () => {
+    const { ctx, fillTexts } = buildMockCtx();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx);
+
+    const table = createSampleTimetable(true);
+    const plan = scheduleImagePlan(table, "2026-10-26", true, 1920, {
+      timetableName: true,
+      subjectNames: true,
+      locations: true,
+      notes: false,
+    });
+
+    const res = renderScheduleCanvas(plan, {
+      aspect: "AUTO",
+      layout: "LANDSCAPE_GRID",
+      preset: "FOREST",
+      paletteId: "HALLOWEEN",
+      dark: true,
+      showTitle: true,
+      showFooter: true,
+      subtitle: "Week of 26 Oct",
+      emptyDayLabel: "Nothing scheduled",
+      moreLabel: (n) => `+${n} more`,
+      showLegend: true,
+    });
+
+    expect(res.width).toBe(1920);
+    expect(res.height).toBe(1080);
+    expect(res.canvas.width).toBe(1920);
+    expect(res.canvas.height).toBe(1080);
+    expect(fillTexts).toContain("Key");
+    expect(fillTexts).toContain("Tempo");
+  });
 });

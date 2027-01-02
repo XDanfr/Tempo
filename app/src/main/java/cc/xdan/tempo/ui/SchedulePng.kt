@@ -3,6 +3,7 @@ package cc.xdan.tempo.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.text.Layout
@@ -11,6 +12,9 @@ import android.text.TextPaint
 import androidx.core.graphics.ColorUtils
 import cc.xdan.tempo.R
 import cc.xdan.tempo.design.presetColorScheme
+import cc.xdan.tempo.design.seasonalColorScheme
+import cc.xdan.tempo.design.seedColorScheme
+import cc.xdan.tempo.model.SeasonalTheme
 import cc.xdan.tempo.i18n.weekdayNameRes
 import cc.xdan.tempo.model.ThemePreset
 import cc.xdan.tempo.model.displayDate
@@ -41,12 +45,35 @@ fun renderSchedulePng(
  * Fixed-aspect presets (`POST_4_5`, `SQUARE_1_1`, `STORY_9_16`) never throw height-overflow errors;
  * they adapt spacing/typography within readable bounds and cleanly truncate with a `+N more` pill.
  */
+/**
+ * Curated Tempo Plus export palettes for PNG schedule exports.
+ */
+enum class PlusExportPalette(val label: String) {
+    HALLOWEEN("Halloween"),
+    CHRISTMAS("Christmas"),
+    ST_PATRICKS("St. Patrick's"),
+    EASTER("Easter"),
+    MIDNIGHT_GOLD("Midnight Gold"),
+}
+
+fun plusExportPalette(choice: PlusExportPalette, dark: Boolean): ImagePalette = when (choice) {
+    PlusExportPalette.HALLOWEEN -> imagePalette(seasonalColorScheme(SeasonalTheme.HALLOWEEN, dark)!!)
+    PlusExportPalette.CHRISTMAS -> imagePalette(seasonalColorScheme(SeasonalTheme.CHRISTMAS, dark)!!)
+    PlusExportPalette.ST_PATRICKS -> imagePalette(seasonalColorScheme(SeasonalTheme.ST_PATRICKS, dark)!!)
+    PlusExportPalette.EASTER -> imagePalette(seasonalColorScheme(SeasonalTheme.EASTER, dark)!!)
+    PlusExportPalette.MIDNIGHT_GOLD -> imagePalette(seedColorScheme(0xFFFFCA28L, dark = true))
+}
+
 fun renderSchedulePngWithMetadata(
     context: Context,
     plan: ScheduleImagePlan,
     palette: ImagePalette = imagePalette(presetColorScheme(ThemePreset.FOREST, false)),
 ): ScheduleRenderResult {
-    val useGrid = plan.days.size > 1 && (plan.layoutStyle == ExportLayoutStyle.GRID || plan.aspectPreset != ExportAspectPreset.AUTO)
+    val useGrid = plan.days.size > 1 && (
+        plan.layoutStyle == ExportLayoutStyle.GRID ||
+            plan.layoutStyle == ExportLayoutStyle.LANDSCAPE_GRID ||
+            plan.aspectPreset != ExportAspectPreset.AUTO
+        )
     if (useGrid) {
         return renderScheduleGridPng(context, plan, palette)
     }
@@ -554,22 +581,25 @@ private fun renderScheduleGridPng(
     plan: ScheduleImagePlan,
     palette: ImagePalette,
 ): ScheduleRenderResult {
-    val width = plan.aspectPreset.width ?: plan.width
-    val fixedHeight = plan.aspectPreset.height
-    val scale = width / 1080f
+    val isLandscape = plan.layoutStyle == ExportLayoutStyle.LANDSCAPE_GRID
+    val width = if (isLandscape) 1920 else (plan.aspectPreset.width ?: plan.width)
+    val fixedHeight = if (isLandscape) 1080 else plan.aspectPreset.height
+    val scale = if (isLandscape) 0.92f else (width / 1080f)
     val typography = loadExportTypography(context)
     val locale = context.resources.configuration.locales[0]
 
-    val horizontalMargin = (if (plan.aspectPreset == ExportAspectPreset.AUTO) 40f else 52f) * scale
-    val topMargin = when (plan.aspectPreset) {
-        ExportAspectPreset.STORY_9_16 -> 200f * scale
-        ExportAspectPreset.POST_4_5, ExportAspectPreset.SQUARE_1_1 -> 56f * scale
-        ExportAspectPreset.AUTO -> 44f * scale
+    val horizontalMargin = (if (isLandscape) 56f else if (plan.aspectPreset == ExportAspectPreset.AUTO) 40f else 52f) * scale
+    val topMargin = when {
+        isLandscape -> 42f * scale
+        plan.aspectPreset == ExportAspectPreset.STORY_9_16 -> 200f * scale
+        plan.aspectPreset == ExportAspectPreset.POST_4_5 || plan.aspectPreset == ExportAspectPreset.SQUARE_1_1 -> 56f * scale
+        else -> 44f * scale
     }
-    val bottomMargin = when (plan.aspectPreset) {
-        ExportAspectPreset.STORY_9_16 -> 220f * scale
-        ExportAspectPreset.POST_4_5, ExportAspectPreset.SQUARE_1_1 -> 48f * scale
-        ExportAspectPreset.AUTO -> 44f * scale
+    val bottomMargin = when {
+        isLandscape -> 40f * scale
+        plan.aspectPreset == ExportAspectPreset.STORY_9_16 -> 220f * scale
+        plan.aspectPreset == ExportAspectPreset.POST_4_5 || plan.aspectPreset == ExportAspectPreset.SQUARE_1_1 -> 48f * scale
+        else -> 44f * scale
     }
     val footerHeight = if (plan.showFooter) 64f * scale else 0f
     val footerGap = if (plan.showFooter) 18f * scale else 0f
@@ -732,10 +762,13 @@ private fun renderScheduleGridPng(
         canvas.drawText("${day.date.dayOfMonth}", cx, y + 40f * scale, dayDatePaint)
     }
 
-    // Hour lines & time labels
+    // Hour lines & time labels (dotted guides for crisp landscape time-grid)
     val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ColorUtils.setAlphaComponent(palette.outlineVariant, 95)
-        strokeWidth = (1f * scale).coerceAtLeast(1f)
+        color = ColorUtils.setAlphaComponent(palette.outlineVariant, if (isLandscape) 130 else 95)
+        strokeWidth = (if (isLandscape) 1.6f * scale else 1f * scale).coerceAtLeast(1f)
+        if (isLandscape) {
+            pathEffect = DashPathEffect(floatArrayOf(6f * scale, 8f * scale), 0f)
+        }
     }
     val timePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = 16f * scale

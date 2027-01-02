@@ -14,10 +14,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cc.xdan.tempo.plus.AccountStatusStore
+import cc.xdan.tempo.plus.PlusRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
@@ -59,6 +63,10 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
     var showIcons by rememberSaveable { mutableStateOf(true) }
     var preset by rememberSaveable { mutableStateOf(table.appearance.selectedPreset) }
     var mode by rememberSaveable { mutableStateOf(ThemeMode.SYSTEM) }
+    var plusPaletteChoice by rememberSaveable { mutableStateOf<PlusExportPalette?>(null) }
+    var showPlusSheet by rememberSaveable { mutableStateOf(false) }
+    val plusEntitled by AccountStatusStore.isPlusEntitled.collectAsStateWithLifecycle()
+    val pluginInstalled = PlusRegistry.plugin.isPluginInstalled
     val appearance = table.appearance.copy(preset = preset, mode = mode, dynamicColour = false)
     val dark = when (mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -68,7 +76,11 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
     val scheme = if (preset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else presetColorScheme(preset, dark)
-    val palette = imagePalette(scheme)
+    val palette = if (plusEntitled && plusPaletteChoice != null) {
+        plusExportPalette(plusPaletteChoice!!, dark)
+    } else {
+        imagePalette(scheme)
+    }
     var busy by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Bitmap?>(null) }
@@ -154,14 +166,29 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
         if (week) {
             val listLabel = stringResource(R.string.png_layout_list)
             val gridLabel = stringResource(R.string.png_layout_grid)
+            val layoutOptions = if (pluginInstalled) {
+                listOf(ExportLayoutStyle.GRID, ExportLayoutStyle.LIST, ExportLayoutStyle.LANDSCAPE_GRID)
+            } else {
+                listOf(ExportLayoutStyle.GRID, ExportLayoutStyle.LIST)
+            }
             ExpressiveConnectedGroup(
-                options = listOf(ExportLayoutStyle.GRID, ExportLayoutStyle.LIST),
+                options = layoutOptions,
                 selectedOption = layoutStyle,
                 onSelect = { nextLayout ->
-                    layoutTouched = true
-                    layoutStyle = nextLayout
+                    if (nextLayout == ExportLayoutStyle.LANDSCAPE_GRID && !plusEntitled) {
+                        showPlusSheet = true
+                    } else {
+                        layoutTouched = true
+                        layoutStyle = nextLayout
+                    }
                 },
-                label = { if (it == ExportLayoutStyle.GRID) gridLabel else listLabel },
+                label = {
+                    when (it) {
+                        ExportLayoutStyle.GRID -> gridLabel
+                        ExportLayoutStyle.LANDSCAPE_GRID -> if (plusEntitled) "Landscape" else "Landscape +"
+                        ExportLayoutStyle.LIST -> listLabel
+                    }
+                },
                 minHeight = 42.dp,
             )
         }
@@ -216,7 +243,47 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
         }
 
         Text(stringResource(R.string.png_image_theme), style = TempoEmphasizedType.titleEmphasized)
-        ThemeSelector(appearance) { preset = it.selectedPreset; mode = it.mode }
+        ThemeSelector(appearance) {
+            plusPaletteChoice = null
+            preset = it.selectedPreset
+            mode = it.mode
+        }
+        if (pluginInstalled) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "Plus export palettes",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!plusEntitled) {
+                        PlusNameBadge(active = false, showWhenInactive = true, onClick = { showPlusSheet = true }, size = 18.dp)
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PlusExportPalette.entries.forEach { choice ->
+                        val picked = plusEntitled && plusPaletteChoice == choice
+                        FilterChip(
+                            selected = picked,
+                            onClick = {
+                                if (!plusEntitled) showPlusSheet = true
+                                else plusPaletteChoice = if (picked) null else choice
+                            },
+                            label = { Text(choice.label) },
+                            leadingIcon = if (!plusEntitled) {
+                                { Icon(Icons.Outlined.Lock, null, Modifier.size(14.dp)) }
+                            } else null,
+                        )
+                    }
+                }
+            }
+        }
 
         Text(stringResource(R.string.png_include_in_image), style = TempoEmphasizedType.titleEmphasized)
         val toggles = listOf(
@@ -326,6 +393,9 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                 Text(if (sharing) stringResource(R.string.png_sharing) else stringResource(R.string.png_share), style = TempoEmphasizedType.labelEmphasized)
             }
         }
+    }
+    if (showPlusSheet) {
+        TempoPlusUpgradeSheet(onDismiss = { showPlusSheet = false })
     }
 }
 

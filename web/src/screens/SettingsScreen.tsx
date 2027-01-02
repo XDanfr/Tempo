@@ -9,6 +9,7 @@ import {
   ExpressiveFeel,
   isReadOnlyTimetable,
   minuteLabel,
+  normalizeSeasonalTheme,
   parseMinute,
   ProgressMode,
   PURPOSE_META,
@@ -19,6 +20,7 @@ import {
   TimetablePurpose,
   todayIsoLocal,
 } from "../core/model";
+import { downloadIcsFile, importIcsToTimetable } from "../core/ics";
 import { PeriodPlanner } from "../core/schedule";
 import { LATEST_VERSION } from "../core/releases";
 import { argbToHex, hexToArgb, presetColorScheme, seedColorScheme } from "../design/theme";
@@ -29,7 +31,7 @@ import { useInstallPrompt } from "../state/installPrompt";
 import { useTempoStore } from "../state/store";
 import { SegmentedChoiceGroup, TempoSwitch, TempoSwitchRow, ToggleChip } from "../components/AccessibleControls";
 import { useSeasonalTouches } from "../components/SeasonalSnow";
-import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, EyeIcon, FlameIcon, InstallAppIcon, NewReleasesIcon, PaletteIcon } from "../components/Icons";
+import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, EyeIcon, FlameIcon, InstallAppIcon, NewReleasesIcon, PaletteIcon, TempoPlusEmblem } from "../components/Icons";
 import { PlusNameBadge } from "../components/TempoBadges";
 import { registerEscapeHandler, unregisterEscapeHandler } from "../components/modalStack";
 
@@ -76,11 +78,11 @@ const MODE_KEYS: Record<ThemeMode, TranslationKey> = {
 };
 
 const SEASONAL_OPTIONS: Array<{ id: SeasonalTheme; label: string; dot: string }> = [
-  { id: "AUTO", label: "Auto", dot: "conic-gradient(#8fd3ff, #ff9ec7, #ffd166, #ff8a3d, #8fd3ff)" },
-  { id: "WINTER", label: "Winter", dot: "#8fd3ff" },
-  { id: "HALLOWEEN", label: "Halloween", dot: "#ff8a3d" },
-  { id: "BLOSSOM", label: "Blossom", dot: "#ff9ec7" },
-  { id: "SOLSTICE", label: "Solstice", dot: "#ffd166" },
+  { id: "AUTO", label: "Auto", dot: "conic-gradient(#7bcbff, #c9a7ff, #1ec96b, #ff6d1a, #7bcbff)" },
+  { id: "CHRISTMAS", label: "Christmas", dot: "#7bcbff" },
+  { id: "HALLOWEEN", label: "Halloween", dot: "#ff6d1a" },
+  { id: "EASTER", label: "Easter", dot: "#c9a7ff" },
+  { id: "ST_PATRICKS", label: "St. Patrick's", dot: "#1ec96b" },
 ];
 
 const PURPOSE_KEYS: Record<TimetablePurpose, TranslationKey> = {
@@ -127,6 +129,9 @@ export function SettingsScreen({
     setOwnAppearance,
     setProgress,
     setAchievements,
+    importTimetable,
+    info,
+    showError,
   } = useTempoStore();
   const { canInstall, isInstalled, promptInstall } = useInstallPrompt();
   const { accountId, accountStatus, refreshAccountStatus, setShowPlusBadge, openPlusOnboarding } = useAccountStore();
@@ -440,7 +445,7 @@ export function SettingsScreen({
               </div>
               <div className="tempo-seasonal-chip-row">
                 {SEASONAL_OPTIONS.map((opt) => {
-                  const selected = (appearance.seasonalTheme ?? "AUTO") === opt.id;
+                  const selected = normalizeSeasonalTheme(appearance.seasonalTheme) === opt.id;
                   return (
                     <button
                       key={opt.id}
@@ -471,7 +476,7 @@ export function SettingsScreen({
                 })}
               </div>
               <span className="tempo-muted" style={{ fontSize: 11.5 }}>
-                Auto applies Halloween orange in October and Winter snow in December. Plus unlocks any season anytime.
+                Auto applies Halloween in October, Christmas in December, St. Patrick&apos;s (Mar 14–18), and Easter (Mar 19–Apr 25). Plus unlocks any holiday anytime.
               </span>
             </div>
           )}
@@ -1089,6 +1094,92 @@ export function SettingsScreen({
               </div>
               <span>→</span>
             </button>
+            {plusPlugin.isPluginInstalled && (
+              <>
+                <button
+                  type="button"
+                  className="tempo-settings-row"
+                  onClick={() => window.dispatchEvent(new CustomEvent("tempo:open-assignments"))}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                    <CheckIcon size={19} />
+                    <div>
+                      <div style={{ fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <span>Assignments</span>
+                        {!entitled && <span className="tempo-plus-inline-pip" aria-hidden="true">+</span>}
+                      </div>
+                      <div className="tempo-muted" style={{ fontSize: 13 }}>
+                        {(timetable.assignments ?? []).filter((a) => !a.completed).length} upcoming homework items
+                      </div>
+                    </div>
+                  </div>
+                  <span>→</span>
+                </button>
+                <div className="tempo-settings-row" style={{ cursor: "default", flexWrap: "wrap", gap: 8 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 12, flex: "1 1 180px" }}>
+                    <CalendarIcon size={19} />
+                    <div>
+                      <div style={{ fontWeight: 700, display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <span>Calendar (.ics) sync</span>
+                        {!entitled && <span className="tempo-plus-inline-pip" aria-hidden="true">+</span>}
+                      </div>
+                      <div className="tempo-muted" style={{ fontSize: 13 }}>
+                        Export or import RFC 5545 calendars
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="tempo-choice-chip"
+                      onClick={() => {
+                        if (!entitled) {
+                          setPlusModalOpen(true);
+                          return;
+                        }
+                        const input = document.createElement("input");
+                        input.type = "file";
+                        input.accept = ".ics,text/calendar";
+                        input.onchange = async () => {
+                          const file = input.files?.[0];
+                          if (!file) return;
+                          try {
+                            const text = await file.text();
+                            const baseName = file.name.replace(/\.ics$/i, "").trim() || "Imported calendar";
+                            const parsed = importIcsToTimetable(text, baseName);
+                            if (parsed.sessions.length === 0 && (parsed.assignments?.length ?? 0) === 0) {
+                              showError("No events found in this .ics calendar file.");
+                              return;
+                            }
+                            await importTimetable(parsed, null);
+                            info(`Imported ${parsed.name}`);
+                          } catch (e) {
+                            showError(e instanceof Error ? e.message : "Could not parse .ics file.");
+                          }
+                        };
+                        input.click();
+                      }}
+                    >
+                      Import
+                    </button>
+                    <button
+                      type="button"
+                      className="tempo-choice-chip"
+                      onClick={() => {
+                        if (!entitled) {
+                          setPlusModalOpen(true);
+                          return;
+                        }
+                        downloadIcsFile(timetable);
+                        info(`Exported ${timetable.name}.ics`);
+                      }}
+                    >
+                      Export
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -1102,16 +1193,19 @@ export function SettingsScreen({
         >
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <PlusNameBadge
-                active={entitled || plusPlugin.isPluginInstalled}
-                size={38}
+              <button
+                type="button"
                 onClick={() => setPlusModalOpen(true)}
-              />
+                aria-label="Tempo Plus"
+                style={{ border: 0, background: "transparent", padding: 0, cursor: "pointer", display: "inline-flex" }}
+              >
+                <TempoPlusEmblem size={40} variant={entitled ? "gold" : "platinum"} />
+              </button>
               <div>
                 <h2 style={{ margin: 0, fontSize: 17 }}>Tempo Plus</h2>
                 <div className={plusPlugin.isPluginInstalled ? "tempo-plus-vibrant-sub" : "tempo-muted"} style={{ fontSize: 12 }}>
                   {entitled
-                    ? `Active${accountStatus?.plus.seq != null ? ` · #${accountStatus.plus.seq}` : ""}`
+                    ? `Active${accountStatus?.plus.seq != null ? ` · #${accountStatus.plus.seq}${accountStatus.plus.seq >= 0 && accountStatus.plus.seq <= 10 ? " · Early Supporter" : ""}` : ""}`
                     : plusPlugin.isPluginInstalled
                       ? "$5 one-time on GitHub Sponsors · Web & Android"
                       : "Available on Google Play and Tempo Web"}
@@ -1192,7 +1286,7 @@ export function SettingsScreen({
           ) : (
             <p className={plusPlugin.isPluginInstalled ? "tempo-plus-vibrant-sub" : "tempo-muted"} style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45 }}>
               {plusPlugin.isPluginInstalled
-                ? "Custom HEX, profile palettes & shapes, and seasonal themes. Expressive stays 100% free."
+                ? "Custom HEX, profile palettes & shapes, holiday themes, assignments, .ics sync & extra exports."
                 : "Plus extras aren't bundled in this open-source build. All core features remain free."}
             </p>
           )}

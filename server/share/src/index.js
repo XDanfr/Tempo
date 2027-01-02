@@ -618,32 +618,54 @@ function isDevEntitlementAllowed(env, request) {
 
 async function grantPlusEntitlement(env, accountId, source, orderRef = null) {
   const now = Date.now();
+  const handleRow = await env.DB.prepare(
+    "SELECT handle FROM handles WHERE account_id = ?"
+  ).bind(accountId).first();
+  const isAdmin = typeof handleRow?.handle === "string" && handleRow.handle.toLowerCase() === adminHandle(env);
+
   let row = null;
-  for (let attempt = 0; attempt < 6; attempt++) {
-    try {
-      row = await env.DB.prepare(
-        `INSERT INTO entitlements (account_id, plus_active, plus_source, plus_granted_at, plus_order_ref, plus_seq, show_plus_badge)
-         VALUES (
-           ?, 1, ?, ?, ?,
-           COALESCE((SELECT plus_seq FROM entitlements WHERE account_id = ?), (SELECT COALESCE(MAX(plus_seq), 0) + 1 FROM entitlements)),
-           1
-         )
-         ON CONFLICT(account_id) DO UPDATE SET
-           plus_active = 1,
-           plus_source = excluded.plus_source,
-           plus_granted_at = CASE WHEN entitlements.plus_active = 1 AND entitlements.plus_granted_at IS NOT NULL THEN entitlements.plus_granted_at ELSE excluded.plus_granted_at END,
-           plus_order_ref = COALESCE(excluded.plus_order_ref, entitlements.plus_order_ref),
-           plus_seq = COALESCE(entitlements.plus_seq, excluded.plus_seq)
-         RETURNING plus_active, plus_source, plus_granted_at, plus_order_ref, plus_seq, show_plus_badge`
-      ).bind(accountId, source, now, orderRef, accountId).first();
-      break;
-    } catch (e) {
-      const msg = String(e?.message || "");
-      const isSeqCollision = isUniqueConstraintError(e) && msg.includes("plus_seq");
-      if (!isSeqCollision || attempt === 5) throw e;
+  if (isAdmin) {
+    row = await env.DB.prepare(
+      `INSERT INTO entitlements (account_id, plus_active, plus_source, plus_granted_at, plus_order_ref, plus_seq, show_plus_badge)
+       VALUES (?, 1, ?, ?, ?, 0, 1)
+       ON CONFLICT(account_id) DO UPDATE SET
+         plus_active = 1,
+         plus_source = excluded.plus_source,
+         plus_granted_at = CASE WHEN entitlements.plus_active = 1 AND entitlements.plus_granted_at IS NOT NULL THEN entitlements.plus_granted_at ELSE excluded.plus_granted_at END,
+         plus_order_ref = COALESCE(excluded.plus_order_ref, entitlements.plus_order_ref),
+         plus_seq = 0
+       RETURNING plus_active, plus_source, plus_granted_at, plus_order_ref, plus_seq, show_plus_badge`
+    ).bind(accountId, source, now, orderRef).first();
+  } else {
+    for (let attempt = 0; attempt < 6; attempt++) {
+      try {
+        row = await env.DB.prepare(
+          `INSERT INTO entitlements (account_id, plus_active, plus_source, plus_granted_at, plus_order_ref, plus_seq, show_plus_badge)
+           VALUES (
+             ?, 1, ?, ?, ?,
+             COALESCE(
+               (SELECT plus_seq FROM entitlements WHERE account_id = ?),
+               (SELECT COALESCE(MAX(CASE WHEN plus_seq > 0 THEN plus_seq ELSE 0 END), 0) + 1 FROM entitlements)
+             ),
+             1
+           )
+           ON CONFLICT(account_id) DO UPDATE SET
+             plus_active = 1,
+             plus_source = excluded.plus_source,
+             plus_granted_at = CASE WHEN entitlements.plus_active = 1 AND entitlements.plus_granted_at IS NOT NULL THEN entitlements.plus_granted_at ELSE excluded.plus_granted_at END,
+             plus_order_ref = COALESCE(excluded.plus_order_ref, entitlements.plus_order_ref),
+             plus_seq = COALESCE(entitlements.plus_seq, excluded.plus_seq)
+           RETURNING plus_active, plus_source, plus_granted_at, plus_order_ref, plus_seq, show_plus_badge`
+        ).bind(accountId, source, now, orderRef, accountId).first();
+        break;
+      } catch (e) {
+        const msg = String(e?.message || "");
+        const isSeqCollision = isUniqueConstraintError(e) && msg.includes("plus_seq");
+        if (!isSeqCollision || attempt === 5) throw e;
+      }
     }
   }
-  if (row && row.plus_seq != null && row.plus_seq <= EARLY_SUPPORTER_LIMIT) {
+  if (isAdmin || (row && row.plus_seq != null && row.plus_seq >= 1 && row.plus_seq <= EARLY_SUPPORTER_LIMIT)) {
     await env.DB.prepare(
       "INSERT OR IGNORE INTO account_badges (account_id, badge_id, granted_at, granted_by) VALUES (?, 'early_supporter', ?, 'system')"
     ).bind(accountId, now).run();

@@ -13,13 +13,20 @@ import cc.xdan.tempo.R
 import cc.xdan.tempo.TempoState
 import cc.xdan.tempo.TempoViewModel
 
-data class TimetableFileActions(val import: () -> Unit, val export: () -> Unit)
+data class TimetableFileActions(
+    val import: () -> Unit,
+    val export: () -> Unit,
+    val importIcs: () -> Unit = {},
+    val exportIcs: () -> Unit = {},
+)
 
 @Composable
 fun timetableFileActions(model: TempoViewModel, state: TempoState): TimetableFileActions {
     val resolver = LocalContext.current.contentResolver
     val open = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { model.readImport(resolver, it) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { model.writeExport(resolver, it) }
+    val openIcs = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { model.readIcsImport(resolver, it) }
+    val saveIcs = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/calendar")) { model.writeIcsExport(resolver, it) }
     state.importPreview?.let { preview ->
         val timetable = preview.timetable
         val target = state.collection?.timetables?.firstOrNull { it.id == preview.targetId }?.timetable
@@ -46,5 +53,7 @@ fun timetableFileActions(model: TempoViewModel, state: TempoState): TimetableFil
     return TimetableFileActions(
         import = { if (!state.fileBusy) { model.beginImport(); open.launch(arrayOf("application/json", "application/octet-stream", "text/plain")) } },
         export = { if (!state.fileBusy) model.beginExport()?.let(save::launch) },
+        importIcs = { if (!state.fileBusy) { model.beginImport(); openIcs.launch(arrayOf("text/calendar", "application/octet-stream", "text/plain")) } },
+        exportIcs = { if (!state.fileBusy) model.beginIcsExport()?.let(saveIcs::launch) },
     )
 }

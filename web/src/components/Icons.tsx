@@ -6,6 +6,64 @@ interface IconProps {
   filled?: boolean;
 }
 
+/**
+ * Signature Tempo Plus emblem linked directly to Tempo's 3-bar rhythm icon:
+ * the bottom-right dot transforms into an unmistakable sculpted "+" mark.
+ * Supports brushed "gold" and "platinum" finishes.
+ */
+export function TempoPlusEmblem({
+  size = 44,
+  variant = "gold",
+  className,
+}: {
+  size?: number;
+  variant?: "gold" | "platinum";
+  className?: string;
+}) {
+  const isPlatinum = variant === "platinum";
+  const bg = isPlatinum ? "#181C24" : "#241B07";
+  const rim = isPlatinum ? "#C7D2E8" : "#E6B84C";
+  const bar = isPlatinum ? "#E7ECF6" : "#F8D570";
+  const barSoft = isPlatinum ? "#C9B6FF" : "#8CF2B5";
+  const plusColor = isPlatinum ? "#8CF2B5" : "#FFE89A";
+  const shapeRadius = 24;
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 108 108"
+      className={className}
+      role="img"
+      aria-label="Tempo Plus emblem"
+      style={{ display: "block", flexShrink: 0 }}
+    >
+      <rect
+        x="1.5"
+        y="1.5"
+        width="105"
+        height="105"
+        rx={shapeRadius}
+        ry={shapeRadius}
+        fill={bg}
+        stroke={rim}
+        strokeWidth="3"
+      />
+      {/* Left tall bar */}
+      <path fill={bar} d="M35 28h4q5 0 5 5v42q0 5-5 5h-4q-5 0-5-5V33q0-5 5-5Z" />
+      {/* Middle split bars */}
+      <path fill={bar} d="M52 28h4q5 0 5 5v12q0 5-5 5h-4q-5 0-5-5V33q0-5 5-5Z" />
+      <path fill={barSoft} d="M52 55h4q5 0 5 5v15q0 5-5 5h-4q-5 0-5-5V60q0-5 5-5Z" />
+      {/* Right upper bar */}
+      <path fill={bar} d="M69 28h4q5 0 5 5v22q0 5-5 5h-4q-5 0-5-5V33q0-5 5-5Z" />
+      {/* Bottom-right dot transformed into a crisp sculpted "+" */}
+      <path
+        fill={plusColor}
+        d="M71 62.5a3.5 3.5 0 0 1 3.5 3.5v4h4a3.5 3.5 0 1 1 0 7h-4v4a3.5 3.5 0 1 1-7 0v-4h-4a3.5 3.5 0 1 1 0-7h4v-4a3.5 3.5 0 0 1 3.5-3.5Z"
+      />
+    </svg>
+  );
+}
+
 export function HomeIcon({ size = 22, filled = false }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth={filled ? 0 : 1.9} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

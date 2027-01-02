@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cc.xdan.tempo.model.*
+import java.time.LocalDate
 
 val LocalExpressiveFeel = compositionLocalOf { ExpressiveFeel.EXPRESSIVE }
 val LocalIsDarkTheme = compositionLocalOf { false }
@@ -82,23 +83,180 @@ object TempoShapes {
 /**
  * Returns the ARGB seed colour for a given [SeasonalTheme], or `null` for [SeasonalTheme.AUTO].
  */
-fun seasonalSeedArgb(season: SeasonalTheme): Long? = when (season) {
-    SeasonalTheme.WINTER -> 0xFF8FD3FFL
-    SeasonalTheme.HALLOWEEN -> 0xFFFF8A3DL
-    SeasonalTheme.BLOSSOM -> 0xFFFF9EC7L
-    SeasonalTheme.SOLSTICE -> 0xFFFFD166L
-    SeasonalTheme.AUTO -> null
+fun seasonalSeedArgb(season: SeasonalTheme): Long? = when (season.normalized()) {
+    SeasonalTheme.CHRISTMAS -> 0xFF7BCBFFL
+    SeasonalTheme.HALLOWEEN -> 0xFFFF6D1AL
+    SeasonalTheme.EASTER -> 0xFFC9A7FFL
+    SeasonalTheme.ST_PATRICKS -> 0xFF1EC96BL
+    else -> null
 }
 
 /**
- * Maps a calendar month (1..12) to its corresponding seasonal theme accent.
+ * Maps a calendar date to its special holiday theme window:
+ * - October -> Halloween
+ * - December -> Christmas
+ * - March 14–18 -> St. Patrick's Day
+ * - March 19–April 25 -> Easter
+ */
+fun activeCalendarSeason(date: LocalDate): SeasonalTheme? = when (date.monthValue) {
+    10 -> SeasonalTheme.HALLOWEEN
+    12 -> SeasonalTheme.CHRISTMAS
+    3 -> when (date.dayOfMonth) {
+        in 14..18 -> SeasonalTheme.ST_PATRICKS
+        in 19..31 -> SeasonalTheme.EASTER
+        else -> null
+    }
+    4 -> if (date.dayOfMonth in 1..25) SeasonalTheme.EASTER else null
+    else -> null
+}
+
+/**
+ * Month-only overload kept for backward compatibility.
  */
 fun activeCalendarSeason(month: Int): SeasonalTheme? = when (month) {
-    12 -> SeasonalTheme.WINTER
+    12 -> SeasonalTheme.CHRISTMAS
     10 -> SeasonalTheme.HALLOWEEN
-    in 3..5 -> SeasonalTheme.BLOSSOM
-    in 6..8 -> SeasonalTheme.SOLSTICE
+    3, 4 -> SeasonalTheme.EASTER
     else -> null
+}
+
+/**
+ * Builds a distinctive, contrast-safe M3 Expressive [ColorScheme] for special holiday seasons.
+ */
+fun seasonalColorScheme(season: SeasonalTheme, dark: Boolean): ColorScheme? = when (season.normalized()) {
+    SeasonalTheme.HALLOWEEN -> {
+        val pumpkin = Color(0xFFFF6D1A)
+        val pumpkinLight = Color(0xFFFF8F40)
+        val pumpkinSoft = Color(0xFFFFB07A)
+        val deepInk = Color(0xFF281204)
+        val midnight = Color(0xFF1B0E07)
+        val base = if (dark) darkColorScheme() else lightColorScheme()
+        if (dark) {
+            base.copy(
+                primary = pumpkinLight,
+                onPrimary = Color(0xFF2B1100),
+                primaryContainer = Color(0xFF4D2105),
+                onPrimaryContainer = Color(0xFFFFCFB0),
+                secondary = pumpkinSoft,
+                onSecondary = Color(0xFF311603),
+                secondaryContainer = Color(0xFF391C0B),
+                onSecondaryContainer = Color(0xFFFFDEC4),
+                tertiary = Color(0xFFFFD166),
+                onTertiary = Color(0xFF2C1E00),
+                tertiaryContainer = Color(0xFF473100),
+                onTertiaryContainer = Color(0xFFFFE6A3),
+                inversePrimary = Color(0xFFA83E00),
+                surfaceTint = pumpkinLight,
+                background = midnight,
+                onBackground = Color(0xFFFFEFE6),
+                surface = midnight,
+                onSurface = Color(0xFFFFEFE6),
+                surfaceVariant = Color(0xFF371E12),
+                onSurfaceVariant = Color(0xFFE5BEA6),
+                outline = Color(0xFFB37855),
+                outlineVariant = Color(0xFF54301D),
+                inverseSurface = Color(0xFFFFEFE6),
+                inverseOnSurface = Color(0xFF2B150A),
+                surfaceBright = Color(0xFF3E2214),
+                surfaceDim = Color(0xFF140A05),
+                surfaceContainerLowest = Color(0xFF120904),
+                surfaceContainerLow = Color(0xFF221209),
+                surfaceContainer = Color(0xFF29160C),
+                surfaceContainerHigh = Color(0xFF321B0F),
+                surfaceContainerHighest = Color(0xFF3D2113),
+                primaryFixed = pumpkinSoft,
+                primaryFixedDim = pumpkinLight,
+                onPrimaryFixed = deepInk,
+                onPrimaryFixedVariant = Color(0xFF6B2800),
+                secondaryFixed = Color(0xFFFFDEC4),
+                secondaryFixedDim = pumpkinSoft,
+                onSecondaryFixed = deepInk,
+                onSecondaryFixedVariant = Color(0xFF5C2B10),
+                tertiaryFixed = Color(0xFFFFE6A3),
+                tertiaryFixedDim = Color(0xFFFFD166),
+                onTertiaryFixed = Color(0xFF261900),
+                onTertiaryFixedVariant = Color(0xFF573B00),
+            )
+        } else {
+            base.copy(
+                primary = Color(0xFFB84600),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFFFDFC7),
+                onPrimaryContainer = Color(0xFF3B1500),
+                secondary = Color(0xFF8C4A1E),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFFFE8D6),
+                onSecondaryContainer = Color(0xFF361705),
+                tertiary = Color(0xFF7A5900),
+                onTertiary = Color.White,
+                tertiaryContainer = Color(0xFFFFEAB0),
+                onTertiaryContainer = Color(0xFF291B00),
+                inversePrimary = pumpkin,
+                surfaceTint = Color(0xFFB84600),
+                background = Color(0xFFFFF8F3),
+                onBackground = Color(0xFF271307),
+                surface = Color(0xFFFFF8F3),
+                onSurface = Color(0xFF271307),
+                surfaceVariant = Color(0xFFF6E2D5),
+                onSurfaceVariant = Color(0xFF5A3722),
+                outline = Color(0xFF8C6248),
+                outlineVariant = Color(0xFFDFC1AE),
+                inverseSurface = Color(0xFF341A0C),
+                inverseOnSurface = Color(0xFFFFEFE5),
+                surfaceBright = Color(0xFFFFFBF8),
+                surfaceDim = Color(0xFFEBD3C3),
+                surfaceContainerLowest = Color.White,
+                surfaceContainerLow = Color(0xFFFFF1E8),
+                surfaceContainer = Color(0xFFFCE8DC),
+                surfaceContainerHigh = Color(0xFFF6DFD0),
+                surfaceContainerHighest = Color(0xFFF0D5C3),
+                primaryFixed = pumpkinSoft,
+                primaryFixedDim = pumpkinLight,
+                onPrimaryFixed = deepInk,
+                onPrimaryFixedVariant = Color(0xFF6B2800),
+                secondaryFixed = Color(0xFFFFDEC4),
+                secondaryFixedDim = pumpkinSoft,
+                onSecondaryFixed = deepInk,
+                onSecondaryFixedVariant = Color(0xFF5C2B10),
+                tertiaryFixed = Color(0xFFFFE6A3),
+                tertiaryFixedDim = Color(0xFFFFD166),
+                onTertiaryFixed = Color(0xFF261900),
+                onTertiaryFixedVariant = Color(0xFF573B00),
+            )
+        }
+    }
+    SeasonalTheme.CHRISTMAS -> buildTonalColorScheme(
+        seed = Color(0xFF7BCBFF),
+        ink = Color(0xFF0E6444),
+        complement = Color(0xFFFFA8A8),
+        dark = dark,
+    )
+    SeasonalTheme.EASTER -> buildTonalColorScheme(
+        seed = Color(0xFFC9A7FF),
+        ink = Color(0xFF5E3B9E),
+        complement = Color(0xFFFFE082),
+        dark = dark,
+    )
+    SeasonalTheme.ST_PATRICKS -> seedColorScheme(0xFF1EC96BL, dark)
+    else -> null
+}
+
+/**
+ * Resolves the active seasonal theme (if any) considering entitlement, user selection, and calendar date.
+ */
+fun activeSeasonalTheme(
+    appearance: Appearance,
+    allowCustomTheme: Boolean,
+    seasonalTouchesEnabled: Boolean,
+    today: LocalDate = TempoClock.localDate(),
+): SeasonalTheme? {
+    if (!seasonalTouchesEnabled) return null
+    val normalized = appearance.seasonalTheme.normalized()
+    return when {
+        allowCustomTheme && normalized != SeasonalTheme.AUTO -> normalized
+        normalized == SeasonalTheme.AUTO -> activeCalendarSeason(today)
+        else -> null
+    }
 }
 
 /**
@@ -142,16 +300,14 @@ fun TempoTheme(
         allowCustomTheme && customSeed != null && !appearance.dynamicColour ->
             seedColorScheme(customSeed, dark)
         seasonalTouchesEnabled -> {
-            val selectedSeasonSeed = if (allowCustomTheme && appearance.seasonalTheme != SeasonalTheme.AUTO) {
-                seasonalSeedArgb(appearance.seasonalTheme)
-            } else if (appearance.seasonalTheme == SeasonalTheme.AUTO) {
-                val cal = activeCalendarSeason(TempoClock.localDate().monthValue)
-                if (cal == SeasonalTheme.HALLOWEEN || cal == SeasonalTheme.WINTER) seasonalSeedArgb(cal) else null
-            } else {
-                null
-            }
-            if (selectedSeasonSeed != null) seedColorScheme(selectedSeasonSeed, dark)
-            else presetColorScheme(appearance.selectedPreset, dark)
+            val activeSeason = activeSeasonalTheme(
+                appearance = appearance,
+                allowCustomTheme = allowCustomTheme,
+                seasonalTouchesEnabled = seasonalTouchesEnabled,
+                today = TempoClock.localDate(),
+            )
+            activeSeason?.let { seasonalColorScheme(it, dark) }
+                ?: presetColorScheme(appearance.selectedPreset, dark)
         }
         else -> presetColorScheme(appearance.selectedPreset, dark)
     }

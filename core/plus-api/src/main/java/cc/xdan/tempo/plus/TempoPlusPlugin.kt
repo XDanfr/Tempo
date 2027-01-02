@@ -39,6 +39,13 @@ interface TempoPlusPlugin {
         onToggleBadge: (Boolean) -> Unit,
         showBadge: Boolean,
         onDismiss: () -> Unit,
+        profileName: String = "",
+        handle: String? = null,
+        level: Int = 1,
+        xpLabel: String = "",
+        onOpenAssignments: (() -> Unit)? = null,
+        onOpenIcsSync: (() -> Unit)? = null,
+        onOpenPngExport: (() -> Unit)? = null,
     ) {}
 
     @Composable
@@ -49,6 +56,11 @@ interface TempoPlusPlugin {
         appearance: Appearance,
         onUpdateAppearance: (Appearance) -> Unit,
         onDismiss: () -> Unit,
+        profileName: String = "",
+        handle: String? = null,
+        level: Int = 1,
+        xpLabel: String = "",
+        showBadge: Boolean = false,
     ) {}
 
     @Composable

@@ -2,6 +2,7 @@ import {
   Appearance,
   ExpressiveFeel,
   getNow,
+  normalizeSeasonalTheme,
   SeasonalTheme,
   selectedPreset,
   ThemePreset,
@@ -348,26 +349,143 @@ export function resolveDarkMode(appearance: Appearance, systemDark: boolean): bo
 }
 
 export function seasonalSeedArgb(season: SeasonalTheme): number | null {
-  switch (season) {
-    case "WINTER":
-      return 0xff8fd3ff;
+  switch (normalizeSeasonalTheme(season)) {
+    case "CHRISTMAS":
+      return 0xff7bcbff;
     case "HALLOWEEN":
-      return 0xffff8a3d;
-    case "BLOSSOM":
-      return 0xffff9ec7;
-    case "SOLSTICE":
-      return 0xffffd166;
+      return 0xffff6d1a;
+    case "EASTER":
+      return 0xffc9a7ff;
+    case "ST_PATRICKS":
+      return 0xff1ec96b;
     case "AUTO":
+    default:
       return null;
   }
 }
 
-export function activeCalendarSeason(month1Based: number): SeasonalTheme | null {
-  if (month1Based === 12) return "WINTER";
+export function seasonalColorScheme(season: SeasonalTheme, dark: boolean): TempoColorRoles | null {
+  const normalized = normalizeSeasonalTheme(season);
+  const seed = seasonalSeedArgb(normalized);
+  if (seed == null) return null;
+  const base = seedColorScheme(seed, dark);
+  if (normalized === "HALLOWEEN" && dark) {
+    // Deep #1b0e07 midnight charcoal surfaces matching the Halloween launcher icon
+    const charcoal = 0xff1b0e07;
+    const black = 0xff000000;
+    const bgHex = argbToHex(charcoal);
+    const surfaceLowest = argbToHex(lerpArgb(black, charcoal, 0.55));
+    const surfaceLow = argbToHex(lerpArgb(charcoal, 0xffff6d1a, 0.04));
+    const surface = argbToHex(charcoal);
+    const surfaceContainer = argbToHex(lerpArgb(charcoal, 0xffff6d1a, 0.08));
+    const surfaceHigh = argbToHex(lerpArgb(charcoal, 0xffff6d1a, 0.13));
+    const surfaceHighest = argbToHex(lerpArgb(charcoal, 0xffff6d1a, 0.18));
+    const surfaceVariant = argbToHex(lerpArgb(charcoal, 0xffff6d1a, 0.14));
+    const primaryContainer = argbToHex(lerpArgb(charcoal, 0xffff6d1a, 0.28));
+    return {
+      ...base,
+      background: bgHex,
+      surface,
+      surfaceContainerLowest: surfaceLowest,
+      surfaceContainerLow: surfaceLow,
+      surfaceContainer,
+      surfaceContainerHigh: surfaceHigh,
+      surfaceContainerHighest: surfaceHighest,
+      surfaceVariant,
+      primaryContainer,
+      secondaryContainer: argbToHex(lerpArgb(charcoal, 0xffffa057, 0.2)),
+      outlineVariant: argbToHex(lerpArgb(charcoal, 0xffff6d1a, 0.28)),
+    };
+  }
+  return base;
+}
+
+export function activeCalendarSeason(dateOrMonth: Date | number): SeasonalTheme | null {
+  if (typeof dateOrMonth === "number") {
+    if (dateOrMonth === 10) return "HALLOWEEN";
+    if (dateOrMonth === 12) return "CHRISTMAS";
+    if (dateOrMonth === 4) return "EASTER";
+    return null;
+  }
+  const month1Based = dateOrMonth.getMonth() + 1;
+  const day = dateOrMonth.getDate();
   if (month1Based === 10) return "HALLOWEEN";
-  if (month1Based >= 3 && month1Based <= 5) return "BLOSSOM";
-  if (month1Based >= 6 && month1Based <= 8) return "SOLSTICE";
+  if (month1Based === 12) return "CHRISTMAS";
+  if (month1Based === 3 && day >= 14 && day <= 18) return "ST_PATRICKS";
+  if ((month1Based === 3 && day >= 19) || (month1Based === 4 && day <= 25)) return "EASTER";
   return null;
+}
+
+export function seasonalAttrValue(season: SeasonalTheme | null): string | null {
+  if (!season || season === "AUTO") return null;
+  const normalized = normalizeSeasonalTheme(season);
+  if (normalized === "AUTO") return null;
+  return normalized.toLowerCase().replace(/_/g, "-");
+}
+
+export function midnightGoldColorScheme(dark: boolean): TempoColorRoles {
+  if (dark) {
+    const base = seedColorScheme(0xfff5b935, true);
+    return {
+      ...base,
+      background: "#12100a",
+      surface: "#12100a",
+      surfaceContainerLowest: "#0a0905",
+      surfaceContainerLow: "#19150d",
+      surfaceContainer: "#201b11",
+      surfaceContainerHigh: "#2a2316",
+      surfaceContainerHighest: "#352c1c",
+      surfaceVariant: "#2a2316",
+      primary: "#ffd166",
+      onPrimary: "#241900",
+      primaryContainer: "#4a380c",
+      onPrimaryContainer: "#ffe7a3",
+      secondary: "#65e6a4",
+      secondaryContainer: "#103a25",
+      onSecondaryContainer: "#9bf3c4",
+      tertiary: "#f5b935",
+      tertiaryContainer: "#3d2e08",
+      onTertiaryContainer: "#ffe08c",
+      onBackground: "#f7f1e1",
+      onSurface: "#f7f1e1",
+      onSurfaceVariant: "#d4c8aa",
+      outlineVariant: "#4a3e24",
+    };
+  }
+  const base = seedColorScheme(0xfff5b935, false);
+  return {
+    ...base,
+    primary: "#7c5800",
+    primaryContainer: "#ffe6a6",
+    onPrimaryContainer: "#2a1b00",
+    secondaryContainer: "#d2f5e2",
+    onSecondaryContainer: "#0c3520",
+  };
+}
+
+export type ExportPaletteId =
+  | ThemePreset
+  | "HALLOWEEN"
+  | "CHRISTMAS"
+  | "ST_PATRICKS"
+  | "EASTER"
+  | "MIDNIGHT_GOLD";
+
+export function exportPaletteScheme(paletteId: ExportPaletteId, dark: boolean): TempoColorRoles {
+  switch (paletteId) {
+    case "HALLOWEEN":
+      return seasonalColorScheme("HALLOWEEN", dark) ?? presetColorScheme("AMBER", dark);
+    case "CHRISTMAS":
+      return seasonalColorScheme("CHRISTMAS", dark) ?? presetColorScheme("OCEAN", dark);
+    case "ST_PATRICKS":
+      return seasonalColorScheme("ST_PATRICKS", dark) ?? presetColorScheme("FOREST", dark);
+    case "EASTER":
+      return seasonalColorScheme("EASTER", dark) ?? presetColorScheme("VIOLET", dark);
+    case "MIDNIGHT_GOLD":
+      return midnightGoldColorScheme(dark);
+    default:
+      return presetColorScheme(paletteId, dark);
+  }
 }
 
 export function buildProfileThemeVars(
@@ -399,16 +517,15 @@ export function applyTempoTheme(
 ): TempoColorRoles {
   const dark = resolveDarkMode(appearance, systemDark);
   const useCustom = allowCustomTheme && appearance.customThemeSeed != null && !appearance.dynamicColour;
-  const month1Based = getNow().getMonth() + 1;
-  const calendarSeason = activeCalendarSeason(month1Based);
-  const resolvedSeasonalSeed = (() => {
+  const calendarSeason = activeCalendarSeason(getNow());
+  const chosenSeason = normalizeSeasonalTheme(appearance.seasonalTheme);
+  const activeSeason: SeasonalTheme | null = (() => {
     if (!seasonalEnabled) return null;
-    const chosen = appearance.seasonalTheme ?? "AUTO";
-    if (allowCustomTheme && chosen !== "AUTO") {
-      return seasonalSeedArgb(chosen);
+    if (allowCustomTheme && chosenSeason !== "AUTO") {
+      return chosenSeason;
     }
-    if (chosen === "AUTO" && (calendarSeason === "HALLOWEEN" || calendarSeason === "WINTER")) {
-      return seasonalSeedArgb(calendarSeason);
+    if (chosenSeason === "AUTO" && calendarSeason !== null) {
+      return calendarSeason;
     }
     return null;
   })();
@@ -416,12 +533,21 @@ export function applyTempoTheme(
   const schemeFor = (isDark: boolean) =>
     useCustom
       ? seedColorScheme(appearance.customThemeSeed as number, isDark)
-      : resolvedSeasonalSeed != null
-        ? seedColorScheme(resolvedSeasonalSeed, isDark)
+      : activeSeason != null
+        ? (seasonalColorScheme(activeSeason, isDark) ?? presetColorScheme(selectedPreset(appearance), isDark))
         : presetColorScheme(selectedPreset(appearance), isDark);
   const scheme = schemeFor(dark);
   const targets: HTMLElement[] = [document.documentElement];
   if (themeElement) targets.push(themeElement);
+
+  const seasonAttr = !useCustom ? seasonalAttrValue(activeSeason) : null;
+  for (const el of targets) {
+    if (seasonAttr) {
+      el.setAttribute("data-tempo-season", seasonAttr);
+    } else {
+      el.removeAttribute("data-tempo-season");
+    }
+  }
 
   for (const [key, value] of Object.entries(scheme) as Array<[keyof TempoColorRoles, string]>) {
     const cssVar = `--md-sys-color-${camelToKebab(key)}`;
