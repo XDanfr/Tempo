@@ -59,10 +59,14 @@ vi.mock("@m3e/react/divider", () => ({
   M3eDivider: () => <hr />,
 }));
 
-vi.mock("../../design/theme", () => ({
-  applyTempoTheme: vi.fn(),
-  resolveDarkMode: vi.fn().mockReturnValue(true),
-}));
+vi.mock("../../design/theme", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../design/theme")>();
+  return {
+    ...actual,
+    applyTempoTheme: vi.fn(),
+    resolveDarkMode: vi.fn().mockReturnValue(true),
+  };
+});
 
 function evalMediaQuery(query: string, viewport: { width: number; height: number }): boolean {
   const parts = query.split(/\s+and\s+/i);

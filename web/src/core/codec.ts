@@ -10,9 +10,11 @@ import {
   ExpressiveFeel,
   Holiday,
   PeriodTemplate,
+  ProfileAvatarShape,
   ProgressMode,
   SavedTimetable,
   ScheduledBreak,
+  SeasonalTheme,
   Session,
   Subject,
   SUBJECT_ICONS,
@@ -32,6 +34,8 @@ export const TRANSFER_MAX_BYTES = 2 * 1024 * 1024;
 const MAX_NESTING_DEPTH = 32;
 
 const THEME_PRESETS = new Set<ThemePreset>(["FOREST", "OCEAN", "AMBER", "MATERIAL_YOU", "RED", "VIOLET", "ROSE"]);
+const SEASONAL_THEMES = new Set<SeasonalTheme>(["AUTO", "WINTER", "HALLOWEEN", "BLOSSOM", "SOLSTICE"]);
+const PROFILE_AVATAR_SHAPES = new Set<ProfileAvatarShape>(["COOKIE_9", "SOFT_BURST", "CLOVER_4", "SUNNY", "ARCH", "CIRCLE"]);
 const THEME_MODES = new Set<ThemeMode>(["SYSTEM", "LIGHT", "DARK"]);
 const EXPRESSIVE_FEELS = new Set<ExpressiveFeel>(["EXPRESSIVE", "CALM"]);
 const BLOCK_STYLES = new Set<BlockStyle>(["FILLED", "OUTLINED"]);
@@ -149,9 +153,46 @@ function decodeAppearance(v: unknown): Appearance {
   if (!isPlainObject(v)) throw new Error("Expected Appearance object");
   rejectUnknownKeys(
     v,
-    new Set(["preset", "mode", "dynamicColour", "showIcons", "blockStyle", "breakStyle", "showLocations", "feel"]),
+    new Set([
+      "preset",
+      "mode",
+      "dynamicColour",
+      "showIcons",
+      "blockStyle",
+      "breakStyle",
+      "showLocations",
+      "feel",
+      "customThemeSeed",
+      "seasonalTheme",
+      "profileThemePreset",
+      "profileThemeSeed",
+      "profileAvatarShape",
+    ]),
     "Appearance",
   );
+  const customThemeSeed = asNullableInt(v.customThemeSeed, null);
+  if (
+    customThemeSeed !== null &&
+    (!Number.isFinite(customThemeSeed) || customThemeSeed < -0x80000000 || customThemeSeed > 0xffffffff)
+  ) {
+    throw new Error("customThemeSeed must be a finite 32-bit integer or null");
+  }
+  const profileThemeSeed = asNullableInt(v.profileThemeSeed, null);
+  if (
+    profileThemeSeed !== null &&
+    (!Number.isFinite(profileThemeSeed) || profileThemeSeed < -0x80000000 || profileThemeSeed > 0xffffffff)
+  ) {
+    throw new Error("profileThemeSeed must be a finite 32-bit integer or null");
+  }
+  const seasonalTheme = asEnum(v.seasonalTheme, SEASONAL_THEMES, def.seasonalTheme ?? "AUTO");
+  const profileThemePreset =
+    v.profileThemePreset === undefined || v.profileThemePreset === null
+      ? null
+      : asEnum(v.profileThemePreset, THEME_PRESETS, "FOREST");
+  const profileAvatarShape =
+    v.profileAvatarShape === undefined || v.profileAvatarShape === null
+      ? null
+      : asEnum(v.profileAvatarShape, PROFILE_AVATAR_SHAPES, "COOKIE_9");
   return {
     preset: asEnum(v.preset, THEME_PRESETS, def.preset),
     mode: asEnum(v.mode, THEME_MODES, def.mode),
@@ -161,6 +202,11 @@ function decodeAppearance(v: unknown): Appearance {
     breakStyle: v.breakStyle === undefined || v.breakStyle === null ? null : asEnum(v.breakStyle, BLOCK_STYLES, "FILLED"),
     showLocations: asBool(v.showLocations, def.showLocations),
     feel: asEnum(v.feel, EXPRESSIVE_FEELS, def.feel),
+    customThemeSeed,
+    seasonalTheme,
+    profileThemePreset,
+    profileThemeSeed,
+    profileAvatarShape,
   };
 }
 

@@ -533,6 +533,7 @@ async function auth(request, env, step) {
       const anyWrapped = await env.DB.prepare(
         "SELECT COUNT(*) AS n FROM passkeys WHERE account_id = ? AND wrapped_vault IS NOT NULL"
       ).bind(key.account_id).first();
+      const ban = await activeBan(env, key.account_id);
       const token = await newSession(env, key.account_id, body.deviceName);
       // hasVault/hasWrappedVault let clients tell "no vault yet" apart from
       // "vault exists but this sign-in can't unwrap it" (e.g. cross-device QR
@@ -544,6 +545,7 @@ async function auth(request, env, step) {
         hasVault: !!vault,
         vaultRev: vault?.rev ?? 0,
         hasWrappedVault: (anyWrapped?.n ?? 0) > 0,
+        ...(ban ? { ban } : {}),
       };
       if (wantsCookieAuth(request)) {
         return json({ ...base, cookieSession: true }, 200, { "set-cookie": sessionCookieHeader(token) });
@@ -555,6 +557,345 @@ async function auth(request, env, step) {
     return problem(400, "Couldn't verify the passkey. " + e.message);
   }
   return problem(400, "Unknown step");
+}
+
+// ---- Plus entitlements, badges, moderation bans & admin API ----
+const BADGE_CATALOG = Object.freeze([
+  "admin",
+  "og",
+  "early_supporter",
+  "plus",
+  "contributor",
+  "bug_hunter",
+  "translator",
+  "verified",
+  "beta_tester",
+]);
+const BADGE_SET = new Set(BADGE_CATALOG);
+const BADGE_ORDER = new Map(BADGE_CATALOG.map((id, idx) => [id, idx]));
+const PLUS_PRODUCT_ID = "tempo_plus_lifetime";
+const EARLY_SUPPORTER_LIMIT = 10;
+const GITHUB_USERNAME = /^[A-Za-z0-9-]{1,39}$/;
+const ANDROID_PACKAGE = "cc.xdan.tempo";
+const adminHandle = (env) => (typeof env.ADMIN_HANDLE === "string" && env.ADMIN_HANDLE.trim() ? env.ADMIN_HANDLE.trim() : "dan").toLowerCase();
+
+function sortBadges(badgeSet) {
+  return [...badgeSet].sort((a, b) => (BADGE_ORDER.get(a) ?? 999) - (BADGE_ORDER.get(b) ?? 999) || a.localeCompare(b));
+}
+
+function formatEntitlement(row) {
+  if (!row) {
+    return { active: false, source: null, grantedAt: null, showBadge: true, seq: null };
+  }
+  return {
+    active: row.plus_active === 1,
+    source: row.plus_source || null,
+    grantedAt: row.plus_granted_at ?? null,
+    showBadge: row.show_plus_badge !== 0,
+    seq: row.plus_seq ?? null,
+  };
+}
+
+async function getEntitlement(env, accountId) {
+  const row = await env.DB.prepare(
+    "SELECT plus_active, plus_source, plus_granted_at, plus_seq, show_plus_badge FROM entitlements WHERE account_id = ?"
+  ).bind(accountId).first();
+  return formatEntitlement(row);
+}
+
+function isDevEntitlementAllowed(env, request) {
+  if (env.ALLOW_DEV_ENTITLEMENT !== "true") return false;
+  const host = (() => {
+    try { return new URL(request.url).hostname.toLowerCase(); } catch { return ""; }
+  })();
+  const isProdHost = host === "tempo.xdan.cc" || host === "web.tempo.xdan.cc" || host.endsWith(".tempo.xdan.cc");
+  if (env.ENVIRONMENT !== "test" || isProdHost) {
+    logEvent("error", "dev_entitlement_blocked", { environment: env.ENVIRONMENT || "unset", host });
+    return false;
+  }
+  return true;
+}
+
+async function grantPlusEntitlement(env, accountId, source, orderRef = null) {
+  const now = Date.now();
+  let row = null;
+  for (let attempt = 0; attempt < 6; attempt++) {
+    try {
+      row = await env.DB.prepare(
+        `INSERT INTO entitlements (account_id, plus_active, plus_source, plus_granted_at, plus_order_ref, plus_seq, show_plus_badge)
+         VALUES (
+           ?, 1, ?, ?, ?,
+           COALESCE((SELECT plus_seq FROM entitlements WHERE account_id = ?), (SELECT COALESCE(MAX(plus_seq), 0) + 1 FROM entitlements)),
+           1
+         )
+         ON CONFLICT(account_id) DO UPDATE SET
+           plus_active = 1,
+           plus_source = excluded.plus_source,
+           plus_granted_at = CASE WHEN entitlements.plus_active = 1 AND entitlements.plus_granted_at IS NOT NULL THEN entitlements.plus_granted_at ELSE excluded.plus_granted_at END,
+           plus_order_ref = COALESCE(excluded.plus_order_ref, entitlements.plus_order_ref),
+           plus_seq = COALESCE(entitlements.plus_seq, excluded.plus_seq)
+         RETURNING plus_active, plus_source, plus_granted_at, plus_order_ref, plus_seq, show_plus_badge`
+      ).bind(accountId, source, now, orderRef, accountId).first();
+      break;
+    } catch (e) {
+      const msg = String(e?.message || "");
+      const isSeqCollision = isUniqueConstraintError(e) && msg.includes("plus_seq");
+      if (!isSeqCollision || attempt === 5) throw e;
+    }
+  }
+  if (row && row.plus_seq != null && row.plus_seq <= EARLY_SUPPORTER_LIMIT) {
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO account_badges (account_id, badge_id, granted_at, granted_by) VALUES (?, 'early_supporter', ?, 'system')"
+    ).bind(accountId, now).run();
+  }
+  return formatEntitlement(row);
+}
+
+async function computeBadgesForAccounts(env, accountIds) {
+  const uniqueIds = [...new Set((accountIds || []).filter((x) => typeof x === "string" && x.length > 0))];
+  const result = new Map();
+  if (uniqueIds.length === 0) return result;
+  const admin = adminHandle(env);
+  const grantedByAcct = new Map();
+  const entByAcct = new Map();
+  const handleByAcct = new Map();
+  const CHUNK_SIZE = 80;
+  for (let offset = 0; offset < uniqueIds.length; offset += CHUNK_SIZE) {
+    const chunk = uniqueIds.slice(offset, offset + CHUNK_SIZE);
+    const placeholders = chunk.map(() => "?").join(",");
+    const [badgeRows, entRows, handleRows] = await Promise.all([
+      env.DB.prepare(`SELECT account_id, badge_id FROM account_badges WHERE account_id IN (${placeholders})`).bind(...chunk).all(),
+      env.DB.prepare(`SELECT account_id, plus_active, show_plus_badge FROM entitlements WHERE account_id IN (${placeholders})`).bind(...chunk).all(),
+      env.DB.prepare(`SELECT account_id, handle FROM handles WHERE account_id IN (${placeholders})`).bind(...chunk).all(),
+    ]);
+    for (const r of badgeRows.results || []) {
+      if (!grantedByAcct.has(r.account_id)) grantedByAcct.set(r.account_id, new Set());
+      grantedByAcct.get(r.account_id).add(r.badge_id);
+    }
+    for (const r of entRows.results || []) {
+      entByAcct.set(r.account_id, r);
+    }
+    for (const r of handleRows.results || []) {
+      handleByAcct.set(r.account_id, r.handle);
+    }
+  }
+  for (const id of uniqueIds) {
+    const granted = grantedByAcct.get(id) || new Set();
+    const publicSet = new Set();
+    for (const b of granted) {
+      if (b !== "plus") publicSet.add(b);
+    }
+    const ent = entByAcct.get(id);
+    if (ent && ent.plus_active === 1 && ent.show_plus_badge !== 0) {
+      publicSet.add("plus");
+    }
+    const h = handleByAcct.get(id);
+    if (typeof h === "string" && h.toLowerCase() === admin) {
+      publicSet.add("admin");
+    }
+    result.set(id, {
+      grantedBadges: sortBadges(granted),
+      badges: sortBadges(publicSet),
+    });
+  }
+  return result;
+}
+
+async function getPublicBadgesBatch(env, accountIds) {
+  const details = await computeBadgesForAccounts(env, accountIds);
+  const out = new Map();
+  for (const [id, info] of details) out.set(id, info.badges);
+  return out;
+}
+
+async function getPublicBadges(env, accountId) {
+  const map = await getPublicBadgesBatch(env, [accountId]);
+  return map.get(accountId) || [];
+}
+
+async function activeBan(env, accountId) {
+  if (!accountId) return null;
+  const row = await env.DB.prepare(
+    "SELECT scope, reason, expires_at FROM account_bans WHERE account_id = ?"
+  ).bind(accountId).first();
+  if (!row) return null;
+  const now = Date.now();
+  if (row.expires_at !== null && row.expires_at <= now) {
+    await env.DB.prepare(
+      "DELETE FROM account_bans WHERE account_id = ? AND expires_at IS NOT NULL AND expires_at <= ?"
+    ).bind(accountId, now).run();
+    return null;
+  }
+  return {
+    active: true,
+    scope: row.scope,
+    reason: row.reason,
+    expiresAt: row.expires_at ?? null,
+  };
+}
+
+const banResponse = (ban) => json({
+  error: ban.scope === "full"
+    ? "Your account is currently suspended from cloud and social features."
+    : "Social features are currently paused on your account.",
+  code: "ACCOUNT_BANNED",
+  ban,
+}, 403);
+
+async function enforceBan(env, accountId, requiredScope = "social") {
+  const ban = await activeBan(env, accountId);
+  if (!ban) return null;
+  if (requiredScope === "full" && ban.scope !== "full") return null;
+  return banResponse(ban);
+}
+
+function pemToDer(pem) {
+  const cleaned = String(pem || "")
+    .replace(/-----BEGIN [^-]+-----/g, "")
+    .replace(/-----END [^-]+-----/g, "")
+    .replace(/\s+/g, "");
+  const binary = atob(cleaned);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+async function verifyGooglePlayPurchase(env, purchaseToken) {
+  let sa;
+  try {
+    sa = typeof env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON === "string"
+      ? JSON.parse(env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON)
+      : env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON;
+  } catch {
+    return { ok: false, status: 503, error: "Play purchase verification credentials are invalid." };
+  }
+  if (!sa?.client_email || !sa?.private_key) {
+    return { ok: false, status: 503, error: "Play purchase verification credentials are incomplete." };
+  }
+  const tokenUri = typeof sa.token_uri === "string" && sa.token_uri ? sa.token_uri : "https://oauth2.googleapis.com/token";
+  const iat = Math.floor(Date.now() / 1000);
+  const enc = new TextEncoder();
+  const header = b64url(enc.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const claimSet = b64url(enc.encode(JSON.stringify({
+    iss: sa.client_email,
+    scope: "https://www.googleapis.com/auth/androidpublisher",
+    aud: tokenUri,
+    iat,
+    exp: iat + 3600,
+  })));
+  const signingInput = `${header}.${claimSet}`;
+  let privateKey;
+  try {
+    privateKey = await crypto.subtle.importKey(
+      "pkcs8",
+      pemToDer(sa.private_key),
+      { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+  } catch {
+    return { ok: false, status: 503, error: "Play purchase verification key could not be loaded." };
+  }
+  const sig = new Uint8Array(await crypto.subtle.sign("RSASSA-PKCS1-v1_5", privateKey, enc.encode(signingInput)));
+  const jwt = `${signingInput}.${b64url(sig)}`;
+  const tokenRes = await fetch(tokenUri, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: `grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Ajwt-bearer&assertion=${encodeURIComponent(jwt)}`,
+  });
+  if (!tokenRes.ok) {
+    logEvent("error", "play_oauth_failed", { status: tokenRes.status });
+    return { ok: false, status: 502, error: "Could not reach Google Play verification." };
+  }
+  const tokenData = await tokenRes.json();
+  if (!tokenData?.access_token) {
+    return { ok: false, status: 502, error: "Could not authenticate with Google Play verification." };
+  }
+  const playUrl = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${ANDROID_PACKAGE}/purchases/products/${PLUS_PRODUCT_ID}/tokens/${encodeURIComponent(purchaseToken)}`;
+  const playRes = await fetch(playUrl, {
+    headers: { authorization: `Bearer ${tokenData.access_token}` },
+  });
+  if (!playRes.ok) {
+    logEvent("warn", "play_verify_failed", { status: playRes.status });
+    return { ok: false, status: playRes.status >= 500 ? 502 : 400, error: "Could not verify this Google Play purchase." };
+  }
+  const purchase = await playRes.json();
+  if (purchase?.purchaseState !== 0) {
+    return { ok: false, status: 402, error: "This purchase is not active or has been refunded." };
+  }
+  return { ok: true };
+}
+
+async function verifyGitHubSponsor(env, cleanUsername) {
+  const maintainer = (typeof env.GITHUB_SPONSORS_LOGIN === "string" && env.GITHUB_SPONSORS_LOGIN.trim())
+    ? env.GITHUB_SPONSORS_LOGIN.trim()
+    : "XDanfr";
+  const parsedMin = Number(env.GITHUB_SPONSORS_MIN_CENTS);
+  const minCents = Number.isFinite(parsedMin) ? parsedMin : 500;
+  const targetLower = cleanUsername.toLowerCase();
+  // Deliberate lifetime semantics: sponsor once (one-time Tempo Plus tier or >= $5/mo) -> lifetime Plus.
+  const query = `query($login: String!, $after: String) {
+    user(login: $login) {
+      sponsorshipsAsMaintainer(first: 100, activeOnly: false, includePrivate: true, after: $after) {
+        pageInfo { hasNextPage endCursor }
+        nodes {
+          isActive
+          isOneTimePayment
+          tier { monthlyPriceInCents isOneTime }
+          sponsorEntity {
+            ... on User { login }
+            ... on Organization { login }
+          }
+        }
+      }
+    }
+  }`;
+  let after = null;
+  for (let page = 0; page < 10; page++) {
+    const res = await fetch("https://api.github.com/graphql", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${env.GITHUB_SPONSORS_TOKEN}`,
+        "content-type": "application/json",
+        "user-agent": "Tempo-Share-Worker",
+      },
+      body: JSON.stringify({ query, variables: { login: maintainer, after } }),
+    });
+    if (!res.ok) {
+      logEvent("error", "github_sponsors_failed", { status: res.status });
+      return { ok: false, status: 502, error: "Could not reach GitHub Sponsors verification." };
+    }
+    const payload = await res.json();
+    if (payload?.errors?.length) {
+      logEvent("error", "github_sponsors_graphql_error", { count: payload.errors.length });
+      return { ok: false, status: 502, error: "GitHub Sponsors verification returned an error." };
+    }
+    const conn = payload?.data?.user?.sponsorshipsAsMaintainer;
+    if (!conn) return { ok: false, status: 502, error: "Could not load GitHub Sponsors list." };
+    for (const node of conn.nodes || []) {
+      const login = node?.sponsorEntity?.login;
+      if (typeof login !== "string" || login.toLowerCase() !== targetLower) continue;
+      const qualifiesKind = Boolean(node?.isActive || node?.isOneTimePayment || node?.tier?.isOneTime);
+      const amountCents = Number(node?.tier?.monthlyPriceInCents ?? 0);
+      const qualifiesAmount = minCents <= 0 || amountCents >= minCents;
+      if (qualifiesKind && qualifiesAmount) {
+        return { ok: true };
+      }
+    }
+    if (!conn.pageInfo?.hasNextPage || !conn.pageInfo?.endCursor) break;
+    after = conn.pageInfo.endCursor;
+  }
+  return { ok: false, status: 403, error: "No qualifying GitHub sponsorship found for that username (one-time Tempo Plus tier or $5+ monthly)." };
+}
+
+async function requireAdmin(env, request) {
+  const me = await account(env, request);
+  if (!me) return { accountId: null, handle: null, error: problem(401, "Signed out") };
+  const row = await env.DB.prepare("SELECT handle FROM handles WHERE account_id = ?").bind(me).first();
+  if (!row || row.handle.toLowerCase() !== adminHandle(env)) {
+    return { accountId: null, handle: null, error: problem(403, "Admin access required") };
+  }
+  return { accountId: me, handle: row.handle, error: null };
 }
 
 async function me(request, env, parts) {
@@ -570,6 +911,121 @@ async function me(request, env, parts) {
     const shares = await env.DB.prepare("SELECT id FROM shares WHERE account_id = ? AND deleted_at IS NULL").bind(id).all();
     return json({ accountId: id, createdAt: row.created_at, profileRev: row.profile_rev, identityPub: row.identity_pub || null,
       profile: row.profile ? b64url(new Uint8Array(row.profile)) : null, shares: shares.results.map((r) => r.id) });
+  }
+  if (part === "status" && !sub && request.method === "GET") {
+    const [handleRow, entRow, badges, ban] = await Promise.all([
+      env.DB.prepare("SELECT handle FROM handles WHERE account_id = ?").bind(id).first(),
+      env.DB.prepare("SELECT plus_active, plus_source, plus_granted_at, plus_seq, show_plus_badge FROM entitlements WHERE account_id = ?").bind(id).first(),
+      getPublicBadges(env, id),
+      activeBan(env, id),
+    ]);
+    const h = handleRow?.handle || null;
+    const isAdmin = typeof h === "string" && h.toLowerCase() === adminHandle(env);
+    return json({
+      accountId: id,
+      handle: h,
+      isAdmin,
+      plus: formatEntitlement(entRow),
+      badges,
+      ban,
+    });
+  }
+  if (part === "entitlement") {
+    if (sub === "play" && request.method === "POST") {
+      const limited = await rateLimit(env, "entitlement_verify", id, 20, 10 * 60_000);
+      if (limited) return limited;
+      const { data: body, error: bodyError } = await readJson(request, 8 * 1024);
+      if (bodyError) return bodyError;
+      const productId = typeof body.productId === "string" ? body.productId.trim() : "";
+      const purchaseToken = typeof body.purchaseToken === "string" ? body.purchaseToken.trim() : "";
+      if (productId !== PLUS_PRODUCT_ID) return problem(400, "Invalid product ID.");
+      if (!purchaseToken || purchaseToken.length > 4096) return problem(400, "Missing or invalid purchase token.");
+      const orderRef = await sha256(purchaseToken);
+      const claimed = await env.DB.prepare(
+        "SELECT account_id, plus_active FROM entitlements WHERE plus_order_ref = ?"
+      ).bind(orderRef).first();
+      if (claimed && claimed.account_id !== id) {
+        return problem(409, "This purchase is already linked to another Tempo account.");
+      }
+      if (claimed && claimed.account_id === id && claimed.plus_active === 1) {
+        const [plus, badges] = await Promise.all([getEntitlement(env, id), getPublicBadges(env, id)]);
+        return json({ ok: true, plus, badges });
+      }
+      if (env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON) {
+        const verified = await verifyGooglePlayPurchase(env, purchaseToken);
+        if (!verified.ok) return problem(verified.status, verified.error);
+      } else if (!isDevEntitlementAllowed(env, request)) {
+        return problem(503, "Play purchase verification is not configured on this server.");
+      }
+      let plus;
+      try {
+        plus = await grantPlusEntitlement(env, id, "play", orderRef);
+      } catch (e) {
+        if (isUniqueConstraintError(e)) {
+          return problem(409, "This purchase is already linked to another Tempo account.");
+        }
+        throw e;
+      }
+      const badges = await getPublicBadges(env, id);
+      return json({ ok: true, plus, badges });
+    }
+    if (sub === "sponsor" && request.method === "POST") {
+      const limited = await rateLimit(env, "entitlement_verify", id, 20, 10 * 60_000);
+      if (limited) return limited;
+      const { data: body, error: bodyError } = await readJson(request, 4 * 1024);
+      if (bodyError) return bodyError;
+      const cleanUsername = typeof body.githubUsername === "string"
+        ? body.githubUsername.trim().replace(/^@+/, "")
+        : "";
+      if (!GITHUB_USERNAME.test(cleanUsername)) {
+        return problem(400, "Please enter a valid GitHub username.");
+      }
+      const orderRef = "gh:" + cleanUsername.toLowerCase();
+      const claimed = await env.DB.prepare(
+        "SELECT account_id, plus_active FROM entitlements WHERE plus_order_ref = ?"
+      ).bind(orderRef).first();
+      if (claimed && claimed.account_id !== id) {
+        return problem(409, "This GitHub sponsorship is already linked to another Tempo account.");
+      }
+      if (claimed && claimed.account_id === id && claimed.plus_active === 1) {
+        const [plus, badges] = await Promise.all([getEntitlement(env, id), getPublicBadges(env, id)]);
+        return json({ ok: true, plus, badges });
+      }
+      if (env.GITHUB_SPONSORS_TOKEN) {
+        const verified = await verifyGitHubSponsor(env, cleanUsername);
+        if (!verified.ok) return problem(verified.status, verified.error);
+      } else if (!isDevEntitlementAllowed(env, request)) {
+        return problem(503, "GitHub Sponsors verification is not configured on this server.");
+      }
+      let plus;
+      try {
+        plus = await grantPlusEntitlement(env, id, "sponsor", orderRef);
+      } catch (e) {
+        if (isUniqueConstraintError(e)) {
+          return problem(409, "This GitHub sponsorship is already linked to another Tempo account.");
+        }
+        throw e;
+      }
+      const badges = await getPublicBadges(env, id);
+      return json({ ok: true, plus, badges });
+    }
+    if (sub === "badge" && request.method === "PATCH") {
+      const limited = await rateLimit(env, "entitlement_badge", id, 30, 10 * 60_000);
+      if (limited) return limited;
+      const { data: body, error: bodyError } = await readJson(request, 1024);
+      if (bodyError) return bodyError;
+      if (typeof body.showBadge !== "boolean") {
+        return problem(400, "showBadge must be a boolean.");
+      }
+      await env.DB.prepare(
+        `INSERT INTO entitlements (account_id, plus_active, show_plus_badge)
+         VALUES (?, 0, ?)
+         ON CONFLICT(account_id) DO UPDATE SET show_plus_badge = excluded.show_plus_badge`
+      ).bind(id, body.showBadge ? 1 : 0).run();
+      const badges = await getPublicBadges(env, id);
+      return json({ ok: true, showBadge: body.showBadge, badges });
+    }
+    return problem(404, "Not found");
   }
   if (part === "identity" && request.method === "PUT") {
     const limited = await rateLimit(env, "identity_put", id, 15, 10 * 60_000);
@@ -590,6 +1046,8 @@ async function me(request, env, parts) {
     return problem(409, "A different identity key is already published for this account.");
   }
   if (part === "profile" && request.method === "PUT") {
+    const banned = await enforceBan(env, id, "full");
+    if (banned) return banned;
     const limited = await rateLimit(env, "profile_put", id, 30, 10 * 60_000);
     if (limited) return limited;
     const body = await readBody(request, 8 * 1024);
@@ -758,6 +1216,8 @@ async function me(request, env, parts) {
     return new Response(new Uint8Array(row.body), { headers: { "content-type": "application/octet-stream", "x-tempo-rev": String(row.rev), "cache-control": "no-store" } });
   }
   if (part === "vault" && request.method === "PUT") {
+    const banned = await enforceBan(env, id, "full");
+    if (banned) return banned;
     const limited = await rateLimit(env, "vault_put", id, 60, 10 * 60_000);
     if (limited) return limited;
     // Atomic optimistic concurrency: update only if expected revision matches, and verify affected rows.
@@ -807,6 +1267,9 @@ async function me(request, env, parts) {
       env.DB.prepare("UPDATE groups SET deleted_at = COALESCE(deleted_at, ?), name_blob = X'', owner_id = '', invite_token = NULL WHERE owner_id = ?").bind(now, id),
       env.DB.prepare("DELETE FROM challenges WHERE user_id = ?").bind(id),
       env.DB.prepare("DELETE FROM sessions WHERE account_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM entitlements WHERE account_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM account_badges WHERE account_id = ?").bind(id),
+      env.DB.prepare("DELETE FROM account_bans WHERE account_id = ?").bind(id),
       env.DB.prepare("DELETE FROM accounts WHERE id = ?").bind(id),
     ]);
     const clearCookie = wantsCookieAuth(request) || (!request.headers.get("x-tempo-session") && !!readCookie(request, SESSION_COOKIE));
@@ -833,10 +1296,14 @@ async function friends(request, env, parts) {
       "SELECT r.id, r.from_account, r.payload, a.profile, a.identity_pub, h.handle, h.display_name FROM friend_requests r JOIN accounts a ON a.id = r.from_account LEFT JOIN handles h ON h.account_id = r.from_account WHERE r.to_account = ?"
     ).bind(me).all();
     const outgoing = await env.DB.prepare("SELECT id, to_account FROM friend_requests WHERE from_account = ?").bind(me).all();
+    const badgeMap = await getPublicBadgesBatch(env, [
+      ...friendRows.results.map((r) => r.id),
+      ...incoming.results.map((r) => r.from_account),
+    ]);
     const blob = (b) => (b ? b64url(new Uint8Array(b)) : null);
     return json({
-      friends: friendRows.results.map((r) => ({ accountId: r.id, profile: blob(r.profile), profileRev: r.profile_rev, identityPub: r.identity_pub || null, handle: r.handle || null, displayName: r.display_name || null })),
-      incoming: incoming.results.map((r) => ({ id: r.id, accountId: r.from_account, payload: r.payload, profile: blob(r.profile), identityPub: r.identity_pub || null, handle: r.handle || null, displayName: r.display_name || null })),
+      friends: friendRows.results.map((r) => ({ accountId: r.id, profile: blob(r.profile), profileRev: r.profile_rev, identityPub: r.identity_pub || null, handle: r.handle || null, displayName: r.display_name || null, badges: badgeMap.get(r.id) || [] })),
+      incoming: incoming.results.map((r) => ({ id: r.id, accountId: r.from_account, payload: r.payload, profile: blob(r.profile), identityPub: r.identity_pub || null, handle: r.handle || null, displayName: r.display_name || null, badges: badgeMap.get(r.from_account) || [] })),
       outgoing: outgoing.results.map((r) => ({ id: r.id, accountId: r.to_account })),
     });
   }
@@ -858,6 +1325,8 @@ async function friends(request, env, parts) {
     return json({ inviteId: id, expiresAt: now + INVITE_LIFETIME }, 201);
   }
   if (step === "request" && request.method === "POST") {
+    const banned = await enforceBan(env, me, "social");
+    if (banned) return banned;
     const limited = await rateLimit(env, "friend_request", me, 30, 3_600_000);
     if (limited) return limited;
     const { data: body, error: bodyError } = await readJson(request, 4 * 1024);
@@ -1004,6 +1473,8 @@ async function groups(request, env, parts) {
     });
   }
   if (!id && request.method === "POST") {
+    const banned = await enforceBan(env, me, "social");
+    if (banned) return banned;
     const limited = await rateLimit(env, "group_create", me, 20, 3_600_000);
     if (limited) return limited;
     const { data: body, error: bodyError } = await readJson(request, 8 * 1024);
@@ -1035,6 +1506,8 @@ async function groups(request, env, parts) {
   if (!group) return problem(404, "This group invite has expired or doesn't exist");
   if (group.deleted_at) return problem(410, "The owner deleted this group");
   if (step === "join" && request.method === "POST") {
+    const banned = await enforceBan(env, me, "social");
+    if (banned) return banned;
     const limited = await rateLimit(env, "group_mutate", me, 60, 10 * 60_000);
     if (limited) return limited;
     const { data: body, error: bodyError } = await readJson(request, 8 * 1024);
@@ -1348,6 +1821,8 @@ async function chatEphemeral(request, env, me, threadId, mediaId) {
   const now = Date.now();
   const cache = globalThis.caches?.default || null;
   if (!mediaId && request.method === "POST") {
+    const banned = await enforceBan(env, me, "social");
+    if (banned) return banned;
     const limited = await rateLimit(env, "ephemeral_post", me, 20, 60_000);
     if (limited) return limited;
     const { tooLarge, bytes } = await readBytes(request, MAX_EPHEMERAL_BYTES);
@@ -1454,6 +1929,8 @@ async function chat(request, env, parts) {
     }, 200, { etag });
   }
   if (request.method === "POST") {
+    const banned = await enforceBan(env, me, "social");
+    if (banned) return banned;
     const limited = await rateLimit(env, "chat_post", me, 60, 60_000);
     if (limited) return limited;
     const { data: body, error: bodyError } = await readJson(request, 80 * 1024);
@@ -1499,6 +1976,8 @@ async function handles(request, env, parts) {
       return json({ handle: row?.handle || null, displayName: row?.display_name || null });
     }
     if (request.method === "PUT") {
+      const banned = await enforceBan(env, me, "social");
+      if (banned) return banned;
       const limited = await rateLimit(env, "handle_set", me, 10, 3_600_000);
       if (limited) return limited;
       const { data: body, error: bodyError } = await readJson(request, 4 * 1024);
@@ -1533,15 +2012,264 @@ async function handles(request, env, parts) {
   const isSelf = row.account_id === me;
   const rel = isSelf ? null : await env.DB.prepare("SELECT 1 FROM friendships WHERE account_id = ? AND friend_id = ?").bind(me, row.account_id).first();
   const out = isSelf ? null : await env.DB.prepare("SELECT 1 FROM friend_requests WHERE from_account = ? AND to_account = ?").bind(me, row.account_id).first();
+  const badges = await getPublicBadges(env, row.account_id);
   return json({
     accountId: row.account_id,
     handle: row.handle,
     displayName: row.display_name,
     identityPub: row.identity_pub || null,
+    badges,
     isFriend: !!rel,
     isSelf,
     outgoingRequest: !!out,
   });
+}
+
+function escapeLike(value) {
+  return value.replace(/[\\%_]/g, "\\$&");
+}
+
+async function admin(request, env, parts) {
+  const authResult = await requireAdmin(env, request);
+  if (authResult.error) return authResult.error;
+  const now = Date.now();
+  const section = parts[2];
+  const target = parts[3];
+
+  if (section === "stats" && !target && request.method === "GET") {
+    const [
+      totalAccountsRow,
+      totalHandlesRow,
+      activeSessions24hRow,
+      activeSessions7dRow,
+      totalSharesRow,
+      totalGroupsRow,
+      plusTotalRow,
+      plusBySourceRows,
+      activeBansRow,
+      badgeRows,
+      signupsLast7dRow,
+    ] = await Promise.all([
+      env.DB.prepare("SELECT COUNT(*) AS n FROM accounts").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM handles").first(),
+      env.DB.prepare("SELECT COUNT(DISTINCT account_id) AS n FROM sessions WHERE expires_at > ? AND last_used_at >= ?").bind(now, now - DAY).first(),
+      env.DB.prepare("SELECT COUNT(DISTINCT account_id) AS n FROM sessions WHERE expires_at > ? AND last_used_at >= ?").bind(now, now - 7 * DAY).first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM shares WHERE deleted_at IS NULL AND expires_at >= ?").bind(now).first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM groups WHERE deleted_at IS NULL").first(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM entitlements WHERE plus_active = 1").first(),
+      env.DB.prepare("SELECT plus_source, COUNT(*) AS n FROM entitlements WHERE plus_active = 1 GROUP BY plus_source").all(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM account_bans WHERE expires_at IS NULL OR expires_at > ?").bind(now).first(),
+      env.DB.prepare("SELECT badge_id, COUNT(*) AS n FROM account_badges GROUP BY badge_id").all(),
+      env.DB.prepare("SELECT COUNT(*) AS n FROM accounts WHERE created_at >= ?").bind(now - 7 * DAY).first(),
+    ]);
+    const plusBySource = { play: 0, sponsor: 0, admin: 0 };
+    for (const r of plusBySourceRows.results || []) {
+      if (r.plus_source === "play" || r.plus_source === "sponsor" || r.plus_source === "admin") {
+        plusBySource[r.plus_source] = Number(r.n || 0);
+      }
+    }
+    const badgeCounts = {};
+    for (const r of badgeRows.results || []) {
+      badgeCounts[r.badge_id] = Number(r.n || 0);
+    }
+    return json({
+      totalAccounts: Number(totalAccountsRow?.n || 0),
+      totalHandles: Number(totalHandlesRow?.n || 0),
+      activeSessions24h: Number(activeSessions24hRow?.n || 0),
+      activeSessions7d: Number(activeSessions7dRow?.n || 0),
+      totalShares: Number(totalSharesRow?.n || 0),
+      totalGroups: Number(totalGroupsRow?.n || 0),
+      plusTotal: Number(plusTotalRow?.n || 0),
+      plusBySource,
+      activeBans: Number(activeBansRow?.n || 0),
+      badgeCounts,
+      signupsLast7d: Number(signupsLast7dRow?.n || 0),
+    });
+  }
+
+  if (section === "accounts" && !target && request.method === "GET") {
+    const url = new URL(request.url);
+    const q = (url.searchParams.get("q") || "").trim().replace(/^@+/, "").toLowerCase();
+    const rawLimit = Number(url.searchParams.get("limit") ?? 50);
+    const limit = Number.isFinite(rawLimit) ? Math.min(100, Math.max(1, Math.floor(rawLimit))) : 50;
+    const rawOffset = Number(url.searchParams.get("offset") ?? 0);
+    const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
+
+    let countStmt;
+    let listStmt;
+    if (q) {
+      const escaped = escapeLike(q);
+      const handlePattern = `%${escaped}%`;
+      const idPattern = `${escaped}%`;
+      countStmt = env.DB.prepare(
+        `SELECT COUNT(*) AS n
+         FROM accounts a
+         LEFT JOIN handles h ON h.account_id = a.id
+         WHERE LOWER(COALESCE(h.handle, '')) LIKE ? ESCAPE '\\' OR LOWER(a.id) LIKE ? ESCAPE '\\'`
+      ).bind(handlePattern, idPattern);
+      listStmt = env.DB.prepare(
+        `SELECT a.id, a.created_at, h.handle, h.display_name,
+                e.plus_active, e.plus_source, e.plus_seq, e.show_plus_badge,
+                b.scope AS ban_scope, b.reason AS ban_reason, b.expires_at AS ban_expires_at
+         FROM accounts a
+         LEFT JOIN handles h ON h.account_id = a.id
+         LEFT JOIN entitlements e ON e.account_id = a.id
+         LEFT JOIN account_bans b ON b.account_id = a.id
+         WHERE LOWER(COALESCE(h.handle, '')) LIKE ? ESCAPE '\\' OR LOWER(a.id) LIKE ? ESCAPE '\\'
+         ORDER BY a.created_at DESC, a.id ASC
+         LIMIT ? OFFSET ?`
+      ).bind(handlePattern, idPattern, limit, offset);
+    } else {
+      countStmt = env.DB.prepare("SELECT COUNT(*) AS n FROM accounts");
+      listStmt = env.DB.prepare(
+        `SELECT a.id, a.created_at, h.handle, h.display_name,
+                e.plus_active, e.plus_source, e.plus_seq, e.show_plus_badge,
+                b.scope AS ban_scope, b.reason AS ban_reason, b.expires_at AS ban_expires_at
+         FROM accounts a
+         LEFT JOIN handles h ON h.account_id = a.id
+         LEFT JOIN entitlements e ON e.account_id = a.id
+         LEFT JOIN account_bans b ON b.account_id = a.id
+         ORDER BY a.created_at DESC, a.id ASC
+         LIMIT ? OFFSET ?`
+      ).bind(limit, offset);
+    }
+
+    const [countRow, rows] = await Promise.all([countStmt.first(), listStmt.all()]);
+    const list = rows.results || [];
+    const badgeDetails = await computeBadgesForAccounts(env, list.map((r) => r.id));
+
+    return json({
+      total: Number(countRow?.n || 0),
+      limit,
+      offset,
+      accounts: list.map((r) => {
+        const bInfo = badgeDetails.get(r.id) || { grantedBadges: [], badges: [] };
+        const banActive = r.ban_scope != null && (r.ban_expires_at === null || r.ban_expires_at > now);
+        return {
+          accountId: r.id,
+          handle: r.handle || null,
+          displayName: r.display_name || null,
+          createdAt: r.created_at,
+          plusActive: r.plus_active === 1,
+          plusSource: r.plus_source || null,
+          plusSeq: r.plus_seq ?? null,
+          showPlusBadge: r.show_plus_badge !== 0,
+          grantedBadges: bInfo.grantedBadges,
+          badges: bInfo.badges,
+          ban: banActive ? {
+            active: true,
+            scope: r.ban_scope,
+            reason: r.ban_reason,
+            expiresAt: r.ban_expires_at ?? null,
+          } : null,
+        };
+      }),
+    });
+  }
+
+  if (section === "badges" && !target && request.method === "POST") {
+    const { data: body, error: bodyError } = await readJson(request, 2 * 1024);
+    if (bodyError) return bodyError;
+    const accountId = typeof body.accountId === "string" ? body.accountId.trim() : "";
+    const badgeId = typeof body.badgeId === "string" ? body.badgeId.trim() : "";
+    if (!accountId || !BADGE_SET.has(badgeId)) {
+      return problem(400, "Invalid accountId or badgeId.");
+    }
+    if (badgeId === "plus") {
+      return problem(400, "Use /api/admin/plus to grant or revoke Plus.");
+    }
+    const exists = await env.DB.prepare("SELECT 1 FROM accounts WHERE id = ?").bind(accountId).first();
+    if (!exists) return problem(404, "Account not found.");
+    await env.DB.prepare(
+      "INSERT OR IGNORE INTO account_badges (account_id, badge_id, granted_at, granted_by) VALUES (?, ?, ?, ?)"
+    ).bind(accountId, badgeId, now, authResult.accountId).run();
+    const badges = await getPublicBadges(env, accountId);
+    return json({ ok: true, accountId, badgeId, badges });
+  }
+
+  if (section === "badges" && !target && request.method === "DELETE") {
+    const { data: body, error: bodyError } = await readJson(request, 2 * 1024);
+    if (bodyError) return bodyError;
+    const accountId = typeof body.accountId === "string" ? body.accountId.trim() : "";
+    const badgeId = typeof body.badgeId === "string" ? body.badgeId.trim() : "";
+    if (!accountId || !BADGE_SET.has(badgeId)) {
+      return problem(400, "Invalid accountId or badgeId.");
+    }
+    await env.DB.prepare("DELETE FROM account_badges WHERE account_id = ? AND badge_id = ?").bind(accountId, badgeId).run();
+    const badges = await getPublicBadges(env, accountId);
+    return json({ ok: true, accountId, badgeId, badges });
+  }
+
+  if (section === "plus" && !target && request.method === "POST") {
+    const { data: body, error: bodyError } = await readJson(request, 2 * 1024);
+    if (bodyError) return bodyError;
+    const accountId = typeof body.accountId === "string" ? body.accountId.trim() : "";
+    if (!accountId || typeof body.active !== "boolean") {
+      return problem(400, "accountId and boolean active are required.");
+    }
+    const exists = await env.DB.prepare("SELECT 1 FROM accounts WHERE id = ?").bind(accountId).first();
+    if (!exists) return problem(404, "Account not found.");
+    let plus;
+    if (body.active) {
+      plus = await grantPlusEntitlement(env, accountId, "admin", null);
+    } else {
+      await env.DB.prepare(
+        `INSERT INTO entitlements (account_id, plus_active, show_plus_badge)
+         VALUES (?, 0, 1)
+         ON CONFLICT(account_id) DO UPDATE SET plus_active = 0`
+      ).bind(accountId).run();
+      plus = await getEntitlement(env, accountId);
+    }
+    const badges = await getPublicBadges(env, accountId);
+    return json({ ok: true, accountId, plus, badges });
+  }
+
+  if (section === "bans" && !target && request.method === "POST") {
+    const { data: body, error: bodyError } = await readJson(request, 4 * 1024);
+    if (bodyError) return bodyError;
+    const accountId = typeof body.accountId === "string" ? body.accountId.trim() : "";
+    const scope = typeof body.scope === "string" ? body.scope.trim() : "";
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    if (!accountId) return problem(400, "accountId is required.");
+    if (scope !== "social" && scope !== "full") {
+      return problem(400, "scope must be 'social' or 'full'.");
+    }
+    if (!reason || reason.length > 500) {
+      return problem(400, "reason must be between 1 and 500 characters.");
+    }
+    let expiresAt = null;
+    if (body.durationHours !== undefined && body.durationHours !== null) {
+      if (typeof body.durationHours !== "number" || !Number.isFinite(body.durationHours) || body.durationHours <= 0) {
+        return problem(400, "durationHours must be a positive number or null.");
+      }
+      expiresAt = now + Math.round(body.durationHours * 3_600_000);
+    }
+    const targetAcct = await env.DB.prepare(
+      "SELECT a.id, h.handle FROM accounts a LEFT JOIN handles h ON h.account_id = a.id WHERE a.id = ?"
+    ).bind(accountId).first();
+    if (!targetAcct) return problem(404, "Account not found.");
+    if (accountId === authResult.accountId || (typeof targetAcct.handle === "string" && targetAcct.handle.toLowerCase() === adminHandle(env))) {
+      return problem(400, "Cannot ban the admin account.");
+    }
+    await env.DB.prepare(
+      `INSERT INTO account_bans (account_id, banned_at, expires_at, reason, scope, banned_by)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(account_id) DO UPDATE SET
+         banned_at = excluded.banned_at,
+         expires_at = excluded.expires_at,
+         reason = excluded.reason,
+         scope = excluded.scope,
+         banned_by = excluded.banned_by`
+    ).bind(accountId, now, expiresAt, reason, scope, authResult.accountId).run();
+    return json({ ok: true, accountId, ban: { active: true, scope, reason, expiresAt } });
+  }
+
+  if (section === "bans" && target && parts.length === 4 && request.method === "DELETE") {
+    await env.DB.prepare("DELETE FROM account_bans WHERE account_id = ?").bind(target).run();
+    return json({ ok: true, accountId: target });
+  }
+
+  return problem(404, "Not found");
 }
 
 async function api(request, env, url) {
@@ -1559,17 +2287,22 @@ async function api(request, env, url) {
   if (parts[1] === "chat") return chat(request, env, parts);
   if (parts[1] === "auth") return auth(request, env, parts[2]);
   if (parts[1] === "me") return me(request, env, parts);
+  if (parts[1] === "admin") return admin(request, env, parts);
   const id = parts[2];
   if (parts[1] !== "t") return problem(404, "Not found");
   const now = Date.now();
 
   if (!id && request.method === "POST") {
+    const me = await account(env, request);
+    if (me) {
+      const banned = await enforceBan(env, me, "social");
+      if (banned) return banned;
+    }
     const limited = await rateLimit(env, "share_create", await clientIpHash(request), 30, 3_600_000);
     if (limited) return limited;
     const body = await readBody(request);
     if (!body) return problem(413, "Snapshot missing or larger than 64 KB");
     const newId = random(16), token = random(32);
-    const me = await account(env, request);
     const ownerHash = await sha256(token);
     // Signed in: the link also belongs to the account, so any of its devices can manage it.
     if (me) {
@@ -1823,6 +2556,7 @@ export default {
       env.DB.prepare("DELETE FROM messages WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM key_wraps WHERE expires_at < ?").bind(now),
       env.DB.prepare("DELETE FROM rate_limits WHERE reset_at < ?").bind(now),
+      env.DB.prepare("DELETE FROM account_bans WHERE expires_at IS NOT NULL AND expires_at <= ?").bind(now),
     ]);
   },
 };

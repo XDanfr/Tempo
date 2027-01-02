@@ -119,6 +119,7 @@ object AccountStore {
         cached = null
         prefs(context).edit().clear().apply(); ShareClient.session = null
         SocialCache.clear()
+        cc.xdan.tempo.plus.AccountStatusStore.clear(context)
         if (accountId != null) {
             ChatClient.clear(context, accountId)
             Accounts.clearIdentityPublishThrottle(context, accountId)
@@ -507,6 +508,8 @@ object Accounts {
         val displayName: String? = null,
         /** Published X25519 identity public key; null on old clients/servers. */
         val identityPub: String? = null,
+        /** Server-issued profile badges (admin, og, early_supporter, plus, etc.). */
+        val badges: List<String> = emptyList(),
     )
     data class Request(
         val id: String,
@@ -516,6 +519,7 @@ object Accounts {
         val handle: String? = null,
         val displayName: String? = null,
         val identityPub: String? = null,
+        val badges: List<String> = emptyList(),
     )
     data class Friends(val friends: List<Person>, val incoming: List<Request>, val outgoing: Set<String>)
     data class HandleProfile(
@@ -526,6 +530,7 @@ object Accounts {
         val isSelf: Boolean = false,
         val outgoingRequest: Boolean = false,
         val identityPub: String? = null,
+        val badges: List<String> = emptyList(),
     )
 
     private fun openProfile(blob: String?, key: String?): Profile? =
@@ -537,6 +542,9 @@ object Accounts {
     /** Identity public key from a server object; absent/invalid on old servers or clients. */
     private fun JSONObject.optIdentityPub(): String? =
         optCleanString("identityPub")?.takeIf { IdentityCrypto.isValidKeyB64(it) }
+
+    private fun JSONObject.optBadges(): List<String> =
+        cc.xdan.tempo.plus.AccountStatusClient.parseStringArray(optJSONArray("badges"))
 
     /** A new invite link; the fragment carries this account's profile key, so only people you send it to can read your profile. */
     suspend fun invite(account: SignedIn): String {
@@ -568,7 +576,7 @@ object Accounts {
                 val displayName = obj.optCleanString("displayName")
                 val prof = openProfile(obj.optString("profile"), keys[id])
                     ?: displayName?.let { Profile(it, 1, 0, null) }
-                Person(id, prof, handle, displayName, obj.optIdentityPub())
+                Person(id, prof, handle, displayName, obj.optIdentityPub(), obj.optBadges())
             }
         val incoming = json.getJSONArray("incoming").let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.map { r ->
             val payload = r.optString("payload").takeIf { it.isNotEmpty() && it != "null" }
@@ -598,7 +606,7 @@ object Accounts {
             val displayName = r.optCleanString("displayName")
             val prof = openProfile(r.optString("profile"), theirKey)
                 ?: displayName?.let { Profile(it, 1, 0, null) }
-            Request(r.getString("id"), r.getString("accountId"), theirKey, prof, handle, displayName, r.optIdentityPub())
+            Request(r.getString("id"), r.getString("accountId"), theirKey, prof, handle, displayName, r.optIdentityPub(), r.optBadges())
         }
         val outgoing = json.getJSONArray("outgoing").let { a -> (0 until a.length()).map { a.getJSONObject(it).getString("accountId") }.toSet() }
         return Friends(friends, incoming, outgoing)
@@ -652,6 +660,7 @@ object Accounts {
             isSelf = j.optBoolean("isSelf"),
             outgoingRequest = j.optBoolean("outgoingRequest"),
             identityPub = j.optIdentityPub(),
+            badges = j.optBadges(),
         )
     }
 

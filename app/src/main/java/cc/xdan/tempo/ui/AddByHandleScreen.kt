@@ -70,6 +70,8 @@ import cc.xdan.tempo.R
 import cc.xdan.tempo.account.Accounts
 import cc.xdan.tempo.account.SignedIn
 import cc.xdan.tempo.account.SocialSnapshot
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cc.xdan.tempo.plus.AccountStatusStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -103,6 +105,8 @@ fun AddByHandleDialog(
     var previewing by remember { mutableStateOf<Accounts.HandleProfile?>(null) }
     var sending by remember { mutableStateOf(false) }
     var sentNotice by remember { mutableStateOf<String?>(null) }
+    val accountStatus by AccountStatusStore.status.collectAsStateWithLifecycle()
+    val socialBanned = accountStatus.ban?.active == true
 
     LaunchedEffect(account.accountId) {
         myHandle = runCatching { Accounts.myHandle(account) }.getOrNull()
@@ -265,6 +269,16 @@ fun AddByHandleDialog(
                     }
                 }
 
+                if (socialBanned) {
+                    item(key = "banNote") {
+                        Text(
+                            "Social features are paused on your account.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                    }
+                }
                 if (searching) {
                     item(key = "loading") {
                         Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
@@ -319,7 +333,11 @@ fun AddByHandleDialog(
                                         contentColor = MaterialTheme.colorScheme.onTertiary,
                                     )
                                     Column(Modifier.weight(1f)) {
-                                        Text(m.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Text(m.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                            PlusNameBadge(active = m.badges.contains("plus"), size = 18.dp, onClick = { previewing = m })
+                                            CompactBadgeIcons(m.badges, size = 16.dp)
+                                        }
                                         Text("@${m.handle}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     when {
@@ -332,7 +350,7 @@ fun AddByHandleDialog(
                                         }
                                         else -> Button(
                                             onClick = { sendFriendRequest(m) },
-                                            enabled = !sending,
+                                            enabled = !sending && !socialBanned,
                                             shape = CircleShape,
                                             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                                         ) {

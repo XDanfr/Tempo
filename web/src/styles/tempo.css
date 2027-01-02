@@ -3090,3 +3090,1145 @@ button.tempo-now-card {
 }
 
 
+
+/* ---- Tempo Plus, Badges, Bans & M3 Expressive Admin Dashboard ---- */
+
+.tempo-badge-strip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tempo-badge-strip.is-compact {
+  gap: 4px;
+}
+
+.tempo-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: none;
+  padding: 4px 10px;
+  font-family: var(--tempo-font);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+  border-radius: 999px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 220ms cubic-bezier(0.22, 1.4, 0.36, 1), filter 160ms ease;
+}
+
+.tempo-badge-pill.is-icon-only {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
+  box-shadow: 0 1px 4px color-mix(in srgb, #000 18%, transparent);
+}
+
+.tempo-badge-pill:hover {
+  transform: scale(1.07);
+  filter: brightness(1.05);
+}
+
+.tempo-badge-pill:active {
+  transform: scale(0.94);
+}
+
+.tempo-badge-pill.is-compact {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  justify-content: center;
+}
+
+.tempo-badge-pill.shape-scallop {
+  border-radius: 12px 7px 12px 7px;
+}
+
+.tempo-badge-pill.shape-clover {
+  border-radius: 14px 14px 5px 14px;
+}
+
+.tempo-badge-pill.shape-shield {
+  border-radius: 10px 10px 16px 16px;
+}
+
+.tempo-badge-pill.shape-hex {
+  border-radius: 8px;
+}
+
+.tempo-badge-pill.is-compact.shape-scallop {
+  border-radius: 9px 5px 9px 5px;
+}
+
+.tempo-badge-pill.is-compact.shape-clover {
+  border-radius: 10px 10px 4px 10px;
+}
+
+.tempo-badge-pill.is-compact.shape-shield {
+  border-radius: 8px 8px 12px 12px;
+}
+
+/* Expressive sculpted + badge next to display names */
+.tempo-plus-name-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 220ms cubic-bezier(0.22, 1.4, 0.36, 1), filter 160ms ease;
+}
+
+.tempo-plus-name-badge:hover {
+  transform: scale(1.1) rotate(6deg);
+  filter: brightness(1.06);
+}
+
+.tempo-plus-name-badge:active {
+  transform: scale(0.92);
+}
+
+.tempo-plus-name-badge.is-active .tempo-plus-name-badge-bg {
+  fill: #f5b935;
+  stroke: #1b5e3a;
+  stroke-width: 1.8;
+}
+
+.tempo-plus-name-badge.is-active .tempo-plus-name-badge-glyph {
+  stroke: #133b24;
+  stroke-width: 4.2;
+}
+
+.tempo-plus-name-badge.is-outlined .tempo-plus-name-badge-bg {
+  fill: color-mix(in srgb, #f5b935 12%, transparent);
+  stroke: color-mix(in srgb, #1b8a5a 70%, #f5b935);
+  stroke-width: 2.5;
+}
+
+.tempo-plus-name-badge.is-outlined .tempo-plus-name-badge-glyph {
+  stroke: color-mix(in srgb, #1b8a5a 75%, #d69610);
+  stroke-width: 3.6;
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-name-badge.is-active .tempo-plus-name-badge-bg {
+  fill: #ffd166;
+  stroke: #56e39f;
+  stroke-width: 1.8;
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-name-badge.is-active .tempo-plus-name-badge-glyph {
+  stroke: #0e3822;
+  stroke-width: 4.4;
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-name-badge.is-outlined .tempo-plus-name-badge-bg {
+  fill: color-mix(in srgb, #ffd166 12%, transparent);
+  stroke: color-mix(in srgb, #ffd166 78%, #56e39f);
+  stroke-width: 2.4;
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-name-badge.is-outlined .tempo-plus-name-badge-glyph {
+  stroke: #ffd166;
+  stroke-width: 3.6;
+}
+
+.tempo-badge-pill.tempo-badge-plus-cta {
+  background: transparent;
+  color: var(--md-sys-color-primary);
+  border: 1.5px solid color-mix(in srgb, var(--md-sys-color-primary) 55%, transparent);
+}
+
+.tempo-badge-detail-medallion {
+  width: 84px;
+  height: 84px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 28px;
+}
+
+.tempo-badge-detail-medallion.shape-scallop {
+  border-radius: 34px 18px 34px 18px;
+}
+
+.tempo-badge-detail-medallion.shape-clover {
+  border-radius: 36px 36px 14px 36px;
+}
+
+.tempo-badge-detail-medallion.shape-shield {
+  border-radius: 22px 22px 40px 40px;
+}
+
+.tempo-badge-medallion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Ban Banner */
+.tempo-ban-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: var(--tempo-shape-lg);
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-error) 35%, transparent);
+}
+
+.tempo-ban-banner-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.tempo-ban-banner-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--md-sys-color-error) 18%, transparent);
+  flex-shrink: 0;
+}
+
+.tempo-ban-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--md-sys-color-surface-container-lowest) 28%, transparent);
+}
+
+.tempo-ban-label {
+  font-weight: 700;
+}
+
+.tempo-ban-link {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.tempo-composer-banned-note {
+  width: 100%;
+  padding: 12px 16px;
+  border-radius: 999px;
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+
+/* Plus Plugin Sheet & Settings */
+.tempo-plus-oss-body,
+.tempo-plus-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tempo-plus-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tempo-plus-active-card,
+.tempo-plus-cta-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border-radius: var(--tempo-shape-md);
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.tempo-plus-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.tempo-plus-seq-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tempo-plus-sponsor-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tempo-plus-sponsor-row .tempo-input {
+  flex: 1 1 180px;
+}
+
+.tempo-plus-feedback {
+  padding: 10px 14px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.tempo-plus-feedback[data-kind="err"] {
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+.tempo-plus-feature-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tempo-plus-feature-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.tempo-plus-feature-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--md-sys-color-secondary-container);
+  color: var(--md-sys-color-on-secondary-container);
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+.tempo-plus-settings-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  flex-shrink: 0;
+}
+
+/* Vibrant Warm Gold / Emerald Plus Identity */
+.tempo-plus-vibrant-card {
+  border-radius: var(--tempo-shape-lg);
+  padding: 16px 18px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #ffd166 28%, var(--md-sys-color-surface-container-high)) 0%,
+    color-mix(in srgb, #56e39f 22%, var(--md-sys-color-surface-container-high)) 100%
+  );
+  border: 1.5px solid color-mix(in srgb, #1b8a5a 32%, #f5b935);
+  color: var(--md-sys-color-on-surface);
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-vibrant-card {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #ffd166 18%, var(--md-sys-color-surface-container-high)) 0%,
+    color-mix(in srgb, #2dc485 16%, var(--md-sys-color-surface-container-high)) 100%
+  );
+  border-color: color-mix(in srgb, #ffd166 42%, #56e39f);
+}
+
+.tempo-plus-vibrant-card-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.tempo-plus-vibrant-sub {
+  font-size: 12.5px;
+  line-height: 1.45;
+  opacity: 0.85;
+}
+
+.tempo-plus-hero-vibrant {
+  padding: 14px 16px;
+  border-radius: var(--tempo-shape-lg);
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #ffd166 30%, var(--md-sys-color-surface-container-high)) 0%,
+    color-mix(in srgb, #56e39f 22%, var(--md-sys-color-surface-container-high)) 100%
+  );
+  border: 1.5px solid color-mix(in srgb, #1b8a5a 28%, #f5b935);
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-hero-vibrant {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #ffd166 20%, var(--md-sys-color-surface-container-high)) 0%,
+    color-mix(in srgb, #2dc485 18%, var(--md-sys-color-surface-container-high)) 100%
+  );
+  border-color: color-mix(in srgb, #ffd166 40%, #56e39f);
+}
+
+.tempo-plus-hero-sub {
+  font-size: 13px;
+  line-height: 1.45;
+  opacity: 0.86;
+}
+
+.tempo-plus-hero-medallion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, #ffd166 26%, #56e39f);
+  color: #133b24;
+}
+
+.tempo-plus-hero-medallion.is-large {
+  padding: 6px;
+  background: radial-gradient(circle, color-mix(in srgb, #ffd166 45%, transparent) 0%, transparent 72%);
+}
+
+.tempo-plus-cta-btn {
+  background: #145c39;
+  color: #fff6dc;
+  border: none;
+}
+
+.tempo-plus-cta-btn:hover {
+  filter: brightness(1.08);
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-cta-btn {
+  background: #ffd166;
+  color: #0e3822;
+}
+
+.tempo-plus-price-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, #ffd166 20%, var(--md-sys-color-surface-container-lowest)) 0%,
+    color-mix(in srgb, #56e39f 14%, var(--md-sys-color-surface-container-lowest)) 100%
+  );
+  border: 1px solid color-mix(in srgb, #f5b935 45%, transparent);
+}
+
+.tempo-plus-price-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.tempo-plus-price-tag {
+  font-size: 20px;
+  font-weight: 800;
+  color: #145c39;
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-price-tag {
+  color: #ffd166;
+}
+
+.tempo-plus-price-channel {
+  font-size: 13.5px;
+  font-weight: 700;
+  opacity: 0.85;
+}
+
+.tempo-plus-price-note {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.48;
+  opacity: 0.88;
+}
+
+.tempo-you-plus-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tempo-plus-quick-chip {
+  background: color-mix(in srgb, #ffd166 24%, var(--md-sys-color-surface-container-high));
+  border-color: color-mix(in srgb, #f5b935 55%, transparent);
+  color: #143f26;
+  font-weight: 700;
+}
+
+:root[style*="color-scheme: dark"] .tempo-plus-quick-chip {
+  background: color-mix(in srgb, #ffd166 18%, var(--md-sys-color-surface-container-high));
+  color: #ffd166;
+}
+
+.tempo-plus-quick-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  background: #f5b935;
+  color: #133b24;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+/* Scoped profile theming on YouScreen */
+.tempo-profile-themed {
+  border-radius: var(--tempo-shape-xl);
+  padding: 12px;
+  margin: -12px;
+  background: color-mix(in srgb, var(--md-sys-color-background) 85%, transparent);
+  color: var(--md-sys-color-on-background);
+}
+
+/* Seasonal theme chip row */
+.tempo-seasonal-picker-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--tempo-shape-md);
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.tempo-seasonal-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tempo-seasonal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--md-sys-color-outline) 38%, transparent);
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--tempo-font);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 160ms ease, border-color 160ms ease, background-color 160ms ease;
+}
+
+.tempo-seasonal-chip:hover {
+  transform: scale(1.03);
+}
+
+.tempo-seasonal-chip.is-selected {
+  border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-weight: 700;
+}
+
+/* Profile theme modal */
+.tempo-profile-theme-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tempo-profile-theme-preview {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--tempo-shape-lg);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 24%, transparent);
+}
+
+.tempo-profile-palette-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tempo-profile-preset-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--md-sys-color-outline) 35%, transparent);
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--tempo-font);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tempo-profile-preset-pill.is-selected {
+  border-color: var(--md-sys-color-primary);
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-weight: 700;
+}
+
+.tempo-profile-swatch-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  border: 1px solid color-mix(in srgb, #000 16%, transparent);
+}
+
+.tempo-avatar-shape-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tempo-avatar-shape-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 8px;
+  border-radius: var(--tempo-shape-md);
+  border: 1.5px solid color-mix(in srgb, var(--md-sys-color-outline) 30%, transparent);
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--tempo-font);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tempo-avatar-shape-option.is-selected {
+  border-color: var(--md-sys-color-primary);
+  background: color-mix(in srgb, var(--md-sys-color-primary-container) 45%, var(--md-sys-color-surface-container-lowest));
+  font-weight: 700;
+}
+
+/* Plus Onboarding Modal */
+.tempo-plus-onb-stage {
+  position: relative;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--tempo-shape-md);
+}
+
+.tempo-plus-onb-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 20px 12px;
+}
+
+.tempo-plus-onb-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 2px;
+}
+
+.tempo-plus-onb-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tempo-plus-onb-card-btn {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: var(--tempo-shape-md);
+  border: 1.5px solid color-mix(in srgb, var(--md-sys-color-outline) 30%, transparent);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--tempo-font);
+  cursor: pointer;
+  transition: transform 160ms ease, border-color 160ms ease;
+}
+
+.tempo-plus-onb-card-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--md-sys-color-primary);
+}
+
+.tempo-plus-onb-divider {
+  height: 1px;
+  background: color-mix(in srgb, var(--md-sys-color-outline-variant) 50%, transparent);
+}
+
+.tempo-plus-onb-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tempo-plus-onb-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--md-sys-color-outline) 40%, transparent);
+  transition: width 220ms cubic-bezier(0.22, 1.4, 0.36, 1), background-color 200ms ease;
+}
+
+.tempo-plus-onb-dot.is-active {
+  width: 20px;
+  background: #f5b935;
+}
+
+.tempo-custom-theme-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--tempo-shape-md);
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.tempo-custom-hex-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 45%, transparent);
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--tempo-font);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.tempo-custom-hex-chip.is-selected {
+  border-color: var(--md-sys-color-primary);
+  border-width: 2px;
+}
+
+.tempo-custom-hex-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 35%, transparent);
+}
+
+/* Custom HEX Picker */
+.tempo-hex-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tempo-hex-preview-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.tempo-hex-swatch-large {
+  min-height: 68px;
+  border-radius: var(--tempo-shape-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+}
+
+.tempo-hex-scheme-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tempo-hex-scheme-chip {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 14px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 45%, transparent);
+}
+
+.tempo-hex-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+}
+
+.tempo-hex-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.tempo-hex-native {
+  width: 48px;
+  height: 44px;
+  padding: 2px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline) 45%, transparent);
+  background: var(--md-sys-color-surface-container-high);
+  cursor: pointer;
+}
+
+.tempo-hex-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tempo-hex-slider-row {
+  display: grid;
+  grid-template-columns: 78px 1fr 42px;
+  align-items: center;
+  gap: 10px;
+}
+
+.tempo-hex-slider-val {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.tempo-hex-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 12px;
+  border-radius: 999px;
+  outline: none;
+}
+
+.tempo-hex-range.is-hue {
+  background: linear-gradient(
+    to right,
+    #ff0000,
+    #ffff00,
+    #00ff00,
+    #00ffff,
+    #0000ff,
+    #ff00ff,
+    #ff0000
+  );
+}
+
+.tempo-hex-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 2px solid rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+.tempo-hex-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tempo-hex-quick-swatch {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.tempo-hex-quick-swatch:hover {
+  transform: scale(1.1);
+}
+
+.tempo-hex-quick-swatch.is-selected {
+  border-color: var(--md-sys-color-on-surface);
+  transform: scale(1.08);
+}
+
+/* M3 Expressive Admin Dashboard */
+.tempo-admin-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 1080px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.tempo-admin-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 2px;
+}
+
+.tempo-admin-handle-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.tempo-admin-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+@media (min-width: 780px) {
+  .tempo-admin-stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.tempo-admin-stat-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.tempo-admin-stat-accent {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+
+.tempo-admin-stat-accent .tempo-admin-stat-label,
+.tempo-admin-stat-accent .tempo-muted {
+  color: color-mix(in srgb, var(--md-sys-color-on-primary-container) 82%, transparent);
+}
+
+.tempo-admin-badge-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.tempo-admin-badge-count-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.tempo-admin-count-num {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container-highest);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.tempo-admin-ban-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface-variant);
+}
+
+.tempo-admin-ban-pill[data-active="true"] {
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+.tempo-admin-search {
+  width: 100%;
+  max-width: 300px;
+}
+
+.tempo-admin-user-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tempo-admin-user-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border: none;
+  border-radius: 6px;
+  background: var(--md-sys-color-surface-container-high);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--tempo-font);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 150ms ease, transform 200ms cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.tempo-admin-user-row:first-child {
+  border-top-left-radius: 26px;
+  border-top-right-radius: 26px;
+}
+
+.tempo-admin-user-row:last-child {
+  border-bottom-left-radius: 26px;
+  border-bottom-right-radius: 26px;
+}
+
+.tempo-admin-user-row:only-child {
+  border-radius: 26px;
+}
+
+.tempo-admin-user-row:hover {
+  background: var(--md-sys-color-surface-container-highest);
+}
+
+.tempo-admin-plus-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--md-sys-color-tertiary-container);
+  color: var(--md-sys-color-on-tertiary-container);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.tempo-admin-ban-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.tempo-admin-entry-row {
+  border-color: color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
+}
+
+.tempo-admin-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.tempo-admin-modal-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--tempo-shape-md);
+  background: var(--md-sys-color-surface-container-high);
+}
+
+.tempo-admin-code {
+  font-size: 12px;
+  word-break: break-all;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--md-sys-color-surface-container-lowest);
+}
+
+.tempo-admin-badge-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tempo-admin-badge-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1.5px solid color-mix(in srgb, var(--md-sys-color-outline) 35%, transparent);
+  background: var(--md-sys-color-surface-container-lowest);
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--tempo-font);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.tempo-admin-badge-toggle.is-granted {
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  border-color: var(--md-sys-color-primary);
+}
+
+.tempo-admin-active-ban {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--md-sys-color-error-container);
+  color: var(--md-sys-color-on-error-container);
+}
+
+.tempo-admin-ban-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}

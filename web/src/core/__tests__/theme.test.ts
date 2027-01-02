@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { defaultAppearance } from "../model";
+import { defaultAppearance, setFixedNow } from "../model";
 import {
+  activeCalendarSeason,
   applyTempoTheme,
+  buildProfileThemeVars,
   colourContrast,
   hexToArgb,
   luminanceArgb,
   presetColorScheme,
+  seasonalSeedArgb,
+  seedColorScheme,
   SUBJECT_COLOURS,
   subjectForeground,
   subjectOutline,
@@ -138,5 +142,95 @@ describe("TempoTheme & SubjectColours", () => {
       lightMeta.remove();
       darkMeta.remove();
     }
+  });
+
+  it("generates contrast-safe schemes from arbitrary custom seeds and respects Plus gating", () => {
+    const testSeeds = [0xff000000, 0xffffffff, 0xff6750a4, 0xff0055cc, 0xffff2244, 0xff123456];
+    for (const seed of testSeeds) {
+      for (const dark of [false, true]) {
+        const scheme = seedColorScheme(seed, dark);
+        expect(scheme.primary).toMatch(/^#[0-9a-f]{6}$/);
+        expect(
+          colourContrast(hexToArgb(scheme.onPrimaryContainer), hexToArgb(scheme.primaryContainer)),
+          `seed ${seed.toString(16)} (${dark ? "dark" : "light"}) onPrimaryContainer`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          colourContrast(hexToArgb(scheme.primary), hexToArgb(scheme.surface)),
+          `seed ${seed.toString(16)} (${dark ? "dark" : "light"}) primary on surface`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          colourContrast(hexToArgb(scheme.onPrimary), hexToArgb(scheme.primary)),
+          `seed ${seed.toString(16)} (${dark ? "dark" : "light"}) onPrimary on primary`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+
+    const appearance = { ...defaultAppearance(), preset: "OCEAN" as const, mode: "DARK" as const, customThemeSeed: 0xffff66aa };
+    const fallbackScheme = applyTempoTheme(appearance, true, null, false);
+    expect(fallbackScheme).toEqual(presetColorScheme("OCEAN", true));
+    // Ensure customThemeSeed is preserved on the appearance object even when gated off.
+    expect(appearance.customThemeSeed).toBe(0xffff66aa);
+
+    const customScheme = applyTempoTheme(appearance, true, null, true);
+    expect(customScheme).toEqual(seedColorScheme(0xffff66aa, true));
+    expect(customScheme.primary).not.toBe(fallbackScheme.primary);
+
+    // dynamicColour takes precedence over customThemeSeed even when Plus is enabled.
+    const dynamicScheme = applyTempoTheme({ ...appearance, dynamicColour: true }, true, null, true);
+    expect(dynamicScheme).toEqual(presetColorScheme("MATERIAL_YOU", true));
+  });
+
+  it("maps seasonalTheme seeds, calendar months, applyTempoTheme seasonal logic, and buildProfileThemeVars", () => {
+    expect(seasonalSeedArgb("AUTO")).toBeNull();
+    expect(seasonalSeedArgb("WINTER")).toBe(0xff8fd3ff);
+    expect(seasonalSeedArgb("HALLOWEEN")).toBe(0xffff8a3d);
+    expect(seasonalSeedArgb("BLOSSOM")).toBe(0xffff9ec7);
+    expect(seasonalSeedArgb("SOLSTICE")).toBe(0xffffd166);
+
+    expect(activeCalendarSeason(12)).toBe("WINTER");
+    expect(activeCalendarSeason(10)).toBe("HALLOWEEN");
+    expect(activeCalendarSeason(3)).toBe("BLOSSOM");
+    expect(activeCalendarSeason(5)).toBe("BLOSSOM");
+    expect(activeCalendarSeason(6)).toBe("SOLSTICE");
+    expect(activeCalendarSeason(8)).toBe("SOLSTICE");
+    expect(activeCalendarSeason(1)).toBeNull();
+    expect(activeCalendarSeason(11)).toBeNull();
+
+    try {
+      // October AUTO with seasonalEnabled applies Halloween orange even for free users
+      setFixedNow(new Date(2026, 9, 15));
+      const base = { ...defaultAppearance(), preset: "FOREST" as const, mode: "DARK" as const };
+      expect(applyTempoTheme(base, true, null, false, true)).toEqual(seedColorScheme(0xffff8a3d, true));
+      // Disabled seasonalTouches falls back to preset
+      expect(applyTempoTheme(base, true, null, false, false)).toEqual(presetColorScheme("FOREST", true));
+
+      // December AUTO applies Winter blue
+      setFixedNow(new Date(2026, 11, 20));
+      expect(applyTempoTheme(base, true, null, false, true)).toEqual(seedColorScheme(0xff8fd3ff, true));
+
+      // Non-Oct/Dec AUTO uses preset, while manual season is gated to Plus
+      setFixedNow(new Date(2026, 4, 10));
+      expect(applyTempoTheme(base, true, null, false, true)).toEqual(presetColorScheme("FOREST", true));
+      const blossom = { ...base, seasonalTheme: "BLOSSOM" as const };
+      expect(applyTempoTheme(blossom, true, null, false, true)).toEqual(presetColorScheme("FOREST", true));
+      expect(applyTempoTheme(blossom, true, null, true, true)).toEqual(seedColorScheme(0xffff9ec7, true));
+
+      // customThemeSeed takes precedence over seasonal theme when Plus is active
+      const withCustom = { ...blossom, customThemeSeed: 0xff6750a4 };
+      expect(applyTempoTheme(withCustom, true, null, true, true)).toEqual(seedColorScheme(0xff6750a4, true));
+    } finally {
+      setFixedNow(null);
+    }
+
+    // buildProfileThemeVars is gated to Plus and returns scoped --md-sys-color-* variables
+    const profilePresetApp = { ...defaultAppearance(), profileThemePreset: "ROSE" as const };
+    expect(buildProfileThemeVars(profilePresetApp, false, true)).toBeNull();
+    const roseVars = buildProfileThemeVars(profilePresetApp, true, true);
+    expect(roseVars?.["--md-sys-color-primary"]).toBe(presetColorScheme("ROSE", true).primary);
+
+    const profileSeedApp = { ...defaultAppearance(), profileThemeSeed: 0xff22aa77, profileThemePreset: "ROSE" as const };
+    const seedVars = buildProfileThemeVars(profileSeedApp, true, false);
+    expect(seedVars?.["--md-sys-color-primary"]).toBe(seedColorScheme(0xff22aa77, false).primary);
+    expect(buildProfileThemeVars(defaultAppearance(), true, true)).toBeNull();
   });
 });

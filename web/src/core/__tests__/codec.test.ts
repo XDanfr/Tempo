@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { decodeCollection, decodeTimetable, decodeTransfer, encodeCollection, encodeTransfer } from "../codec";
-import { createCollection, createTimetable } from "../model";
+import { createCollection, createTimetable, defaultAppearance } from "../model";
 
 describe("Codec & Transfer", () => {
   it("migrates schema v1 onboarding steps and upgrades to schema v3", () => {
@@ -38,5 +38,131 @@ describe("Codec & Transfer", () => {
 
     const huge = "a".repeat(2 * 1024 * 1024 + 10);
     expect(() => decodeTransfer(huge)).toThrow(/smaller than 2 MB/i);
+  });
+
+  it("handles optional customThemeSeed with full backward compatibility and validation", () => {
+    const legacy = JSON.stringify({
+      schemaVersion: 3,
+      name: "Legacy",
+      onboarded: true,
+      appearance: {
+        preset: "FOREST",
+        mode: "DARK",
+        dynamicColour: false,
+        showIcons: true,
+        blockStyle: "FILLED",
+        breakStyle: null,
+        showLocations: true,
+        feel: "EXPRESSIVE",
+      },
+    });
+    expect(decodeTimetable(legacy).appearance.customThemeSeed).toBeNull();
+
+    const withUnsigned = createTimetable({
+      onboarded: true,
+      appearance: { ...defaultAppearance(), customThemeSeed: 0xff6750a4 },
+    });
+    expect(decodeTransfer(encodeTransfer(withUnsigned)).appearance.customThemeSeed).toBe(0xff6750a4);
+
+    const withSigned = JSON.stringify({
+      schemaVersion: 3,
+      name: "Android signed",
+      onboarded: true,
+      appearance: { ...defaultAppearance(), customThemeSeed: -999999 },
+    });
+    expect(decodeTimetable(withSigned).appearance.customThemeSeed).toBe(-999999);
+
+    const badFloat = JSON.stringify({
+      schemaVersion: 3,
+      name: "Bad",
+      appearance: { ...defaultAppearance(), customThemeSeed: 12.34 },
+    });
+    expect(() => decodeTimetable(badFloat)).toThrow();
+
+    const badRange = JSON.stringify({
+      schemaVersion: 3,
+      name: "Bad",
+      appearance: { ...defaultAppearance(), customThemeSeed: 0x1_0000_0000 },
+    });
+    expect(() => decodeTimetable(badRange)).toThrow();
+  });
+
+  it("handles seasonalTheme, profileThemePreset, profileThemeSeed, and profileAvatarShape with validation", () => {
+    const legacy = JSON.stringify({
+      schemaVersion: 3,
+      name: "Legacy",
+      onboarded: true,
+      appearance: {
+        preset: "FOREST",
+        mode: "DARK",
+        dynamicColour: false,
+        showIcons: true,
+        blockStyle: "FILLED",
+        breakStyle: null,
+        showLocations: true,
+        feel: "EXPRESSIVE",
+      },
+    });
+    const decodedLegacy = decodeTimetable(legacy).appearance;
+    expect(decodedLegacy.seasonalTheme).toBe("AUTO");
+    expect(decodedLegacy.profileThemePreset).toBeNull();
+    expect(decodedLegacy.profileThemeSeed).toBeNull();
+    expect(decodedLegacy.profileAvatarShape).toBeNull();
+
+    const rich = createTimetable({
+      onboarded: true,
+      appearance: {
+        ...defaultAppearance(),
+        seasonalTheme: "HALLOWEEN",
+        profileThemePreset: "ROSE",
+        profileThemeSeed: 0xff22aa77,
+        profileAvatarShape: "CLOVER_4",
+      },
+    });
+    const rt = decodeTransfer(encodeTransfer(rich)).appearance;
+    expect(rt.seasonalTheme).toBe("HALLOWEEN");
+    expect(rt.profileThemePreset).toBe("ROSE");
+    expect(rt.profileThemeSeed).toBe(0xff22aa77);
+    expect(rt.profileAvatarShape).toBe("CLOVER_4");
+
+    expect(() =>
+      decodeTimetable(
+        JSON.stringify({
+          schemaVersion: 3,
+          name: "Bad season",
+          appearance: { ...defaultAppearance(), seasonalTheme: "SPOOKY" },
+        }),
+      ),
+    ).toThrow();
+
+    expect(() =>
+      decodeTimetable(
+        JSON.stringify({
+          schemaVersion: 3,
+          name: "Bad shape",
+          appearance: { ...defaultAppearance(), profileAvatarShape: "TRIANGLE" },
+        }),
+      ),
+    ).toThrow();
+
+    expect(() =>
+      decodeTimetable(
+        JSON.stringify({
+          schemaVersion: 3,
+          name: "Bad profile preset",
+          appearance: { ...defaultAppearance(), profileThemePreset: "NEON" },
+        }),
+      ),
+    ).toThrow();
+
+    expect(() =>
+      decodeTimetable(
+        JSON.stringify({
+          schemaVersion: 3,
+          name: "Bad profile seed",
+          appearance: { ...defaultAppearance(), profileThemeSeed: 0x1_0000_0000 },
+        }),
+      ),
+    ).toThrow();
   });
 });

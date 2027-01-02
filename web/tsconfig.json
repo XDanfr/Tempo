@@ -15,7 +15,10 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "paths": {
+      "@tempo-plus": ["./src/plus/ossPlugin.ts"]
+    }
   },
   "include": ["src"]
 }

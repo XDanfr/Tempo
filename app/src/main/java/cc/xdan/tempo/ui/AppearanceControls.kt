@@ -10,6 +10,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cc.xdan.tempo.plus.AccountStatusStore
+import cc.xdan.tempo.plus.PlusRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +60,9 @@ fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.appearance_show_locations), Modifier.weight(1f)); Switch(appearance.showLocations, { change(appearance.copy(showLocations = it)) }) }
         val context = androidx.compose.ui.platform.LocalContext.current
         val seasonalTouches = rememberSeasonalTouchesEnabled()
+        val entitled by AccountStatusStore.isPlusEntitled.collectAsStateWithLifecycle()
+        val plugin = PlusRegistry.plugin
+        var showSeasonalPlusSheet by remember { mutableStateOf(false) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -65,12 +75,60 @@ fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.appearance_seasonal_touches), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    stringResource(R.string.appearance_seasonal_touches_desc),
+                    "Auto-enables Halloween orange in October & Winter snow in December. Free for everyone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             Switch(checked = seasonalTouches, onCheckedChange = null)
+        }
+        if (plugin.isPluginInstalled) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        "Seasonal theme",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (!entitled) {
+                        PlusNameBadge(active = true, onClick = { showSeasonalPlusSheet = true }, size = 18.dp)
+                    }
+                }
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val options = listOf(
+                        SeasonalTheme.AUTO to "Auto",
+                        SeasonalTheme.WINTER to "Winter",
+                        SeasonalTheme.HALLOWEEN to "Halloween",
+                        SeasonalTheme.BLOSSOM to "Blossom",
+                        SeasonalTheme.SOLSTICE to "Solstice",
+                    )
+                    options.forEach { (theme, label) ->
+                        val selected = appearance.seasonalTheme == theme
+                        val locked = !entitled && theme != SeasonalTheme.AUTO
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                if (locked) showSeasonalPlusSheet = true
+                                else change(appearance.copy(seasonalTheme = theme))
+                            },
+                            label = { Text(label) },
+                            leadingIcon = if (locked) {
+                                { Icon(Icons.Outlined.Lock, null, Modifier.size(15.dp)) }
+                            } else null,
+                        )
+                    }
+                }
+            }
+        }
+        if (showSeasonalPlusSheet) {
+            TempoPlusUpgradeSheet(onDismiss = { showSeasonalPlusSheet = false })
         }
     }
 }
@@ -78,18 +136,93 @@ fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
 @Composable
 fun ThemeSelector(appearance: Appearance, change: (Appearance) -> Unit) {
     val dark = when (appearance.mode) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
+    val entitled by AccountStatusStore.isPlusEntitled.collectAsStateWithLifecycle()
+    val plugin = PlusRegistry.plugin
+    var showHexPicker by remember { mutableStateOf(false) }
+    var showPlusSheet by remember { mutableStateOf(false) }
+    val customSeed = appearance.customThemeSeed
+    val customActive = entitled && customSeed != null && !appearance.dynamicColour
+
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.fillMaxWidth().testTag("theme-presets"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             themePresetOptions.chunked(2).forEach { row ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { preset ->
-                        ThemePresetCard(preset, dark, appearance.selectedPreset == preset,
+                        ThemePresetCard(preset, dark, !customActive && appearance.selectedPreset == preset,
                             Modifier.weight(1f).fillMaxHeight()) {
-                            change(appearance.copy(preset = preset, dynamicColour = false))
+                            change(appearance.copy(preset = preset, dynamicColour = false, customThemeSeed = null))
                         }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
+            }
+            // Custom HEX theme slot (gated cleanly on Plus entitlement + plugin availability)
+            if (plugin.isPluginInstalled) {
+                Surface(
+                    onClick = {
+                        if (entitled) showHexPicker = true else showPlusSheet = true
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    color = if (customActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = if (customActive) BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                    else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (customSeed != null) Color(customSeed)
+                                    else MaterialTheme.colorScheme.secondaryContainer,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                if (entitled) Icons.Outlined.Colorize else Icons.Outlined.Lock,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = if (customSeed != null) cc.xdan.tempo.design.subjectForeground(Color(customSeed))
+                                else MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("Custom HEX theme", style = TempoEmphasizedType.titleEmphasized)
+                            Text(
+                                when {
+                                    customActive -> "#%06X · Active".format(customSeed!! and 0xFFFFFFL)
+                                    entitled -> "Pick any colour for your entire app"
+                                    else -> "Tempo Plus — unlock exact HEX themes"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (customActive) {
+                            IconButton(onClick = { change(appearance.copy(customThemeSeed = null)) }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Clear custom theme")
+                            }
+                        } else {
+                            Icon(
+                                if (entitled) Icons.Outlined.ChevronRight else Icons.Outlined.StarOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            } else {
+                Text(
+                    "Custom HEX themes are available with Tempo Plus on Google Play and Tempo Web.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
         }
         ExpressiveConnectedGroup(
@@ -98,6 +231,20 @@ fun ThemeSelector(appearance: Appearance, change: (Appearance) -> Unit) {
             onSelect = { change(appearance.copy(mode = it)) },
             label = { stringResource(it.labelRes()) },
         )
+    }
+    if (showHexPicker && plugin.isPluginInstalled) {
+        plugin.CustomHexPickerSheet(
+            initialArgb = customSeed ?: 0xFF2E6F40L,
+            title = "Custom HEX theme",
+            onPick = { picked ->
+                change(appearance.copy(customThemeSeed = picked, dynamicColour = false))
+                showHexPicker = false
+            },
+            onDismiss = { showHexPicker = false },
+        )
+    }
+    if (showPlusSheet) {
+        TempoPlusUpgradeSheet(onDismiss = { showPlusSheet = false })
     }
 }
 

@@ -24,6 +24,8 @@ import {
   TrashIcon,
 } from "../components/Icons";
 import { ModalSheet } from "../components/ModalSheet";
+import { PlusNameBadge, TempoBadges } from "../components/TempoBadges";
+import { plusPlugin } from "../plus";
 import { t as tStatic, useI18n } from "../i18n";
 import {
   cacheDecryptedMedia,
@@ -455,7 +457,8 @@ function decodeThreadIdParam(raw?: string | null): string | null {
 export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null; navigate?: (to: string) => void }) {
   const { t, tp } = useI18n();
   const { collection, demoMode, demoVariant, setImmersiveThread, info } = useTempoStore();
-  const { accountId: storeAccountId, vaultKey: storeVaultKey, syncNow } = useAccountStore();
+  const { accountId: storeAccountId, vaultKey: storeVaultKey, accountStatus, syncNow } = useAccountStore();
+  const isBanned = accountStatus?.ban?.active === true;
   const demoSocial = useMemo(
     () => (demoMode ? buildDemoSocialBundle(demoVariant ?? "university") : null),
     [demoMode, demoVariant],
@@ -464,11 +467,13 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
   const vaultKey = demoSocial ? "demo-vault-key" : storeVaultKey;
 
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [plusModalOpen, setPlusModalOpen] = useState(false);
   const [threadsList, setThreadsList] = useState<ThreadDescriptor[]>([]);
   const [threadsStatus, setThreadsStatus] = useState<"idle" | "loading" | "loaded" | "error">("idle");
   const [groups, setGroups] = useState<GroupSnapshot[]>([]);
   const [savedSpots, setSavedSpots] = useState<MapPlace[]>([]);
   const [memberNames, setMemberNames] = useState<Record<string, string>>({});
+  const [memberBadges, setMemberBadges] = useState<Record<string, string[]>>({});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [pinDeckIdx, setPinDeckIdx] = useState(0);
   const [composer, setComposer] = useState("");
@@ -807,8 +812,10 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
       if (isCancelled?.()) return;
       setGroups(gList);
       const names: Record<string, string> = { [accountId]: collection?.profileName || t("nav_you") };
+      const badgesMap: Record<string, string[]> = {};
       for (const f of fSnap.friends) {
         names[f.accountId] = f.profile?.name || f.displayName || t("ws_friend_fallback");
+        if (f.badges?.length) badgesMap[f.accountId] = f.badges;
       }
       for (const g of gList) {
         for (const m of g.members) {
@@ -818,6 +825,7 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
         }
       }
       setMemberNames(names);
+      setMemberBadges(badgesMap);
 
       const list: ThreadDescriptor[] = [
         ...gList.map((g) => ({
@@ -1771,8 +1779,21 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
             <ArrowBackIcon size={20} />
           </button>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
               <strong style={{ fontSize: 20, fontWeight: 700 }}>{activeThread.title}</strong>
+              {activeThread.kind === "dm" && (() => {
+                const peerId = activeThread.id.replace(/^dm:/, "").split(":").find((id) => id !== accountId);
+                const badges = peerId ? memberBadges[peerId] : undefined;
+                if (!badges?.length) return null;
+                return (
+                  <>
+                    {badges.includes("plus") && (
+                      <PlusNameBadge active size={22} onClick={() => setPlusModalOpen(true)} />
+                    )}
+                    <TempoBadges badges={badges} compact />
+                  </>
+                );
+              })()}
               {mutedIds.includes(activeThread.id) && (
                 <span className="tempo-choice-chip" style={{ height: 22, fontSize: 10, padding: "0 8px" }}>
                   {t("chat_muted_badge")}
@@ -2295,7 +2316,11 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
           )}
 
           <div className="tempo-composer-row">
-            {recording ? (
+            {isBanned ? (
+              <div className="tempo-composer-banned-note" role="status">
+                Messaging is currently paused on your account. Check the You tab for details.
+              </div>
+            ) : recording ? (
               <>
                 <button
                   type="button"
@@ -3031,6 +3056,7 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
           </Suspense>
         </ErrorBoundary>
       )}
+      <plusPlugin.PlusModal open={plusModalOpen} onClose={() => setPlusModalOpen(false)} />
     </div>
   );
 }

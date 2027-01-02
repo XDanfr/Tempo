@@ -13,6 +13,8 @@ import { removeSubject } from "../core/schedule";
 import { argbToHex, SUBJECT_COLOURS, subjectForeground, subjectOutline, themeSurfaceArgb } from "../design/theme";
 import { localizedSubjectWord, useI18n } from "../i18n";
 import { useTempoStore } from "../state/store";
+import { isPlusEntitled, useAccountStore } from "../state/accountStore";
+import { plusPlugin } from "../plus";
 import { SegmentedChoiceGroup } from "../components/AccessibleControls";
 import { ModalSheet } from "../components/ModalSheet";
 import { formatIconName, SubjectIconSvg } from "../components/SubjectIconSvg";
@@ -22,7 +24,11 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
   const colourLabelId = useId();
   const iconLabelId = useId();
   const { collection, update } = useTempoStore();
+  const { accountStatus } = useAccountStore();
+  const entitled = isPlusEntitled(accountStatus);
   const [editing, setEditing] = useState<Subject | null>(null);
+  const [hexPickerOpen, setHexPickerOpen] = useState(false);
+  const [plusModalOpen, setPlusModalOpen] = useState(false);
   const [isNew, setIsNew] = useState(false);
   const [name, setName] = useState("");
   const [location, setLocation] = useState("");
@@ -234,18 +240,41 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
 
         <div className="tempo-field">
           <span id={colourLabelId} className="tempo-field-label">{t("library_colour_label", { name: selectedSwatchName })}</span>
-          <SegmentedChoiceGroup
-            variant="swatch"
-            aria-labelledby={colourLabelId}
-            value={colour}
-            onChange={setColour}
-            options={SUBJECT_COLOURS.map((sw) => ({
-              value: sw.argb,
-              "aria-label": sw.name,
-              style: { width: 44, height: 44, background: argbToHex(sw.argb), color: subjectForeground(sw.argb) },
-              label: colour === sw.argb ? <span aria-hidden="true">✓</span> : null,
-            }))}
-          />
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+            <SegmentedChoiceGroup
+              variant="swatch"
+              aria-labelledby={colourLabelId}
+              value={colour}
+              onChange={setColour}
+              options={SUBJECT_COLOURS.map((sw) => ({
+                value: sw.argb,
+                "aria-label": sw.name,
+                style: { width: 44, height: 44, background: argbToHex(sw.argb), color: subjectForeground(sw.argb) },
+                label: colour === sw.argb ? <span aria-hidden="true">✓</span> : null,
+              }))}
+            />
+            {plusPlugin.isPluginInstalled && (
+              <button
+                type="button"
+                className={`tempo-custom-hex-chip ${!SUBJECT_COLOURS.some((sw) => sw.argb === colour) ? "is-selected" : ""}`}
+                onClick={() => {
+                  if (entitled) setHexPickerOpen(true);
+                  else setPlusModalOpen(true);
+                }}
+              >
+                <span
+                  className="tempo-custom-hex-dot"
+                  style={{
+                    background: !SUBJECT_COLOURS.some((sw) => sw.argb === colour)
+                      ? argbToHex(colour)
+                      : "conic-gradient(#ffb6c6, #ffd59b, #b7f397, #a2dfff, #d3bcff, #ffb6c6)",
+                  }}
+                  aria-hidden="true"
+                />
+                <span>{entitled ? "Custom HEX" : "Custom · Plus"}</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="tempo-field">
@@ -274,6 +303,15 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
           />
         </div>
       </ModalSheet>
+
+      <plusPlugin.CustomHexPicker
+        open={hexPickerOpen}
+        title="Custom subject colour"
+        initialArgb={colour}
+        onPick={(argb) => setColour(argb)}
+        onClose={() => setHexPickerOpen(false)}
+      />
+      <plusPlugin.PlusModal open={plusModalOpen} onClose={() => setPlusModalOpen(false)} />
     </div>
   );
 }

@@ -28,6 +28,10 @@ import cc.xdan.tempo.i18n.languageOptionLabel
 import cc.xdan.tempo.i18n.weekdayNameRes
 import cc.xdan.tempo.i18n.weekdayShortRes
 import cc.xdan.tempo.model.*
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cc.xdan.tempo.plus.AccountStatusStore
+import cc.xdan.tempo.plus.PlusRegistry
+import kotlinx.coroutines.launch
 
 enum class SettingsPage(val label: String) {
     APPEARANCE("Appearance"), CELEBRATIONS("Progress"), LANGUAGE("Language"), UPDATES("Updates"),
@@ -57,7 +61,14 @@ fun SettingsScreen(
     onPageChange: (SettingsPage?) -> Unit = {},
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     val selectedLanguageTag = remember { LocaleStore.getSelectedTag(context) }
+    val plugin = PlusRegistry.plugin
+    val accountStatus by AccountStatusStore.status.collectAsStateWithLifecycle()
+    val plusEntitled by AccountStatusStore.isPlusEntitled.collectAsStateWithLifecycle()
+    val qaMode = remember(plusEntitled, accountStatus) { plugin.qaOverrideMode(context) }
+    var showPlusSheet by rememberSaveable { mutableStateOf(false) }
+    var showAppIconSheet by rememberSaveable { mutableStateOf(false) }
     var editingDay by remember { mutableStateOf<DayHours?>(null) }
     var page by rememberSaveable { mutableStateOf<SettingsPage?>(initialPage?.takeUnless { it == SettingsPage.UPDATES && !BuildConfig.SIDELOAD_UPDATES_ENABLED }) }
     LaunchedEffect(page) {
@@ -78,6 +89,25 @@ fun SettingsScreen(
                 if (currentPage == null) {
                     item(key = "appHeader") {
                         SettingsHeader(stringResource(R.string.settings_section_app))
+                    }
+                    item(key = "tempoPlusCard") {
+                        TempoPlusCard(
+                            entitled = plusEntitled,
+                            status = accountStatus,
+                            pluginInstalled = plugin.isPluginInstalled,
+                            qaMode = qaMode,
+                            onOpenUpgrade = { showPlusSheet = true },
+                            onOpenAppIcon = if (plusEntitled && plugin.isPluginInstalled) ({ showAppIconSheet = true }) else null,
+                            onReplayWelcome = if (plusEntitled && plugin.isPluginInstalled) ({ AccountStatusStore.openPlusOnboarding() }) else null,
+                            onToggleBadge = if (plusEntitled) ({ show ->
+                                scope.launch { AccountStatusStore.setShowPlusBadge(context, show) }
+                            }) else null,
+                            modifier = Modifier.padding(bottom = 8.dp),
+                        )
+                        plugin.QaEntitlementControls(
+                            onRefresh = { AccountStatusStore.recomputeEntitled(context) },
+                            onPreviewOnboarding = { AccountStatusStore.openPlusOnboarding() },
+                        )
                     }
                     item(key = "appRows") {
                         val rowCount = if (BuildConfig.SIDELOAD_UPDATES_ENABLED) 5 else 4
@@ -233,6 +263,12 @@ fun SettingsScreen(
     }
     editingDay?.let { hours ->
         HoursEditor(hours, { editingDay = null }) { new -> update { t -> t.copy(days = t.days.filterNot { it.day == new.day } + new) }; editingDay = null }
+    }
+    if (showPlusSheet) {
+        TempoPlusUpgradeSheet(onDismiss = { showPlusSheet = false })
+    }
+    if (showAppIconSheet && plugin.isPluginInstalled) {
+        plugin.AppIconPickerSheet(onDismiss = { showAppIconSheet = false })
     }
 }
 

@@ -79,18 +79,82 @@ object TempoShapes {
     }
 }
 
+/**
+ * Returns the ARGB seed colour for a given [SeasonalTheme], or `null` for [SeasonalTheme.AUTO].
+ */
+fun seasonalSeedArgb(season: SeasonalTheme): Long? = when (season) {
+    SeasonalTheme.WINTER -> 0xFF8FD3FFL
+    SeasonalTheme.HALLOWEEN -> 0xFFFF8A3DL
+    SeasonalTheme.BLOSSOM -> 0xFFFF9EC7L
+    SeasonalTheme.SOLSTICE -> 0xFFFFD166L
+    SeasonalTheme.AUTO -> null
+}
+
+/**
+ * Maps a calendar month (1..12) to its corresponding seasonal theme accent.
+ */
+fun activeCalendarSeason(month: Int): SeasonalTheme? = when (month) {
+    12 -> SeasonalTheme.WINTER
+    10 -> SeasonalTheme.HALLOWEEN
+    in 3..5 -> SeasonalTheme.BLOSSOM
+    in 6..8 -> SeasonalTheme.SOLSTICE
+    else -> null
+}
+
+/**
+ * Resolves the optional custom [ColorScheme] scoped to the user's Profile screen.
+ * Returns `null` when custom profile theming is not entitled or not configured
+ * (and returns `null` for [ThemePreset.MATERIAL_YOU], which callers handle with dynamic colours).
+ */
+fun profileColorScheme(
+    appearance: Appearance,
+    allowCustomTheme: Boolean,
+    dark: Boolean,
+): ColorScheme? {
+    if (!allowCustomTheme) return null
+    val profileSeed = appearance.profileThemeSeed
+    if (profileSeed != null) return seedColorScheme(profileSeed, dark)
+    val profilePreset = appearance.profileThemePreset ?: return null
+    if (profilePreset == ThemePreset.MATERIAL_YOU) return null
+    return presetColorScheme(profilePreset, dark)
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun TempoTheme(appearance: Appearance, content: @Composable () -> Unit) {
+fun TempoTheme(
+    appearance: Appearance,
+    allowCustomTheme: Boolean = false,
+    seasonalTouchesEnabled: Boolean = false,
+    overrideScheme: ColorScheme? = null,
+    content: @Composable () -> Unit,
+) {
     val dark = when (appearance.mode) {
         ThemeMode.DARK -> true
         ThemeMode.LIGHT -> false
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
     }
     val context = LocalContext.current
-    val scheme = if (appearance.selectedPreset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= 31) {
-        if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else presetColorScheme(appearance.selectedPreset, dark)
+    val customSeed = appearance.customThemeSeed
+    val scheme = when {
+        overrideScheme != null -> overrideScheme
+        appearance.selectedPreset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= 31 ->
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        allowCustomTheme && customSeed != null && !appearance.dynamicColour ->
+            seedColorScheme(customSeed, dark)
+        seasonalTouchesEnabled -> {
+            val selectedSeasonSeed = if (allowCustomTheme && appearance.seasonalTheme != SeasonalTheme.AUTO) {
+                seasonalSeedArgb(appearance.seasonalTheme)
+            } else if (appearance.seasonalTheme == SeasonalTheme.AUTO) {
+                val cal = activeCalendarSeason(TempoClock.localDate().monthValue)
+                if (cal == SeasonalTheme.HALLOWEEN || cal == SeasonalTheme.WINTER) seasonalSeedArgb(cal) else null
+            } else {
+                null
+            }
+            if (selectedSeasonSeed != null) seedColorScheme(selectedSeasonSeed, dark)
+            else presetColorScheme(appearance.selectedPreset, dark)
+        }
+        else -> presetColorScheme(appearance.selectedPreset, dark)
+    }
     val shapes = if (appearance.feel == ExpressiveFeel.EXPRESSIVE) {
         Shapes(
             extraSmall = RoundedCornerShape(TempoShapes.CornerSmall),
@@ -136,6 +200,86 @@ fun presetColorScheme(preset: ThemePreset, dark: Boolean): ColorScheme {
         ThemePreset.VIOLET -> Triple(Color(0xFFD3BCFF), Color(0xFF67508D), Color(0xFFF4B8DB))
         ThemePreset.ROSE -> Triple(Color(0xFFFFB6C6), Color(0xFF914660), Color(0xFFD3BCFF))
     }
+    return buildTonalColorScheme(seed = seed, ink = ink, complement = complement, dark = dark)
+}
+
+/**
+ * Generates a contrast-safe M3 Expressive ColorScheme from any arbitrary RGB/ARGB seed colour
+ * (used by Tempo Plus custom HEX themes). Ensures `seed` (dark primary / light container) is
+ * luminous and `ink` (light primary / dark inversePrimary) has >= 4.5:1 contrast against white
+ * and light containers.
+ */
+fun seedColorScheme(seedArgb: Long, dark: Boolean): ColorScheme {
+    val rgb = (seedArgb or 0xFF000000L).toInt()
+    val hsl = FloatArray(3)
+    rgbToHsl(rgb, hsl)
+    val h = hsl[0]
+    val s = hsl[1].coerceIn(0.28f, 0.88f)
+    // Bright pastel seed for dark primary & light tinted surfaces.
+    val seed = Color(hslToRgb(h, s.coerceAtMost(0.78f), 0.78f))
+    // Deep saturated ink for light-mode primary that guarantees >= 4.5:1 contrast on white/container.
+    var inkLightness = hsl[2].coerceIn(0.24f, 0.36f)
+    var inkColor = Color(hslToRgb(h, s.coerceAtLeast(0.45f), inkLightness))
+    repeat(8) {
+        if (wcagContrast(inkColor, Color.White) >= 5.2f) return@repeat
+        inkLightness = (inkLightness - 0.04f).coerceAtLeast(0.14f)
+        inkColor = Color(hslToRgb(h, s.coerceAtLeast(0.45f), inkLightness))
+    }
+    val complement = Color(hslToRgb((h + 48f) % 360f, (s * 0.78f).coerceIn(0.28f, 0.72f), 0.78f))
+    return buildTonalColorScheme(seed = seed, ink = inkColor, complement = complement, dark = dark)
+}
+
+private fun rgbToHsl(argb: Int, out: FloatArray) {
+    val r = ((argb shr 16) and 0xFF) / 255f
+    val g = ((argb shr 8) and 0xFF) / 255f
+    val b = (argb and 0xFF) / 255f
+    val max = maxOf(r, g, b)
+    val min = minOf(r, g, b)
+    val l = (max + min) / 2f
+    val d = max - min
+    val s = if (d == 0f) 0f else d / (1f - kotlin.math.abs(2f * l - 1f))
+    val h = when {
+        d == 0f -> 0f
+        max == r -> 60f * (((g - b) / d) % 6f)
+        max == g -> 60f * (((b - r) / d) + 2f)
+        else -> 60f * (((r - g) / d) + 4f)
+    }
+    out[0] = (h + 360f) % 360f
+    out[1] = s.coerceIn(0f, 1f)
+    out[2] = l.coerceIn(0f, 1f)
+}
+
+private fun hslToRgb(h: Float, s: Float, l: Float): Int {
+    val hue = (h % 360f + 360f) % 360f
+    val c = (1f - kotlin.math.abs(2f * l - 1f)) * s
+    val x = c * (1f - kotlin.math.abs(((hue / 60f) % 2f) - 1f))
+    val m = l - c / 2f
+    val (r1, g1, b1) = when {
+        hue < 60f -> Triple(c, x, 0f)
+        hue < 120f -> Triple(x, c, 0f)
+        hue < 180f -> Triple(0f, c, x)
+        hue < 240f -> Triple(0f, x, c)
+        hue < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+    }
+    val r = ((r1 + m) * 255f).toInt().coerceIn(0, 255)
+    val g = ((g1 + m) * 255f).toInt().coerceIn(0, 255)
+    val b = ((b1 + m) * 255f).toInt().coerceIn(0, 255)
+    return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+}
+
+private fun wcagLuminance(c: Color): Float {
+    fun lin(v: Float) = if (v <= 0.04045f) v / 12.92f else Math.pow(((v + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+    return 0.2126f * lin(c.red) + 0.7152f * lin(c.green) + 0.0722f * lin(c.blue)
+}
+
+private fun wcagContrast(a: Color, b: Color): Float {
+    val l1 = wcagLuminance(a)
+    val l2 = wcagLuminance(b)
+    return (maxOf(l1, l2) + 0.05f) / (minOf(l1, l2) + 0.05f)
+}
+
+private fun buildTonalColorScheme(seed: Color, ink: Color, complement: Color, dark: Boolean): ColorScheme {
     val neutral = lerp(seed, Color(0xFFBFC6BE), .45f)
     val darkText = lerp(Color.Black, seed, .12f)
     val lightText = lerp(Color.White, seed, .10f)

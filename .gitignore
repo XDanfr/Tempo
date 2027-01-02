@@ -18,3 +18,6 @@ docs/RELEASES.md
 .wrangler/
 tools/social-studio/node_modules/
 tools/social-studio/out/
+
+# Separate private Tempo Plus plugin repository.
+/plus/

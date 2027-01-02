@@ -48,6 +48,10 @@ enum class ThemePreset { FOREST, OCEAN, AMBER, MATERIAL_YOU, RED, VIOLET, ROSE }
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 @Serializable
 enum class ExpressiveFeel { EXPRESSIVE, CALM }
+@Serializable
+enum class SeasonalTheme { AUTO, WINTER, HALLOWEEN, BLOSSOM, SOLSTICE }
+@Serializable
+enum class ProfileAvatarShape { COOKIE_9, SOFT_BURST, CLOVER_4, SUNNY, ARCH, CIRCLE }
 
 @Serializable
 data class Appearance(
@@ -59,6 +63,11 @@ data class Appearance(
     val breakStyle: BlockStyle? = null,
     val showLocations: Boolean = true,
     val feel: ExpressiveFeel = ExpressiveFeel.EXPRESSIVE,
+    val customThemeSeed: Long? = null,
+    val seasonalTheme: SeasonalTheme = SeasonalTheme.AUTO,
+    val profileThemePreset: ThemePreset? = null,
+    val profileThemeSeed: Long? = null,
+    val profileAvatarShape: ProfileAvatarShape? = null,
 ) {
     // Keep the first milestone's wallpaper switch readable when migrating saved state.
     val effectiveBreakStyle: BlockStyle get() = breakStyle ?: blockStyle

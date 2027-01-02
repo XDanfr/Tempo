@@ -165,7 +165,7 @@ async function buildAssertion(passkey, challenge, { flags = 0x05, signCount = 2,
   };
 }
 
-async function req(env, method, path, { body, session, headers = {}, ip = "198.51.100.1" } = {}) {
+async function req(env, method, path, { body, session, headers = {}, ip = "198.51.100.1", host = "tempo.xdan.cc" } = {}) {
   const h = new Headers({ "cf-connecting-ip": ip, ...headers });
   if (session) h.set("x-tempo-session", session);
   let payload;
@@ -175,7 +175,7 @@ async function req(env, method, path, { body, session, headers = {}, ip = "198.5
     h.set("content-type", "application/json");
     payload = JSON.stringify(body);
   }
-  const request = new Request(`https://tempo.xdan.cc${path}`, { method, headers: h, body: payload });
+  const request = new Request(`https://${host}${path}`, { method, headers: h, body: payload });
   return worker.fetch(request, env);
 }
 
@@ -2467,6 +2467,529 @@ test("Ephemeral encrypted media relay supports upload/fetch without D1 writes, e
     headers: { "content-type": "application/octet-stream" },
   });
   assert.equal(limited.status, 429);
+});
+
+// ---- Plus entitlements, badges, bans & admin API (migration 0007) ----
+
+test("Migration 0007 applies cleanly on top of 0001..0006", () => {
+  const sqlite = new DatabaseSync(":memory:");
+  const migrationsDir = path.resolve(import.meta.dirname, "../migrations");
+  const files = fs.readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort();
+  assert.ok(files.includes("0007_plus_badges_bans.sql"));
+  for (const file of files) {
+    sqlite.exec(fs.readFileSync(path.join(migrationsDir, file), "utf8"));
+  }
+  const tables = new Set(sqlite.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => r.name));
+  assert.ok(tables.has("entitlements"));
+  assert.ok(tables.has("account_badges"));
+  assert.ok(tables.has("account_bans"));
+});
+
+test("/api/me/status reports free defaults, Plus, badges, admin flag, and auto-clears expired bans", async () => {
+  const { env, sqlite } = makeEnv();
+  const dan = await registerUser(env, "198.51.100.70");
+  await setHandle(env, dan, "dan", "Dan");
+  const alice = await registerUser(env, "198.51.100.71");
+  await setHandle(env, alice, "alice_status", "Alice");
+
+  assert.equal((await req(env, "GET", "/api/me/status")).status, 401);
+
+  const freeStatus = await (await req(env, "GET", "/api/me/status", { session: alice.session })).json();
+  assert.deepEqual(freeStatus, {
+    accountId: alice.accountId,
+    handle: "alice_status",
+    isAdmin: false,
+    plus: { active: false, source: null, grantedAt: null, showBadge: true, seq: null },
+    badges: [],
+    ban: null,
+  });
+
+  const adminStatus = await (await req(env, "GET", "/api/me/status", { session: dan.session })).json();
+  assert.equal(adminStatus.isAdmin, true);
+  assert.ok(adminStatus.badges.includes("admin"));
+
+  // Seed an expired ban and verify /api/me/status clears it
+  sqlite.prepare(
+    "INSERT INTO account_bans (account_id, banned_at, expires_at, reason, scope, banned_by) VALUES (?, ?, ?, ?, ?, ?)"
+  ).run(alice.accountId, Date.now() - 10_000, Date.now() - 1_000, "Expired test", "social", dan.accountId);
+  const afterExpired = await (await req(env, "GET", "/api/me/status", { session: alice.session })).json();
+  assert.equal(afterExpired.ban, null);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM account_bans WHERE account_id = ?").get(alice.accountId).n, 0);
+
+  // Seed an active ban and verify it's returned
+  const future = Date.now() + 60_000;
+  sqlite.prepare(
+    "INSERT INTO account_bans (account_id, banned_at, expires_at, reason, scope, banned_by) VALUES (?, ?, ?, ?, ?, ?)"
+  ).run(alice.accountId, Date.now(), future, "Spamming", "social", dan.accountId);
+  const withBan = await (await req(env, "GET", "/api/me/status", { session: alice.session })).json();
+  assert.deepEqual(withBan.ban, { active: true, scope: "social", reason: "Spamming", expiresAt: future });
+});
+
+test("Entitlements: 503 when unconfigured, dev grant, cross-account 409, idempotent restore, and early_supporter <= 10", async () => {
+  const { env, sqlite } = makeEnv();
+  const u1 = await registerUser(env, "198.51.100.80");
+  const u2 = await registerUser(env, "198.51.100.81");
+
+  // Unconfigured server returns 503
+  assert.equal((await req(env, "POST", "/api/me/entitlement/play", {
+    session: u1.session,
+    body: { purchaseToken: "tok_123", productId: "tempo_plus_lifetime" },
+  })).status, 503);
+  assert.equal((await req(env, "POST", "/api/me/entitlement/sponsor", {
+    session: u1.session,
+    body: { githubUsername: "octocat" },
+  })).status, 503);
+
+  // ALLOW_DEV_ENTITLEMENT is strictly blocked in production and on tempo.xdan.cc
+  env.ALLOW_DEV_ENTITLEMENT = "true";
+  env.ENVIRONMENT = "production";
+  assert.equal((await req(env, "POST", "/api/me/entitlement/play", {
+    session: u1.session,
+    host: "localhost",
+    body: { purchaseToken: "tok_123", productId: "tempo_plus_lifetime" },
+  })).status, 503);
+  env.ENVIRONMENT = "test";
+  assert.equal((await req(env, "POST", "/api/me/entitlement/play", {
+    session: u1.session,
+    host: "tempo.xdan.cc",
+    body: { purchaseToken: "tok_123", productId: "tempo_plus_lifetime" },
+  })).status, 503);
+
+  // Use a local test helper bound to host: "localhost"
+  const devReq = (method, path, opts = {}) => req(env, method, path, { ...opts, host: "localhost" });
+
+  // Validation errors
+  assert.equal((await devReq("POST", "/api/me/entitlement/play", {
+    session: u1.session,
+    body: { purchaseToken: "tok_123", productId: "wrong_product" },
+  })).status, 400);
+  assert.equal((await devReq("POST", "/api/me/entitlement/play", {
+    session: u1.session,
+    body: { purchaseToken: "", productId: "tempo_plus_lifetime" },
+  })).status, 400);
+  assert.equal((await devReq("POST", "/api/me/entitlement/sponsor", {
+    session: u1.session,
+    body: { githubUsername: "bad username!" },
+  })).status, 400);
+
+  // u1 claims Play purchase -> seq 1, gets plus + early_supporter
+  const p1 = await devReq("POST", "/api/me/entitlement/play", {
+    session: u1.session,
+    body: { purchaseToken: "play_tok_u1", productId: "tempo_plus_lifetime" },
+  });
+  assert.equal(p1.status, 200);
+  const p1Json = await p1.json();
+  assert.equal(p1Json.ok, true);
+  assert.equal(p1Json.plus.active, true);
+  assert.equal(p1Json.plus.source, "play");
+  assert.equal(p1Json.plus.seq, 1);
+  assert.equal(p1Json.plus.showBadge, true);
+  assert.ok(p1Json.badges.includes("plus"));
+  assert.ok(p1Json.badges.includes("early_supporter"));
+
+  // Idempotent Restore Purchases on same account keeps seq and grantedAt
+  const p1Restore = await (await devReq("POST", "/api/me/entitlement/play", {
+    session: u1.session,
+    body: { purchaseToken: "play_tok_u1", productId: "tempo_plus_lifetime" },
+  })).json();
+  assert.equal(p1Restore.plus.seq, 1);
+  assert.equal(p1Restore.plus.grantedAt, p1Json.plus.grantedAt);
+
+  // Cross-account claiming returns 409
+  assert.equal((await devReq("POST", "/api/me/entitlement/play", {
+    session: u2.session,
+    body: { purchaseToken: "play_tok_u1", productId: "tempo_plus_lifetime" },
+  })).status, 409);
+
+  // u2 claims Sponsor -> seq 2, gets plus + early_supporter; u1 cannot steal u2's sponsor username
+  const s2 = await devReq("POST", "/api/me/entitlement/sponsor", {
+    session: u2.session,
+    body: { githubUsername: "@OctoCat" },
+  });
+  assert.equal(s2.status, 200);
+  const s2Json = await s2.json();
+  assert.equal(s2Json.plus.source, "sponsor");
+  assert.equal(s2Json.plus.seq, 2);
+  assert.ok(s2Json.badges.includes("early_supporter"));
+  assert.equal((await devReq("POST", "/api/me/entitlement/sponsor", {
+    session: u1.session,
+    body: { githubUsername: "octocat" },
+  })).status, 409);
+
+  // Fill seq 3..10 (all get early_supporter) and verify 11th does NOT get early_supporter
+  for (let i = 3; i <= 11; i++) {
+    const u = await registerUser(env, `198.51.100.${80 + i}`);
+    const res = await (await devReq("POST", "/api/me/entitlement/play", {
+      session: u.session,
+      body: { purchaseToken: `play_tok_${i}`, productId: "tempo_plus_lifetime" },
+    })).json();
+    assert.equal(res.plus.seq, i);
+    if (i <= 10) {
+      assert.ok(res.badges.includes("early_supporter"), `seq ${i} should get early_supporter`);
+    } else {
+      assert.ok(!res.badges.includes("early_supporter"), "seq 11 must NOT get early_supporter");
+      assert.ok(res.badges.includes("plus"));
+    }
+  }
+
+  // Unique index on plus_seq enforces no duplicate sequence numbers
+  assert.throws(() => {
+    sqlite.prepare(
+      "INSERT INTO entitlements (account_id, plus_active, plus_seq) VALUES ('acct_dup_seq_test', 1, 1)"
+    ).run();
+  }, /UNIQUE constraint failed.*plus_seq/i);
+});
+
+test("Entitlement verification calls Google Play API (RS256 JWT) and GitHub Sponsors GraphQL when configured", async () => {
+  const { env } = makeEnv();
+  const u1 = await registerUser(env, "198.51.100.120");
+  const u2 = await registerUser(env, "198.51.100.121");
+
+  const rsa = await crypto.subtle.generateKey(
+    { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" },
+    true,
+    ["sign", "verify"],
+  );
+  const pkcs8 = Buffer.from(await crypto.subtle.exportKey("pkcs8", rsa.privateKey)).toString("base64");
+  const pem = `-----BEGIN PRIVATE KEY-----\n${pkcs8.match(/.{1,64}/g).join("\n")}\n-----END PRIVATE KEY-----`;
+  env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON = JSON.stringify({
+    client_email: "tempo-test@example.iam.gserviceaccount.com",
+    private_key: pem,
+  });
+  env.GITHUB_SPONSORS_TOKEN = "ghp_test_token";
+  env.GITHUB_SPONSORS_LOGIN = "XDanfr";
+
+  const origFetch = globalThis.fetch;
+  try {
+    globalThis.fetch = async (url, init) => {
+      const target = String(url);
+      if (target === "https://oauth2.googleapis.com/token") {
+        assert.equal(init?.method, "POST");
+        assert.ok(String(init?.body || "").includes("assertion="));
+        return new Response(JSON.stringify({ access_token: "google_access_tok" }), { status: 200 });
+      }
+      if (target.includes("androidpublisher.googleapis.com")) {
+        assert.equal(init?.headers?.authorization, "Bearer google_access_tok");
+        if (target.includes("refunded_tok")) {
+          return new Response(JSON.stringify({ purchaseState: 1 }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ purchaseState: 0 }), { status: 200 });
+      }
+      if (target === "https://api.github.com/graphql") {
+        return new Response(JSON.stringify({
+          data: {
+            user: {
+              sponsorshipsAsMaintainer: {
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [
+                  { isActive: true, isOneTimePayment: false, tier: { monthlyPriceInCents: 600, isOneTime: false }, sponsorEntity: { login: "RealSponsor" } },
+                  { isActive: false, isOneTimePayment: true, tier: { monthlyPriceInCents: 600, isOneTime: true }, sponsorEntity: { login: "OneTimeLifetime" } },
+                  { isActive: true, isOneTimePayment: false, tier: { monthlyPriceInCents: 100, isOneTime: false }, sponsorEntity: { login: "SmallTier" } },
+                ],
+              },
+            },
+          },
+        }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${target}`);
+    };
+
+    // Refunded Play purchase rejected
+    assert.equal((await req(env, "POST", "/api/me/entitlement/play", {
+      session: u1.session,
+      body: { purchaseToken: "refunded_tok", productId: "tempo_plus_lifetime" },
+    })).status, 402);
+
+    // Valid Play purchase succeeds
+    const playOk = await req(env, "POST", "/api/me/entitlement/play", {
+      session: u1.session,
+      body: { purchaseToken: "valid_play_tok", productId: "tempo_plus_lifetime" },
+    });
+    assert.equal(playOk.status, 200);
+    assert.equal((await playOk.json()).plus.source, "play");
+
+    // Non-sponsor rejected
+    assert.equal((await req(env, "POST", "/api/me/entitlement/sponsor", {
+      session: u2.session,
+      body: { githubUsername: "not-a-sponsor" },
+    })).status, 403);
+
+    // Active sponsor succeeds (case-insensitive)
+    const sponsorOk = await req(env, "POST", "/api/me/entitlement/sponsor", {
+      session: u2.session,
+      body: { githubUsername: "realsponsor" },
+    });
+    assert.equal(sponsorOk.status, 200);
+    assert.equal((await sponsorOk.json()).plus.source, "sponsor");
+
+    // Below-threshold tier rejected
+    assert.equal((await req(env, "POST", "/api/me/entitlement/sponsor", {
+      session: u1.session,
+      body: { githubUsername: "SmallTier" },
+    })).status, 403);
+
+    // One-time Tempo Plus sponsor keeps lifetime entitlement even when isActive=false
+    const u3 = await registerUser(env, "198.51.100.129");
+    const oneTimeOk = await req(env, "POST", "/api/me/entitlement/sponsor", {
+      session: u3.session,
+      body: { githubUsername: "OneTimeLifetime" },
+    });
+    assert.equal(oneTimeOk.status, 200);
+    assert.equal((await oneTimeOk.json()).plus.source, "sponsor");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
+test("PATCH /api/me/entitlement/badge toggles public plus badge in /api/handles and /api/friends", async () => {
+  const { env } = makeEnv();
+  env.ALLOW_DEV_ENTITLEMENT = "true";
+  env.ENVIRONMENT = "test";
+  const u1 = await registerUser(env, "198.51.100.130");
+  const u2 = await registerUser(env, "198.51.100.131");
+  await setHandle(env, u1, "alice_badge", "Alice");
+  await setHandle(env, u2, "bob_badge", "Bob");
+  await befriendByHandle(env, u1, u2, "bob_badge");
+
+  await req(env, "POST", "/api/me/entitlement/play", {
+    session: u1.session,
+    host: "localhost",
+    body: { purchaseToken: "tok_badge_u1", productId: "tempo_plus_lifetime" },
+  });
+
+  // Visible by default
+  const hOn = await (await req(env, "GET", "/api/handles/alice_badge", { session: u2.session })).json();
+  assert.ok(hOn.badges.includes("plus"));
+  assert.ok(hOn.badges.includes("early_supporter"));
+  const fOn = await (await req(env, "GET", "/api/friends", { session: u2.session })).json();
+  assert.ok(fOn.friends[0].badges.includes("plus"));
+
+  // Toggle off
+  const toggleOff = await req(env, "PATCH", "/api/me/entitlement/badge", {
+    session: u1.session,
+    body: { showBadge: false },
+  });
+  assert.equal(toggleOff.status, 200);
+  const offJson = await toggleOff.json();
+  assert.equal(offJson.showBadge, false);
+  assert.ok(!offJson.badges.includes("plus"));
+  assert.ok(offJson.badges.includes("early_supporter"));
+
+  // Reflected in /api/handles/:handle and /api/friends
+  const hOff = await (await req(env, "GET", "/api/handles/alice_badge", { session: u2.session })).json();
+  assert.ok(!hOff.badges.includes("plus"));
+  assert.ok(hOff.badges.includes("early_supporter"));
+  const fOff = await (await req(env, "GET", "/api/friends", { session: u2.session })).json();
+  assert.ok(!fOff.friends[0].badges.includes("plus"));
+
+  // Non-Plus user can also set preference without granting Plus
+  const u2Pref = await (await req(env, "PATCH", "/api/me/entitlement/badge", {
+    session: u2.session,
+    body: { showBadge: false },
+  })).json();
+  assert.equal(u2Pref.showBadge, false);
+  assert.deepEqual(u2Pref.badges, []);
+  const u2Status = await (await req(env, "GET", "/api/me/status", { session: u2.session })).json();
+  assert.equal(u2Status.plus.active, false);
+  assert.equal(u2Status.plus.showBadge, false);
+});
+
+test("Ban enforcement: social vs full scope, login includes ban, delete & cron cleanup", async () => {
+  const { env, sqlite } = makeEnv();
+  const dan = await registerUser(env, "198.51.100.140");
+  await setHandle(env, dan, "dan", "Dan");
+  const u1 = await registerUser(env, "198.51.100.141");
+  const u2 = await registerUser(env, "198.51.100.142");
+  await setHandle(env, u1, "alice_ban", "Alice");
+  await setHandle(env, u2, "bob_ban", "Bob");
+  await befriendByHandle(env, u1, u2, "bob_ban");
+  const g = await makeGroup(env, u2, []);
+  const dmThread = u1.accountId < u2.accountId ? `dm:${u1.accountId}:${u2.accountId}` : `dm:${u2.accountId}:${u1.accountId}`;
+
+  // Apply social ban to u1
+  const socialBanRes = await req(env, "POST", "/api/admin/bans", {
+    session: dan.session,
+    body: { accountId: u1.accountId, scope: "social", reason: "Cooldown", durationHours: 24 },
+  });
+  assert.equal(socialBanRes.status, 200);
+
+  // Social ban blocks social writes with ACCOUNT_BANNED
+  for (const [method, urlPath, body] of [
+    ["POST", `/api/chat/${dmThread}`, { bodyBlob: b64url(new Uint8Array([1, 2])) }],
+    ["POST", `/api/chat/${dmThread}/ephemeral`, new Uint8Array([1, 2])],
+    ["POST", "/api/friends/request", { handle: "dan" }],
+    ["POST", "/api/groups", { nameBlob: b64url(new Uint8Array([1])), entryBlob: b64url(new Uint8Array([2])) }],
+    ["POST", `/api/groups/${g.id}/join`, { entryBlob: b64url(new Uint8Array([3])), inviteToken: g.inviteToken }],
+    ["PUT", "/api/handles/me", { handle: "alice_new", displayName: "Alice" }],
+    ["POST", "/api/t", new Uint8Array([1, 2, 3])],
+  ]) {
+    const r = await req(env, method, urlPath, { session: u1.session, body });
+    assert.equal(r.status, 403, `social ban should block ${method} ${urlPath}`);
+    const j = await r.json();
+    assert.equal(j.code, "ACCOUNT_BANNED");
+    assert.equal(j.ban.scope, "social");
+  }
+
+  // Social ban still allows reading chat, vault GET/PUT, profile PUT, and /api/me/status
+  assert.equal((await req(env, "GET", `/api/chat/${dmThread}`, { session: u1.session })).status, 200);
+  assert.equal((await req(env, "GET", "/api/me/status", { session: u1.session })).status, 200);
+  assert.equal((await req(env, "PUT", "/api/me/vault", {
+    session: u1.session,
+    body: new Uint8Array([1, 2, 3]),
+    headers: { "x-tempo-rev": "0" },
+  })).status, 200);
+  assert.equal((await req(env, "GET", "/api/me/vault", { session: u1.session })).status, 200);
+  assert.equal((await req(env, "PUT", "/api/me/profile", {
+    session: u1.session,
+    body: new Uint8Array([4, 5, 6]),
+  })).status, 204);
+
+  // Login includes ban when banned
+  const c = await (await req(env, "POST", "/api/auth/challenge", { body: { kind: "login" } })).json();
+  const assertion = await buildAssertion(u1.passkey, c.challenge, { signCount: 2 });
+  const loginRes = await (await req(env, "POST", "/api/auth/login", {
+    body: { challengeId: c.challengeId, credentialId: u1.passkey.credIdB64, response: assertion },
+  })).json();
+  assert.equal(loginRes.ban.active, true);
+  assert.equal(loginRes.ban.scope, "social");
+
+  // Upgrade to full ban
+  assert.equal((await req(env, "POST", "/api/admin/bans", {
+    session: dan.session,
+    body: { accountId: u1.accountId, scope: "full", reason: "Abuse", durationHours: null },
+  })).status, 200);
+  assert.equal((await req(env, "PUT", "/api/me/vault", {
+    session: u1.session,
+    body: new Uint8Array([7, 8]),
+    headers: { "x-tempo-rev": "1" },
+  })).status, 403);
+  assert.equal((await req(env, "PUT", "/api/me/profile", {
+    session: u1.session,
+    body: new Uint8Array([7, 8]),
+  })).status, 403);
+  // Vault GET and status remain allowed
+  assert.equal((await req(env, "GET", "/api/me/vault", { session: u1.session })).status, 200);
+  assert.equal((await req(env, "GET", "/api/me/status", { session: u1.session })).status, 200);
+
+  // Cron clears expired bans while keeping permanent ban
+  sqlite.prepare(
+    "INSERT INTO account_bans (account_id, banned_at, expires_at, reason, scope, banned_by) VALUES (?, ?, ?, ?, ?, ?)"
+  ).run(u2.accountId, Date.now() - 10_000, Date.now() - 5_000, "Expired", "social", dan.accountId);
+  await worker.scheduled({}, env);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM account_bans WHERE account_id = ?").get(u2.accountId).n, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM account_bans WHERE account_id = ?").get(u1.accountId).n, 1);
+
+  // DELETE /api/me is never blocked even under full ban, and cleans up entitlements, badges, and bans
+  env.ALLOW_DEV_ENTITLEMENT = "true";
+  env.ENVIRONMENT = "test";
+  await req(env, "POST", "/api/me/entitlement/play", {
+    session: u1.session,
+    host: "localhost",
+    body: { purchaseToken: "tok_del_u1", productId: "tempo_plus_lifetime" },
+  });
+  assert.equal((await req(env, "DELETE", "/api/me", { session: u1.session })).status, 204);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM entitlements WHERE account_id = ?").get(u1.accountId).n, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM account_badges WHERE account_id = ?").get(u1.accountId).n, 0);
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM account_bans WHERE account_id = ?").get(u1.accountId).n, 0);
+});
+
+test("Admin API is strictly guarded and manages stats, accounts, badges, Plus, and bans", async () => {
+  const { env } = makeEnv();
+  const dan = await registerUser(env, "198.51.100.150");
+  await setHandle(env, dan, "dan", "Dan");
+  const alice = await registerUser(env, "198.51.100.151");
+  await setHandle(env, alice, "alice_admin_test", "Alice");
+
+  // Unauthenticated -> 401
+  assert.equal((await req(env, "GET", "/api/admin/stats")).status, 401);
+  assert.equal((await req(env, "GET", "/api/admin/accounts")).status, 401);
+
+  // Non-admin -> 403
+  assert.equal((await req(env, "GET", "/api/admin/stats", { session: alice.session })).status, 403);
+  assert.equal((await req(env, "GET", "/api/admin/accounts", { session: alice.session })).status, 403);
+  assert.equal((await req(env, "POST", "/api/admin/badges", { session: alice.session, body: { accountId: alice.accountId, badgeId: "og" } })).status, 403);
+  assert.equal((await req(env, "POST", "/api/admin/plus", { session: alice.session, body: { accountId: alice.accountId, active: true } })).status, 403);
+  assert.equal((await req(env, "POST", "/api/admin/bans", { session: alice.session, body: { accountId: dan.accountId, scope: "full", reason: "nope" } })).status, 403);
+
+  // Admin can grant/revoke explicit badges (rejecting invalid and "plus")
+  assert.equal((await req(env, "POST", "/api/admin/badges", {
+    session: dan.session,
+    body: { accountId: alice.accountId, badgeId: "not_a_badge" },
+  })).status, 400);
+  assert.equal((await req(env, "POST", "/api/admin/badges", {
+    session: dan.session,
+    body: { accountId: alice.accountId, badgeId: "plus" },
+  })).status, 400);
+
+  const grantOg = await req(env, "POST", "/api/admin/badges", {
+    session: dan.session,
+    body: { accountId: alice.accountId, badgeId: "og" },
+  });
+  assert.equal(grantOg.status, 200);
+  assert.ok((await grantOg.json()).badges.includes("og"));
+
+  // Admin can grant & revoke Plus manually
+  const grantPlus = await (await req(env, "POST", "/api/admin/plus", {
+    session: dan.session,
+    body: { accountId: alice.accountId, active: true },
+  })).json();
+  assert.equal(grantPlus.plus.active, true);
+  assert.equal(grantPlus.plus.source, "admin");
+  assert.ok(grantPlus.badges.includes("plus"));
+  assert.ok(grantPlus.badges.includes("early_supporter"));
+
+  // Admin search distinguishes grantedBadges vs computed badges
+  const accts = await (await req(env, "GET", "/api/admin/accounts?q=alice_admin&limit=10&offset=0", {
+    session: dan.session,
+  })).json();
+  assert.equal(accts.total, 1);
+  assert.equal(accts.accounts.length, 1);
+  const row = accts.accounts[0];
+  assert.equal(row.accountId, alice.accountId);
+  assert.equal(row.plusActive, true);
+  assert.equal(row.plusSource, "admin");
+  assert.ok(row.grantedBadges.includes("og"));
+  assert.ok(row.grantedBadges.includes("early_supporter"));
+  assert.ok(!row.grantedBadges.includes("plus"));
+  assert.ok(row.badges.includes("plus"));
+
+  // Revoke badge & Plus
+  const revokeOg = await (await req(env, "DELETE", "/api/admin/badges", {
+    session: dan.session,
+    body: { accountId: alice.accountId, badgeId: "og" },
+  })).json();
+  assert.ok(!revokeOg.badges.includes("og"));
+  const revokePlus = await (await req(env, "POST", "/api/admin/plus", {
+    session: dan.session,
+    body: { accountId: alice.accountId, active: false },
+  })).json();
+  assert.equal(revokePlus.plus.active, false);
+  assert.ok(!revokePlus.badges.includes("plus"));
+
+  // Refuse self-ban
+  assert.equal((await req(env, "POST", "/api/admin/bans", {
+    session: dan.session,
+    body: { accountId: dan.accountId, scope: "social", reason: "Self test" },
+  })).status, 400);
+
+  // Ban & unban alice
+  assert.equal((await req(env, "POST", "/api/admin/bans", {
+    session: dan.session,
+    body: { accountId: alice.accountId, scope: "social", reason: "Warned", durationHours: 12 },
+  })).status, 200);
+  const stats = await (await req(env, "GET", "/api/admin/stats", { session: dan.session })).json();
+  assert.equal(stats.totalAccounts, 2);
+  assert.equal(stats.totalHandles, 2);
+  assert.equal(stats.activeBans, 1);
+  assert.equal(stats.badgeCounts.early_supporter, 1);
+  assert.equal(stats.signupsLast7d, 2);
+  assert.deepEqual(stats.plusBySource, { play: 0, sponsor: 0, admin: 0 });
+
+  assert.equal((await req(env, "DELETE", `/api/admin/bans/${alice.accountId}`, {
+    session: dan.session,
+  })).status, 200);
+  const aliceAfterUnban = await (await req(env, "GET", "/api/me/status", { session: alice.session })).json();
+  assert.equal(aliceAfterUnban.ban, null);
 });
 
 

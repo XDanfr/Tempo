@@ -35,6 +35,7 @@ export interface FriendPerson {
   displayName: string | null;
   /** Published X25519 identity public key; null on old clients/servers. */
   identityPub: string | null;
+  badges?: string[];
 }
 
 export interface FriendRequestItem {
@@ -45,6 +46,7 @@ export interface FriendRequestItem {
   handle: string | null;
   displayName: string | null;
   identityPub: string | null;
+  badges?: string[];
 }
 
 export interface FriendsSnapshot {
@@ -61,6 +63,7 @@ export interface HandleProfile {
   isSelf: boolean;
   outgoingRequest: boolean;
   identityPub: string | null;
+  badges?: string[];
 }
 
 export interface GroupEntry {
@@ -325,8 +328,8 @@ export async function fetchFriends(
   if (res.status !== 200) throwApiError(res.status, res.bytes);
 
   const raw = res.json<{
-    friends: Array<{ accountId: string; profile: string | null; handle: string | null; displayName: string | null; identityPub?: string | null }>;
-    incoming: Array<{ id: string; accountId: string; payload: string; profile: string | null; handle: string | null; displayName: string | null; identityPub?: string | null }>;
+    friends: Array<{ accountId: string; profile: string | null; handle: string | null; displayName: string | null; identityPub?: string | null; badges?: string[] }>;
+    incoming: Array<{ id: string; accountId: string; payload: string; profile: string | null; handle: string | null; displayName: string | null; identityPub?: string | null; badges?: string[] }>;
     outgoing: Array<{ id: string; accountId: string }>;
   }>();
 
@@ -341,6 +344,7 @@ export async function fetchFriends(
         handle: f.handle ?? null,
         displayName: f.displayName ?? null,
         identityPub: f.identityPub ?? null,
+        ...(Array.isArray(f.badges) ? { badges: f.badges } : {}),
       };
     }),
   );
@@ -385,6 +389,7 @@ export async function fetchFriends(
         handle: r.handle ?? null,
         displayName: r.displayName ?? null,
         identityPub: r.identityPub ?? null,
+        ...(Array.isArray(r.badges) ? { badges: r.badges } : {}),
       };
     }),
   );

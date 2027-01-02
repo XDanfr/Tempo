@@ -131,7 +131,21 @@ fun TempoApp(
         t.copy(progress = if (t.person != null) ProgressMode.OFF else state.collection?.progressMode ?: t.progress, bonusXp = achievementXp,
             appearance = if (t.person != null) state.collection?.ownAppearance ?: t.appearance else t.appearance)
     }
-    TempoTheme(state.collection?.ownAppearance ?: timetable?.appearance ?: Appearance()) {
+    val isPlusEntitled by cc.xdan.tempo.plus.AccountStatusStore.isPlusEntitled.collectAsStateWithLifecycle()
+    val showPlusOnboarding by cc.xdan.tempo.plus.AccountStatusStore.showPlusOnboarding.collectAsStateWithLifecycle()
+    val accountStatus by cc.xdan.tempo.plus.AccountStatusStore.status.collectAsStateWithLifecycle()
+    val ownAppearance = state.collection?.ownAppearance ?: timetable?.appearance ?: Appearance()
+    val seasonalTouchesPref = rememberSeasonalTouchesEnabled() && !showcaseActive
+    val todayForSeason = remember(TempoClock.revision) { TempoClock.localDate() }
+    val snowActive = seasonalTouchesPref && (
+        todayForSeason.month == java.time.Month.DECEMBER ||
+            (isPlusEntitled && ownAppearance.seasonalTheme == SeasonalTheme.WINTER)
+        )
+    TempoTheme(
+        appearance = ownAppearance,
+        allowCustomTheme = isPlusEntitled,
+        seasonalTouchesEnabled = seasonalTouchesPref,
+    ) {
         val view = LocalView.current
         val lightBars = MaterialTheme.colorScheme.background.luminance() > .5f
         SideEffect {
@@ -227,7 +241,7 @@ fun TempoApp(
                 showSeasonalEndedNotice = SeasonalPrefs.shouldShowPostDecemberNotice(seasonalContext, today)
             }
         }
-        val seasonalTouches = rememberSeasonalTouchesEnabled() && !showcaseActive
+        val seasonalTouches = snowActive
         ProvideSeasonalSnow(enabled = seasonalTouches) {
         val snowState = LocalSeasonalSnowState.current
         LaunchedEffect(snowState, destination) {
@@ -536,7 +550,7 @@ fun TempoApp(
                                     openPeopleTab = { destination = Destination.FRIENDS },
                                     achievementsEnabled = state.collection?.achievements != false,
                                 )
-                                Destination.YOU -> ProfileScreen(timetable, state.collection?.profileName ?: "", model::setProfileName, state.collection) { page ->
+                                Destination.YOU -> ProfileScreen(timetable, state.collection?.profileName ?: "", model::setProfileName, state.collection, setAppearance = model::setOwnAppearance) { page ->
                                     pendingSettingsPage = page
                                     destination = Destination.SETTINGS
                                 }
@@ -628,6 +642,18 @@ fun TempoApp(
                         SeasonalPrefs.dismissPostDecemberNotice(seasonalContext)
                         showSeasonalEndedNotice = false
                     },
+                )
+            }
+            if (showPlusOnboarding && cc.xdan.tempo.plus.PlusRegistry.plugin.isPluginInstalled) {
+                val onboardingScope = rememberCoroutineScope()
+                cc.xdan.tempo.plus.PlusRegistry.plugin.PlusOnboardingSheet(
+                    appearance = ownAppearance,
+                    onUpdateAppearance = model::setOwnAppearance,
+                    onToggleBadge = { show ->
+                        onboardingScope.launch { cc.xdan.tempo.plus.AccountStatusStore.setShowPlusBadge(seasonalContext, show) }
+                    },
+                    showBadge = accountStatus.plus.showBadge,
+                    onDismiss = { cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext) },
                 )
             }
             if (!showcaseActive || forceWhatsNew) {

@@ -27,6 +27,7 @@ import { PngExportModal } from "./components/PngExportModal";
 import { TimetableManager } from "./components/TimetableManager";
 import { WhatsNewModal } from "./components/WhatsNewModal";
 import { LATEST_VERSION, markWhatsNewSeen, shouldAutoShowWhatsNew } from "./core/releases";
+import { AdminScreen } from "./screens/AdminScreen";
 import { ComparisonScreen } from "./screens/ComparisonScreen";
 import { FriendInviteScreen, GroupJoinScreen, HandleScreen } from "./screens/DeepLinkScreens";
 import { FriendsScreen } from "./screens/FriendsScreen";
@@ -50,6 +51,7 @@ function routeKindFromPath(path: string): RouteKind {
   if (path.startsWith("/you")) return "you";
   if (path.startsWith("/library")) return "library";
   if (path.startsWith("/settings")) return "settings";
+  if (path.startsWith("/admin")) return "admin";
   if (path.startsWith("/compare")) return "compare";
   if (path.startsWith("/t/")) return "share";
   if (path.startsWith("/f/")) return "friend-invite";
@@ -296,6 +298,9 @@ export function App() {
                 onOpenWhatsNew={() => setShowWhatsNew(true)}
               />
             )}
+          </Route>
+          <Route path="/admin">
+            {() => <AdminScreen navigate={setLocation} />}
           </Route>
           <Route path="/meetups">
             {() => <MeetupsScreen threadId={null} navigate={setLocation} />}

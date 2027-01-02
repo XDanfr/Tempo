@@ -55,4 +55,28 @@ class PaletteTest {
             }
         }
     }
+
+    @Test fun customSeedSchemesStayReadableInLightAndDarkModes() {
+        val seeds = listOf(0xFF2E6F40L, 0xFF00658AL, 0xFFFFEB3BL, 0xFF6750A4L, 0xFFD84315L, 0xFF121212L, 0xFFFFFFFFL)
+        for (seed in seeds) for (dark in listOf(false, true)) {
+            val s = seedColorScheme(seed, dark)
+            val pairs = listOf(
+                s.primary to s.onPrimary,
+                s.primaryContainer to s.onPrimaryContainer,
+                s.secondary to s.onSecondary,
+                s.secondaryContainer to s.onSecondaryContainer,
+                s.tertiary to s.onTertiary,
+                s.tertiaryContainer to s.onTertiaryContainer,
+                s.surface to s.onSurface,
+                s.background to s.onBackground,
+                s.surfaceVariant to s.onSurfaceVariant,
+            )
+            for ((bg, fg) in pairs) {
+                assertTrue(
+                    "seed=0x${seed.toString(16)} dark=$dark: $bg / $fg contrast=${colourContrast(bg, fg)}",
+                    colourContrast(bg, fg) >= 4.5f,
+                )
+            }
+        }
+    }
 }

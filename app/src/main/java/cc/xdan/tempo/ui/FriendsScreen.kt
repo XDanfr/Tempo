@@ -1110,7 +1110,11 @@ fun FriendsScreen(
                                 ) {
                                     ScallopedInitial(name, size = 40.dp)
                                     Column(Modifier.weight(1f)) {
-                                        Text(name, style = TempoEmphasizedType.titleEmphasized, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            Text(name, style = TempoEmphasizedType.titleEmphasized, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                            PlusNameBadge(active = friend.badges.contains("plus"), size = 18.dp, onClick = { viewingFriend = friend })
+                                            CompactBadgeIcons(friend.badges, size = 16.dp)
+                                        }
                                         if (statusLine != null) {
                                             Text(
                                                 statusLine,
@@ -1442,6 +1446,7 @@ fun FriendsScreen(
         FriendProfileScreen(
             name = name,
             handle = friend.handle,
+            badges = friend.badges,
             profile = friend.profile,
             friendTimetable = friendTt,
             sharedFreesToday = sharedToday.map { it.time },
@@ -1610,6 +1615,7 @@ fun FriendsScreen(
 internal fun FriendProfileScreen(
     name: String,
     handle: String? = null,
+    badges: List<String> = emptyList(),
     profile: Profile?,
     friendTimetable: Timetable? = null,
     sharedFreesToday: List<TimeSpan> = emptyList(),
@@ -1675,10 +1681,25 @@ internal fun FriendProfileScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 ProfileAvatar(name, 88.dp, spin = true)
-                Text(name, style = MaterialTheme.typography.headlineMedium)
+                var selectedBadge by remember { mutableStateOf<cc.xdan.tempo.plus.BadgeDefinition?>(null) }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(name, style = MaterialTheme.typography.headlineMedium)
+                    PlusNameBadge(
+                        active = badges.contains("plus"),
+                        size = 26.dp,
+                        onClick = { selectedBadge = cc.xdan.tempo.plus.BadgeCatalog.find("plus") },
+                    )
+                }
                 if (!handle.isNullOrBlank()) {
                     Text("@$handle", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                 }
+                if (badges.any { it != "plus" }) {
+                    BadgeRow(badgeIds = badges, medallionSize = 38.dp, onBadgeClick = { selectedBadge = it })
+                }
+                selectedBadge?.let { BadgeDetailDialog(it) { selectedBadge = null } }
                 Text(
                     if (profile != null) stringResource(R.string.as_level_achievements_of, profile.level, profile.achievements, Achievement.entries.size)
                     else stringResource(R.string.as_profile_not_shared),

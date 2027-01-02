@@ -1,6 +1,8 @@
 import {
   Appearance,
   ExpressiveFeel,
+  getNow,
+  SeasonalTheme,
   selectedPreset,
   ThemePreset,
 } from "../core/model";
@@ -205,8 +207,7 @@ const PRESET_TRIPLES: Record<ThemePreset, [number, number, number]> = {
   ROSE: [0xffffb6c6, 0xff914660, 0xffd3bcff],
 };
 
-export function presetColorScheme(preset: ThemePreset, dark: boolean): TempoColorRoles {
-  const [seed, ink, complement] = PRESET_TRIPLES[preset];
+function buildColorScheme(seed: number, ink: number, complement: number, dark: boolean): TempoColorRoles {
   const BLACK = 0xff000000;
   const WHITE = 0xffffffff;
   const neutral = lerpArgb(seed, 0xffbfc6be, 0.45);
@@ -271,6 +272,66 @@ export function presetColorScheme(preset: ThemePreset, dark: boolean): TempoColo
   };
 }
 
+function rotateOklabHue(argb: number, radians: number): number {
+  const [r, g, b] = argbToRgb(argb);
+  const [L, A, B] = linearRgbToOklab(srgbToLinear(r), srgbToLinear(g), srgbToLinear(b));
+  const cos = Math.cos(radians);
+  const sin = Math.sin(radians);
+  const rA = A * cos - B * sin;
+  const rB = A * sin + B * cos;
+  const [lr, lg, lb] = oklabToLinearRgb(L, rA, rB);
+  return rgbToArgb(linearToSrgb255(lr), linearToSrgb255(lg), linearToSrgb255(lb));
+}
+
+export function seedColorScheme(seedArgb: number, dark: boolean): TempoColorRoles {
+  const BLACK = 0xff000000;
+  const WHITE = 0xffffffff;
+  const rawOpaque = ((0xff << 24) | ((seedArgb >>> 0) & 0xffffff)) >>> 0;
+
+  // Lift very dark or dim seeds toward a pastel tonal base so dark-mode primary
+  // and light-mode primaryContainer remain airy and contrast-safe (>= 4.5:1).
+  let seed = rawOpaque;
+  for (let i = 0; i < 100; i++) {
+    const darkSurface = lerpArgb(BLACK, seed, 0.16);
+    const darkContainer = lerpArgb(BLACK, seed, 0.27);
+    const darkText = lerpArgb(BLACK, seed, 0.12);
+    const lightContainer = lerpArgb(seed, WHITE, 0.5);
+    const ok =
+      luminanceArgb(seed) >= 0.42 &&
+      colourContrast(seed, darkContainer) >= 4.5 &&
+      colourContrast(seed, darkSurface) >= 4.5 &&
+      colourContrast(seed, darkText) >= 4.5 &&
+      colourContrast(lightContainer, darkText) >= 4.5;
+    if (ok) break;
+    seed = lerpArgb(rawOpaque, WHITE, (i + 1) / 100);
+  }
+
+  // Derive a high-contrast light-mode primary ink from the raw seed.
+  let ink = rawOpaque;
+  const lightContainer = lerpArgb(seed, WHITE, 0.5);
+  const lightSurface = lerpArgb(WHITE, lerpArgb(seed, 0xffbfc6be, 0.45), 0.12);
+  for (let i = 0; i <= 100; i++) {
+    const candidate = lerpArgb(rawOpaque, BLACK, i / 100);
+    if (
+      colourContrast(candidate, WHITE) >= 4.5 &&
+      colourContrast(candidate, lightContainer) >= 4.5 &&
+      colourContrast(candidate, lightSurface) >= 4.5
+    ) {
+      ink = candidate;
+      break;
+    }
+  }
+
+  // Derive a harmonious pastel complement by rotating hue ~45deg in Oklab.
+  const complement = lerpArgb(rotateOklabHue(seed, Math.PI / 4), WHITE, 0.18);
+  return buildColorScheme(seed, ink, complement, dark);
+}
+
+export function presetColorScheme(preset: ThemePreset, dark: boolean): TempoColorRoles {
+  const [seed, ink, complement] = PRESET_TRIPLES[preset];
+  return buildColorScheme(seed, ink, complement, dark);
+}
+
 function camelToKebab(str: string): string {
   return str.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase();
 }
@@ -286,13 +347,79 @@ export function resolveDarkMode(appearance: Appearance, systemDark: boolean): bo
   }
 }
 
+export function seasonalSeedArgb(season: SeasonalTheme): number | null {
+  switch (season) {
+    case "WINTER":
+      return 0xff8fd3ff;
+    case "HALLOWEEN":
+      return 0xffff8a3d;
+    case "BLOSSOM":
+      return 0xffff9ec7;
+    case "SOLSTICE":
+      return 0xffffd166;
+    case "AUTO":
+      return null;
+  }
+}
+
+export function activeCalendarSeason(month1Based: number): SeasonalTheme | null {
+  if (month1Based === 12) return "WINTER";
+  if (month1Based === 10) return "HALLOWEEN";
+  if (month1Based >= 3 && month1Based <= 5) return "BLOSSOM";
+  if (month1Based >= 6 && month1Based <= 8) return "SOLSTICE";
+  return null;
+}
+
+export function buildProfileThemeVars(
+  appearance: Appearance,
+  allowCustomTheme: boolean,
+  dark: boolean,
+): Record<string, string> | null {
+  if (!allowCustomTheme) return null;
+  let scheme: TempoColorRoles | null = null;
+  if (appearance.profileThemeSeed != null) {
+    scheme = seedColorScheme(appearance.profileThemeSeed, dark);
+  } else if (appearance.profileThemePreset != null) {
+    scheme = presetColorScheme(appearance.profileThemePreset, dark);
+  }
+  if (!scheme) return null;
+  const vars: Record<string, string> = {};
+  for (const [key, value] of Object.entries(scheme) as Array<[keyof TempoColorRoles, string]>) {
+    vars[`--md-sys-color-${camelToKebab(key)}`] = value;
+  }
+  return vars;
+}
+
 export function applyTempoTheme(
   appearance: Appearance,
   systemDark: boolean,
   themeElement: HTMLElement | null,
+  allowCustomTheme = false,
+  seasonalEnabled = false,
 ): TempoColorRoles {
   const dark = resolveDarkMode(appearance, systemDark);
-  const scheme = presetColorScheme(selectedPreset(appearance), dark);
+  const useCustom = allowCustomTheme && appearance.customThemeSeed != null && !appearance.dynamicColour;
+  const month1Based = getNow().getMonth() + 1;
+  const calendarSeason = activeCalendarSeason(month1Based);
+  const resolvedSeasonalSeed = (() => {
+    if (!seasonalEnabled) return null;
+    const chosen = appearance.seasonalTheme ?? "AUTO";
+    if (allowCustomTheme && chosen !== "AUTO") {
+      return seasonalSeedArgb(chosen);
+    }
+    if (chosen === "AUTO" && (calendarSeason === "HALLOWEEN" || calendarSeason === "WINTER")) {
+      return seasonalSeedArgb(calendarSeason);
+    }
+    return null;
+  })();
+
+  const schemeFor = (isDark: boolean) =>
+    useCustom
+      ? seedColorScheme(appearance.customThemeSeed as number, isDark)
+      : resolvedSeasonalSeed != null
+        ? seedColorScheme(resolvedSeasonalSeed, isDark)
+        : presetColorScheme(selectedPreset(appearance), isDark);
+  const scheme = schemeFor(dark);
   const targets: HTMLElement[] = [document.documentElement];
   if (themeElement) targets.push(themeElement);
 
@@ -322,11 +449,10 @@ export function applyTempoTheme(
   }
 
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
-  const preset = selectedPreset(appearance);
   const metaThemes = document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]');
   if (metaThemes.length > 0) {
-    const lightBg = appearance.mode === "SYSTEM" ? presetColorScheme(preset, false).background : scheme.background;
-    const darkBg = appearance.mode === "SYSTEM" ? presetColorScheme(preset, true).background : scheme.background;
+    const lightBg = appearance.mode === "SYSTEM" ? schemeFor(false).background : scheme.background;
+    const darkBg = appearance.mode === "SYSTEM" ? schemeFor(true).background : scheme.background;
 
     for (const meta of metaThemes) {
       if (meta.dataset.tempoMedia === undefined && meta.hasAttribute("media")) {

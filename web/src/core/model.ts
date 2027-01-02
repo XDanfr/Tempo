@@ -69,6 +69,8 @@ export interface PeriodTemplate {
 }
 
 export type ThemePreset = "FOREST" | "OCEAN" | "AMBER" | "MATERIAL_YOU" | "RED" | "VIOLET" | "ROSE";
+export type SeasonalTheme = "AUTO" | "WINTER" | "HALLOWEEN" | "BLOSSOM" | "SOLSTICE";
+export type ProfileAvatarShape = "COOKIE_9" | "SOFT_BURST" | "CLOVER_4" | "SUNNY" | "ARCH" | "CIRCLE";
 export type ThemeMode = "SYSTEM" | "LIGHT" | "DARK";
 export type ExpressiveFeel = "EXPRESSIVE" | "CALM";
 export type BlockStyle = "FILLED" | "OUTLINED";
@@ -92,6 +94,11 @@ export interface Appearance {
   breakStyle: BlockStyle | null;
   showLocations: boolean;
   feel: ExpressiveFeel;
+  customThemeSeed?: number | null;
+  seasonalTheme?: SeasonalTheme;
+  profileThemePreset?: ThemePreset | null;
+  profileThemeSeed?: number | null;
+  profileAvatarShape?: ProfileAvatarShape | null;
 }
 
 export function defaultAppearance(): Appearance {
@@ -104,6 +111,11 @@ export function defaultAppearance(): Appearance {
     breakStyle: null,
     showLocations: true,
     feel: "EXPRESSIVE",
+    customThemeSeed: null,
+    seasonalTheme: "AUTO",
+    profileThemePreset: null,
+    profileThemeSeed: null,
+    profileAvatarShape: null,
   };
 }
 

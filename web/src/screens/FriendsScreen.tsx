@@ -26,6 +26,8 @@ import {
 } from "../components/Icons";
 import { ModalSheet } from "../components/ModalSheet";
 import { QrCodeSvg } from "../components/QrCodeSvg";
+import { PlusNameBadge, TempoBadges } from "../components/TempoBadges";
+import { plusPlugin } from "../plus";
 import { useI18n } from "../i18n";
 import { saveEncryptedProfile } from "../services/accounts";
 import { dmThreadId } from "../services/chat";
@@ -90,7 +92,8 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
   };
   const shareTimetableLabelId = useId();
   const { collection, demoMode, demoVariant, refreshFromDb, remove, select, info } = useTempoStore();
-  const { accountId: storeAccountId, vaultKey: storeVaultKey, syncNow } = useAccountStore();
+  const { accountId: storeAccountId, vaultKey: storeVaultKey, accountStatus, syncNow } = useAccountStore();
+  const isBanned = accountStatus?.ban?.active === true;
   const demoSocial = useMemo(
     () => (demoMode ? buildDemoSocialBundle(demoVariant ?? "university") : null),
     [demoMode, demoVariant],
@@ -99,6 +102,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
   const vaultKey = demoSocial ? "demo-vault-key" : storeVaultKey;
 
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [plusModalOpen, setPlusModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [friendsSnap, setFriendsSnap] = useState<FriendsSnapshot>({ friends: [], incoming: [], outgoing: [] });
@@ -701,7 +705,13 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                     {(name[0] ?? "?").toUpperCase()}
                   </span>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700 }}>{name}</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <span style={{ fontWeight: 700 }}>{name}</span>
+                      {req.badges?.includes("plus") && (
+                        <PlusNameBadge active size={20} onClick={() => setPlusModalOpen(true)} />
+                      )}
+                      <TempoBadges badges={req.badges} compact />
+                    </div>
                     <div style={{ fontSize: 12, opacity: 0.78 }}>
                       {req.handle ? `@${req.handle} · ` : ""}{t("ws_friends_wants_friends")}
                     </div>
@@ -820,7 +830,13 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                       {(name[0] ?? "?").toUpperCase()}
                     </span>
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 700 }}>{name}</div>
+                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                        <span style={{ fontWeight: 700 }}>{name}</span>
+                        {f.badges?.includes("plus") && (
+                          <PlusNameBadge active size={20} onClick={() => setPlusModalOpen(true)} />
+                        )}
+                        <TempoBadges badges={f.badges} compact />
+                      </div>
                       <div
                         style={{
                           fontSize: 12,
@@ -947,10 +963,15 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
               onChange={(e) => setSearchHandle(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") void handleAddByHandle(); }}
             />
-            <button type="button" className="tempo-pill-btn" onClick={() => void handleAddByHandle()}>
+            <button type="button" className="tempo-pill-btn" disabled={isBanned} onClick={() => void handleAddByHandle()}>
               {t("action_add")}
             </button>
           </div>
+          {isBanned && (
+            <p className="tempo-muted" style={{ margin: "6px 0 0", fontSize: 12.5 }}>
+              Friend requests are currently paused on your account. See the You tab for details.
+            </p>
+          )}
         </div>
 
         {/* Live Match Card */}
@@ -962,7 +983,13 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                 {(liveMatch.displayName[0] ?? "?").toUpperCase()}
               </ScallopedBadge>
               <div>
-                <div style={{ fontWeight: 700 }}>{liveMatch.displayName}</div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                  <span style={{ fontWeight: 700 }}>{liveMatch.displayName}</span>
+                  {liveMatch.badges?.includes("plus") && (
+                    <PlusNameBadge active size={20} onClick={() => setPlusModalOpen(true)} />
+                  )}
+                  <TempoBadges badges={liveMatch.badges} compact />
+                </div>
                 <div className="tempo-muted" style={{ fontSize: 12 }}>@{liveMatch.handle}</div>
               </div>
             </div>
@@ -973,7 +1000,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
             ) : liveMatch.outgoingRequest ? (
               <span className="tempo-choice-chip">{t("ws_friends_chip_requested")}</span>
             ) : (
-              <button type="button" className="tempo-pill-btn" onClick={() => void handleSendToHandle(liveMatch.handle)}>
+              <button type="button" className="tempo-pill-btn" disabled={isBanned} onClick={() => void handleSendToHandle(liveMatch.handle)}>
                 {t("friends_add")}
               </button>
             )}
@@ -1172,6 +1199,14 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
 
           return (
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              {f.badges && f.badges.length > 0 && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                  {f.badges.includes("plus") && (
+                    <PlusNameBadge active size={28} onClick={() => setPlusModalOpen(true)} />
+                  )}
+                  <TempoBadges badges={f.badges} />
+                </div>
+              )}
               {f.profile && (
                 <div style={{ padding: "12px 14px", borderRadius: 18, background: "var(--md-sys-color-tertiary-container)", color: "var(--md-sys-color-on-tertiary-container)" }}>
                   <strong>{t("profile_level", { level: f.profile.level })}</strong> · {t("ws_friends_level_achievements", { count: f.profile.achievements })}
@@ -1463,6 +1498,7 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
             : t("ws_friends_info_groups")}
         </p>
       </ModalSheet>
+      <plusPlugin.PlusModal open={plusModalOpen} onClose={() => setPlusModalOpen(false)} />
     </div>
   );
 }

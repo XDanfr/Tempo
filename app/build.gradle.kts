@@ -1,3 +1,5 @@
+import com.android.build.api.variant.ResValue
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -19,6 +21,8 @@ val hasPlayUploadSigning = playUploadSigning.values.any { !it.isNullOrBlank() }
 require(!hasPlayUploadSigning || playUploadSigning.values.all { !it.isNullOrBlank() }) {
     "Play upload signing requires TEMPO_PLAY_KEYSTORE_PATH, TEMPO_PLAY_KEYSTORE_PASSWORD, TEMPO_PLAY_KEY_ALIAS and TEMPO_PLAY_KEY_PASSWORD."
 }
+
+val hasPlusPlugin = findProject(":plus") != null
 
 android {
     namespace = "cc.xdan.tempo"
@@ -56,10 +60,12 @@ android {
             dimension = "distribution"
             isDefault = true
             buildConfigField("boolean", "SIDELOAD_UPDATES_ENABLED", "true")
+            buildConfigField("boolean", "PLUS_PLUGIN_ENABLED", "false")
         }
         create("play") {
             dimension = "distribution"
             buildConfigField("boolean", "SIDELOAD_UPDATES_ENABLED", "false")
+            buildConfigField("boolean", "PLUS_PLUGIN_ENABLED", hasPlusPlugin.toString())
             if (hasPlayUploadSigning) signingConfig = signingConfigs.getByName("playUpload")
             else if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
@@ -125,6 +131,12 @@ abstract class SyncReleasesManifestTask : DefaultTask() {
 
 androidComponents {
     onVariants { variant ->
+        if (variant.flavorName == "play" && variant.buildType == "qa") {
+            variant.resValues.put(
+                variant.makeResValueKey("string", "app_name"),
+                ResValue("Tempo Plus QA"),
+            )
+        }
         if (variant.buildType == "release" && variant.flavorName == "play" && hasPlayUploadSigning) {
             variant.signingConfig.setConfig(android.signingConfigs.getByName("playUpload"))
         }
@@ -145,6 +157,10 @@ dependencies {
     implementation(project(":core:schedule"))
     implementation(project(":core:data"))
     implementation(project(":core:designsystem"))
+    implementation(project(":core:plus-api"))
+    if (hasPlusPlugin) {
+        add("playImplementation", project(":plus"))
+    }
     implementation(platform(libs.compose.bom))
     implementation("androidx.glance:glance-appwidget:1.3.0-alpha02")
     implementation(libs.compose.ui)

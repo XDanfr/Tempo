@@ -1,8 +1,25 @@
+import fs from "node:fs";
+import path from "node:path";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 
+const customPlusEntry = process.env.TEMPO_PLUS_WEB_ENTRY
+  ? path.resolve(process.env.TEMPO_PLUS_WEB_ENTRY)
+  : path.resolve(__dirname, "../plus/web/index.ts");
+const disablePlus = process.env.VITE_TEMPO_DISABLE_PLUS === "true";
+const tempoPlusEntry =
+  !disablePlus && fs.existsSync(customPlusEntry)
+    ? customPlusEntry
+    : path.resolve(__dirname, "src/plus/ossPlugin.ts");
+
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@tempo-plus": tempoPlusEntry,
+    },
+    dedupe: ["react", "react-dom"],
+  },
   plugins: [
     react(),
     VitePWA({

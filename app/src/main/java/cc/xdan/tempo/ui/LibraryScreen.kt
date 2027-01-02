@@ -14,8 +14,13 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Place
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cc.xdan.tempo.plus.AccountStatusStore
+import cc.xdan.tempo.plus.PlusRegistry
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -222,6 +227,10 @@ fun SubjectEditor(existing: Subject?, sessionCount: Int, onDismiss: () -> Unit, 
     var icon by rememberSaveable { mutableStateOf(existing?.icon ?: SubjectIcon.NONE) }
     var manualIcon by rememberSaveable { mutableStateOf(existing != null) }
     var showIcons by remember { mutableStateOf(false) }
+    var showCustomHex by remember { mutableStateOf(false) }
+    var showPlusSheet by remember { mutableStateOf(false) }
+    val entitled by AccountStatusStore.isPlusEntitled.collectAsStateWithLifecycle()
+    val plugin = PlusRegistry.plugin
     val draft = listOf(name.trim(), location.trim(), colour, icon)
     val initial = remember { draft }
     val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
@@ -258,8 +267,43 @@ fun SubjectEditor(existing: Subject?, sessionCount: Int, onDismiss: () -> Unit, 
                     }
                 }
             }
+            if (plugin.isPluginInstalled) {
+                val isCustomActive = subjectColours.none { it.argb == colour }
+                Surface(
+                    onClick = {
+                        if (inputMode.inputMode == InputMode.Touch) focus.clearFocus()
+                        keyboard?.hide()
+                        if (entitled) showCustomHex = true else showPlusSheet = true
+                    },
+                    color = if (isCustomActive) Color(colour) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = if (isCustomActive && expressive) CachedExpressiveShapes.Cookie9Sided else CircleShape,
+                    border = BorderStroke(
+                        if (isCustomActive) 3.dp else 1.dp,
+                        if (isCustomActive) subjectOutline(Color(colour), MaterialTheme.colorScheme.surface)
+                        else MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                    modifier = Modifier.semantics { contentDescription = "Custom HEX subject colour" },
+                ) {
+                    Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                        Icon(
+                            if (entitled) Icons.Outlined.Colorize else Icons.Outlined.Lock,
+                            contentDescription = null,
+                            tint = if (isCustomActive) subjectForeground(Color(colour))
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
         }
         Text(subjectColours.firstOrNull { it.argb == colour }?.name ?: stringResource(R.string.library_colour_custom), style = MaterialTheme.typography.bodySmall)
+        if (!plugin.isPluginInstalled) {
+            Text(
+                "Custom HEX colours are available with Tempo Plus on Google Play and Tempo Web.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         OutlinedButton(onClick = { focus.clearFocus(); keyboard?.hide(); showIcons = true }, modifier = Modifier.fillMaxWidth()) {
             Icon(icon.vector() ?: Icons.Outlined.GridView, null)
             Text(stringResource(R.string.library_icon_label, icon.label()), Modifier.padding(start = 12.dp))
@@ -271,4 +315,18 @@ fun SubjectEditor(existing: Subject?, sessionCount: Int, onDismiss: () -> Unit, 
         }
     }
     if (showIcons) IconPicker(icon, { showIcons = false }, { icon = it; manualIcon = true; showIcons = false })
+    if (showCustomHex && plugin.isPluginInstalled) {
+        plugin.CustomHexPickerSheet(
+            initialArgb = colour,
+            title = "Custom subject colour",
+            onPick = { picked ->
+                colour = picked
+                showCustomHex = false
+            },
+            onDismiss = { showCustomHex = false },
+        )
+    }
+    if (showPlusSheet) {
+        TempoPlusUpgradeSheet(onDismiss = { showPlusSheet = false })
+    }
 }

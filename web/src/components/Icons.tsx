@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { ProfileAvatarShape } from "../core/model";
 
 interface IconProps {
   size?: number;
@@ -302,6 +303,93 @@ function buildScallopPath(lobes = 10, rValley = 16.5, rControl = 20.4): string {
 
 const SCALLOP_9_PATH = buildScallopPath(9);
 const SCALLOP_6_PATH = buildScallopPath(6);
+const SOFT_BURST_PATH = buildScallopPath(12, 16.2, 20.1);
+const CLOVER_4_PATH = buildScallopPath(4, 13.8, 22.8);
+const SUNNY_8_PATH = buildScallopPath(8, 15.6, 20.6);
+const ARCH_PATH = "M 20 3 C 30.2 3 36.5 9.8 36.5 20.5 V 30.5 C 36.5 34.8 33.4 37.5 29 37.5 H 11 C 6.6 37.5 3.5 34.8 3.5 30.5 V 20.5 C 3.5 9.8 9.8 3 20 3 Z";
+
+export const PROFILE_AVATAR_SHAPES: Array<{ id: ProfileAvatarShape; label: string }> = [
+  { id: "COOKIE_9", label: "Cookie" },
+  { id: "SOFT_BURST", label: "Burst" },
+  { id: "CLOVER_4", label: "Clover" },
+  { id: "SUNNY", label: "Sunny" },
+  { id: "ARCH", label: "Arch" },
+  { id: "CIRCLE", label: "Circle" },
+];
+
+export function AvatarShapeBadge({
+  shape = "COOKIE_9",
+  size = 60,
+  fill = "var(--md-sys-color-primary-container)",
+  color = "var(--md-sys-color-on-primary-container)",
+  spin = false,
+  children,
+}: {
+  shape?: ProfileAvatarShape | null;
+  size?: number;
+  fill?: string;
+  color?: string;
+  spin?: boolean;
+  children?: ReactNode;
+}) {
+  const effective: ProfileAvatarShape = shape ?? "COOKIE_9";
+  const shouldSpin = spin && effective !== "ARCH" && effective !== "CIRCLE";
+  const path =
+    effective === "SOFT_BURST"
+      ? SOFT_BURST_PATH
+      : effective === "CLOVER_4"
+        ? CLOVER_4_PATH
+        : effective === "SUNNY"
+          ? SUNNY_8_PATH
+          : effective === "ARCH"
+            ? ARCH_PATH
+            : SCALLOP_9_PATH;
+
+  return (
+    <span
+      className={shouldSpin ? "tempo-spin-slow" : "tempo-scallop-wrap"}
+      style={{
+        position: "relative",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        width: size,
+        height: size,
+        color,
+        flexShrink: 0,
+      }}
+    >
+      <svg
+        className={shouldSpin ? "tempo-spin-bg" : undefined}
+        width={size}
+        height={size}
+        viewBox="0 0 40 40"
+        aria-hidden="true"
+        style={{ display: "block" }}
+      >
+        {effective === "CIRCLE" ? (
+          <circle cx="20" cy="20" r="17.5" fill={fill} />
+        ) : (
+          <path d={path} fill={fill} />
+        )}
+      </svg>
+      <span
+        style={{
+          position: "absolute",
+          inset: 0,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          fontWeight: 700,
+          fontSize: Math.round(size * 0.38),
+          lineHeight: 1,
+        }}
+      >
+        {children}
+      </span>
+    </span>
+  );
+}
 
 const FRIEND_PASTEL_COLOURS = [
   "#96cbff",

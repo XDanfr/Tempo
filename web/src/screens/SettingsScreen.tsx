@@ -12,6 +12,7 @@ import {
   parseMinute,
   ProgressMode,
   PURPOSE_META,
+  SeasonalTheme,
   ThemeMode,
   ThemePreset,
   Timetable,
@@ -20,13 +21,16 @@ import {
 } from "../core/model";
 import { PeriodPlanner } from "../core/schedule";
 import { LATEST_VERSION } from "../core/releases";
-import { presetColorScheme } from "../design/theme";
+import { argbToHex, hexToArgb, presetColorScheme, seedColorScheme } from "../design/theme";
 import { LOCALE_OPTIONS, LocalePreference, TranslationKey, useI18n } from "../i18n";
+import { plusPlugin } from "../plus";
+import { isPlusEntitled, useAccountStore } from "../state/accountStore";
 import { useInstallPrompt } from "../state/installPrompt";
 import { useTempoStore } from "../state/store";
 import { SegmentedChoiceGroup, TempoSwitch, TempoSwitchRow, ToggleChip } from "../components/AccessibleControls";
 import { useSeasonalTouches } from "../components/SeasonalSnow";
 import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, EyeIcon, FlameIcon, InstallAppIcon, NewReleasesIcon, PaletteIcon } from "../components/Icons";
+import { PlusNameBadge } from "../components/TempoBadges";
 import { registerEscapeHandler, unregisterEscapeHandler } from "../components/modalStack";
 
 type SubPage = "root" | "appearance" | "progress" | "language" | "dates" | "hours" | "periods";
@@ -70,6 +74,14 @@ const MODE_KEYS: Record<ThemeMode, TranslationKey> = {
   LIGHT: "theme_mode_light",
   DARK: "theme_mode_dark",
 };
+
+const SEASONAL_OPTIONS: Array<{ id: SeasonalTheme; label: string; dot: string }> = [
+  { id: "AUTO", label: "Auto", dot: "conic-gradient(#8fd3ff, #ff9ec7, #ffd166, #ff8a3d, #8fd3ff)" },
+  { id: "WINTER", label: "Winter", dot: "#8fd3ff" },
+  { id: "HALLOWEEN", label: "Halloween", dot: "#ff8a3d" },
+  { id: "BLOSSOM", label: "Blossom", dot: "#ff9ec7" },
+  { id: "SOLSTICE", label: "Solstice", dot: "#ffd166" },
+];
 
 const PURPOSE_KEYS: Record<TimetablePurpose, TranslationKey> = {
   SCHOOL: "purpose_school",
@@ -117,7 +129,14 @@ export function SettingsScreen({
     setAchievements,
   } = useTempoStore();
   const { canInstall, isInstalled, promptInstall } = useInstallPrompt();
+  const { accountId, accountStatus, refreshAccountStatus, setShowPlusBadge, openPlusOnboarding } = useAccountStore();
+  const entitled = isPlusEntitled(accountStatus);
   const [seasonalTouches, setSeasonalTouches] = useSeasonalTouches();
+  const [plusModalOpen, setPlusModalOpen] = useState(false);
+  const [profileThemeOpen, setProfileThemeOpen] = useState(false);
+  const [customHexOpen, setCustomHexOpen] = useState(false);
+  const [plusCheckBusy, setPlusCheckBusy] = useState(false);
+  const [plusNote, setPlusNote] = useState<string | null>(null);
 
   const [page, setPage] = useState<SubPage>(() => {
     try {
@@ -212,10 +231,10 @@ export function SettingsScreen({
               className="tempo-preset-grid"
               aria-labelledby={presetLabelId}
               value={appearance.preset}
-              onChange={(p) => patchAppearance({ preset: p, dynamicColour: false })}
+              onChange={(p) => patchAppearance({ preset: p, dynamicColour: false, customThemeSeed: null })}
               options={PRESETS.map((p) => {
                 const scheme = presetColorScheme(p, isDark);
-                const selected = appearance.preset === p;
+                const selected = appearance.preset === p && appearance.customThemeSeed == null;
                 return {
                   value: p,
                   style: {
@@ -252,6 +271,65 @@ export function SettingsScreen({
               })}
             />
           </div>
+
+          {plusPlugin.isPluginInstalled && (
+            <div className="tempo-custom-theme-row">
+              <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1 }}>
+                {(() => {
+                  const activeSeed = appearance.customThemeSeed;
+                  const seedPreview =
+                    activeSeed != null ? seedColorScheme(activeSeed, isDark) : null;
+                  return (
+                    <span
+                      className="tempo-custom-hex-dot"
+                      style={{
+                        width: 28,
+                        height: 28,
+                        background: seedPreview
+                          ? seedPreview.primary
+                          : "conic-gradient(#ffb6c6, #ffd59b, #b7f397, #a2dfff, #d3bcff, #ffb6c6)",
+                      }}
+                      aria-hidden="true"
+                    />
+                  );
+                })()}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>Custom HEX theme</div>
+                  <div className="tempo-muted" style={{ fontSize: 12 }}>
+                    {appearance.customThemeSeed != null
+                      ? entitled
+                        ? `Active: ${argbToHex(appearance.customThemeSeed).toUpperCase()}`
+                        : `Saved (${argbToHex(appearance.customThemeSeed).toUpperCase()}) · requires active Tempo Plus`
+                      : entitled
+                        ? "Seed the entire app with any hex colour"
+                        : "Available with Tempo Plus"}
+                  </div>
+                </div>
+              </div>
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                {appearance.customThemeSeed != null && (
+                  <button
+                    type="button"
+                    className="tempo-choice-chip"
+                    onClick={() => patchAppearance({ customThemeSeed: null })}
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={entitled ? "tempo-pill-btn tonal" : "tempo-badge-pill tempo-badge-plus-cta"}
+                  style={{ height: 34, padding: "0 14px", fontSize: 12.5 }}
+                  onClick={() => {
+                    if (entitled) setCustomHexOpen(true);
+                    else setPlusModalOpen(true);
+                  }}
+                >
+                  {entitled ? (appearance.customThemeSeed != null ? "Change" : "Pick colour") : "Plus"}
+                </button>
+              </div>
+            </div>
+          )}
 
           <div className="tempo-field">
             <span id={brightnessLabelId} className="tempo-field-label">{t("appearance_brightness")}</span>
@@ -351,6 +429,52 @@ export function SettingsScreen({
               </span>
             </div>
           </TempoSwitchRow>
+
+          {plusPlugin.isPluginInstalled && (
+            <div className="tempo-field tempo-seasonal-picker-block">
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <span className="tempo-field-label">Seasonal theme</span>
+                {!entitled && (
+                  <PlusNameBadge active={false} size={20} onClick={() => setPlusModalOpen(true)} />
+                )}
+              </div>
+              <div className="tempo-seasonal-chip-row">
+                {SEASONAL_OPTIONS.map((opt) => {
+                  const selected = (appearance.seasonalTheme ?? "AUTO") === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`tempo-seasonal-chip ${selected ? "is-selected" : ""}`}
+                      onClick={() => {
+                        if (!entitled && opt.id !== "AUTO") {
+                          setPlusModalOpen(true);
+                          return;
+                        }
+                        if (opt.id !== "AUTO" && !seasonalTouches) {
+                          setSeasonalTouches(true);
+                        }
+                        patchAppearance({
+                          seasonalTheme: opt.id,
+                          customThemeSeed: opt.id !== "AUTO" ? null : appearance.customThemeSeed,
+                        });
+                      }}
+                    >
+                      <span
+                        className="tempo-profile-swatch-dot"
+                        style={{ background: opt.dot }}
+                        aria-hidden="true"
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <span className="tempo-muted" style={{ fontSize: 11.5 }}>
+                Auto applies Halloween orange in October and Winter snow in December. Plus unlocks any season anytime.
+              </span>
+            </div>
+          )}
         </section>
         </>
       );
@@ -968,6 +1092,112 @@ export function SettingsScreen({
           </div>
         )}
 
+        <section
+          className={
+            plusPlugin.isPluginInstalled
+              ? "tempo-plus-vibrant-card tempo-plus-settings-card"
+              : "tempo-bento-card tempo-plus-settings-card"
+          }
+          style={{ display: "flex", flexDirection: "column", gap: 10 }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              <PlusNameBadge
+                active={entitled || plusPlugin.isPluginInstalled}
+                size={38}
+                onClick={() => setPlusModalOpen(true)}
+              />
+              <div>
+                <h2 style={{ margin: 0, fontSize: 17 }}>Tempo Plus</h2>
+                <div className={plusPlugin.isPluginInstalled ? "tempo-plus-vibrant-sub" : "tempo-muted"} style={{ fontSize: 12 }}>
+                  {entitled
+                    ? `Active${accountStatus?.plus.seq != null ? ` · #${accountStatus.plus.seq}` : ""}`
+                    : plusPlugin.isPluginInstalled
+                      ? "$5 one-time on GitHub Sponsors · Web & Android"
+                      : "Available on Google Play and Tempo Web"}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              className={
+                entitled
+                  ? "tempo-pill-btn tonal"
+                  : plusPlugin.isPluginInstalled
+                    ? "tempo-pill-btn tempo-plus-cta-btn"
+                    : "tempo-pill-btn"
+              }
+              style={{ height: 34, padding: "0 14px", fontSize: 12.5 }}
+              onClick={() => setPlusModalOpen(true)}
+            >
+              {entitled ? "Manage" : plusPlugin.isPluginInstalled ? "Explore" : "Learn more"}
+            </button>
+          </div>
+
+          {entitled && accountStatus?.plus ? (
+            <>
+              <TempoSwitchRow
+                checked={accountStatus.plus.showBadge}
+                onChange={(next) => void setShowPlusBadge(next).catch(() => setPlusNote("Could not update badge setting."))}
+              >
+                <span>Show + supporter badge next to name</span>
+              </TempoSwitchRow>
+              {plusPlugin.isPluginInstalled && (
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  {plusPlugin.ProfileThemeModal && (
+                    <button
+                      type="button"
+                      className="tempo-choice-chip tempo-pressable"
+                      onClick={() => setProfileThemeOpen(true)}
+                    >
+                      <PaletteIcon size={14} />
+                      <span>Profile theme</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="tempo-choice-chip tempo-pressable"
+                    onClick={() => openPlusOnboarding()}
+                  >
+                    <span>Replay Plus welcome</span>
+                  </button>
+                </div>
+              )}
+            </>
+          ) : plusPlugin.isPluginInstalled && accountId ? (
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <button
+                type="button"
+                className="tempo-text-action"
+                disabled={plusCheckBusy}
+                onClick={async () => {
+                  setPlusCheckBusy(true);
+                  setPlusNote(null);
+                  try {
+                    const next = await refreshAccountStatus();
+                    setPlusNote(
+                      next?.plus.active
+                        ? "Tempo Plus restored!"
+                        : "No active Tempo Plus entitlement found yet.",
+                    );
+                  } finally {
+                    setPlusCheckBusy(false);
+                  }
+                }}
+              >
+                {plusCheckBusy ? "Checking…" : "Restore purchases"}
+              </button>
+              {plusNote && <span className="tempo-muted" style={{ fontSize: 12 }}>{plusNote}</span>}
+            </div>
+          ) : (
+            <p className={plusPlugin.isPluginInstalled ? "tempo-plus-vibrant-sub" : "tempo-muted"} style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45 }}>
+              {plusPlugin.isPluginInstalled
+                ? "Custom HEX, profile palettes & shapes, and seasonal themes. Expressive stays 100% free."
+                : "Plus extras aren't bundled in this open-source build. All core features remain free."}
+            </p>
+          )}
+        </section>
+
         <section className="tempo-bento-card" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
           <div>
             <h2 style={{ margin: 0, fontSize: 17 }}>{t("settings_about_author")}</h2>
@@ -999,6 +1229,21 @@ export function SettingsScreen({
       <div className="tempo-two-pane-detail">
         {renderDetailPanel()}
       </div>
+
+      <plusPlugin.PlusModal open={plusModalOpen} onClose={() => setPlusModalOpen(false)} />
+      {plusPlugin.ProfileThemeModal && (
+        <plusPlugin.ProfileThemeModal
+          open={profileThemeOpen}
+          onClose={() => setProfileThemeOpen(false)}
+        />
+      )}
+      <plusPlugin.CustomHexPicker
+        open={customHexOpen}
+        title="Custom theme colour"
+        initialArgb={appearance.customThemeSeed ?? hexToArgb(presetColorScheme(appearance.preset, isDark).primary)}
+        onPick={(argb) => patchAppearance({ customThemeSeed: argb, dynamicColour: false })}
+        onClose={() => setCustomHexOpen(false)}
+      />
     </div>
   );
 }

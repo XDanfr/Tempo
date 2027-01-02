@@ -135,6 +135,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cc.xdan.tempo.plus.AccountStatusStore
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -926,6 +928,8 @@ fun MeetupThreadDialog(
 
     val deviceLocation = remember { readLastCoarseLocation(context) }
     val showcaseActive = cc.xdan.tempo.showcase.ShowcaseHooks.isActive
+    val accountStatus by AccountStatusStore.status.collectAsStateWithLifecycle()
+    val socialBanned = accountStatus.ban?.active == true
     var keyMissing by remember(threadId, showcaseActive) {
         mutableStateOf(if (showcaseActive) false else ChatClient.threadKey(context, account, threadId) == null)
     }
@@ -1533,7 +1537,7 @@ fun MeetupThreadDialog(
                         // Composer row (switches cleanly into live voice recording bar while recording)
                         val hasText = composer.isNotBlank()
                         val isSendMode = hasText || isRecording
-                        val canInteract = !sending && !keyMissing
+                        val canInteract = !sending && !keyMissing && !socialBanned
 
                         Row(
                             Modifier.fillMaxWidth(),
@@ -1676,7 +1680,7 @@ fun MeetupThreadDialog(
                                                 haptics.tick()
                                                 attachDockOpen = !attachDockOpen
                                             },
-                                            enabled = !keyMissing,
+                                            enabled = !keyMissing && !socialBanned,
                                             shape = if (attachDockOpen && expressive) RoundedCornerShape(14.dp) else CircleShape,
                                             color = plusBg,
                                             contentColor = plusFg,
@@ -1693,16 +1697,17 @@ fun MeetupThreadDialog(
                                         Box(Modifier.weight(1f).padding(vertical = 8.dp)) {
                                             if (composer.isEmpty()) {
                                                 Text(
-                                                    stringResource(R.string.as_message_placeholder, title),
+                                                    if (socialBanned) "Social features are paused on your account."
+                                                    else stringResource(R.string.as_message_placeholder, title),
                                                     style = MaterialTheme.typography.bodyMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    color = if (socialBanned) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
                                                 )
                                             }
                                             BasicTextField(
                                                 value = composer,
-                                                enabled = !keyMissing,
+                                                enabled = !keyMissing && !socialBanned,
                                                 onValueChange = {
                                                     composer = it.take(500)
                                                     if (it.isNotEmpty()) attachDockOpen = false
@@ -1742,7 +1747,7 @@ fun MeetupThreadDialog(
                             )
                             val buttonColor by animateColorAsState(
                                 targetValue = when {
-                                    keyMissing -> MaterialTheme.colorScheme.surfaceContainerHighest
+                                    keyMissing || socialBanned -> MaterialTheme.colorScheme.surfaceContainerHighest
                                     micCancelArmed -> MaterialTheme.colorScheme.error
                                     isSendMode -> MaterialTheme.colorScheme.primary
                                     else -> MaterialTheme.colorScheme.secondaryContainer
@@ -1752,7 +1757,7 @@ fun MeetupThreadDialog(
                             )
                             val buttonContentColor by animateColorAsState(
                                 targetValue = when {
-                                    keyMissing -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    keyMissing || socialBanned -> MaterialTheme.colorScheme.onSurfaceVariant
                                     micCancelArmed -> MaterialTheme.colorScheme.onError
                                     isSendMode -> MaterialTheme.colorScheme.onPrimary
                                     else -> MaterialTheme.colorScheme.onSecondaryContainer

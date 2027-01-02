@@ -70,12 +70,22 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handleIntent(intent)
         if (!cc.xdan.tempo.showcase.ShowcaseHooks.isActive) {
             cc.xdan.tempo.account.AccountStore.restore(this)
+            cc.xdan.tempo.plus.AccountStatusStore.restore(this)
             cc.xdan.tempo.account.FriendNotifications.ensureScheduled(applicationContext)
         }
         enableEdgeToEdge()
         val repository = TimetableRepository(applicationContext)
         setContent {
             val showcaseSession = cc.xdan.tempo.showcase.ShowcaseHooks.session
+            LaunchedEffect(Unit) {
+                cc.xdan.tempo.plus.PlusRegistry.plugin.initialize(applicationContext)
+                if (showcaseSession == null) {
+                    cc.xdan.tempo.plus.AccountStatusStore.recomputeEntitled(applicationContext)
+                    if (cc.xdan.tempo.account.AccountStore.current(applicationContext) != null) {
+                        cc.xdan.tempo.plus.AccountStatusStore.refresh(applicationContext)
+                    }
+                }
+            }
             val model: TempoViewModel = viewModel(factory = object : ViewModelProvider.Factory {
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T =

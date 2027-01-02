@@ -2,12 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import { AchievementDef, evaluateAchievements } from "../core/achievements";
 import { activeTimetable, collectionOwnAppearance, collectionProgressMode, displayDate, isReadOnlyTimetable, selectedPreset, todayIsoLocal } from "../core/model";
 import { Progress } from "../core/schedule";
-import { hexToArgb, resolveDarkMode, subjectForeground } from "../design/theme";
+import { buildProfileThemeVars, hexToArgb, presetColorScheme, resolveDarkMode, seedColorScheme, subjectForeground } from "../design/theme";
 import { renderAchievementStoryCard } from "../export/socialCards";
 import { ShareCardModal } from "../components/ShareCardModal";
 import { AccountFlowModal } from "../components/AccountFlowModal";
+import { BanBanner } from "../components/BanBanner";
+import { PlusNameBadge, TempoBadges } from "../components/TempoBadges";
 import {
   avatarPastelColour,
+  AvatarShapeBadge,
   CalendarIcon,
   CloudDoneIcon,
   CloudOffIcon,
@@ -20,13 +23,14 @@ import {
   SendNavIcon,
   SettingsIcon,
   ShareIcon,
-  SpinningShapeBadge,
+  ShieldIcon,
   TrophyIcon,
 } from "../components/Icons";
 import { ModalSheet } from "../components/ModalSheet";
+import { plusPlugin } from "../plus";
 import { ShareStore } from "../services/shareSync";
 import { getMyHandle } from "../services/social";
-import { useAccountStore } from "../state/accountStore";
+import { isPlusEntitled, useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
 import { localizedAchievementDetail, localizedAchievementTitle, useI18n } from "../i18n";
 
@@ -36,6 +40,7 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
   const {
     accountId,
     vaultKey,
+    accountStatus,
     syncing,
     lastSyncedAt,
     pendingRecoveryVault,
@@ -47,6 +52,8 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
   const [nameSheetOpen, setNameSheetOpen] = useState(false);
   const [nameInput, setNameInput] = useState(collection?.profileName ?? "");
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [plusModalOpen, setPlusModalOpen] = useState(false);
+  const [profileThemeModalOpen, setProfileThemeModalOpen] = useState(false);
   const [allAchievementsOpen, setAllAchievementsOpen] = useState(false);
   const [selectedAch, setSelectedAch] = useState<(AchievementDef & { unlocked: boolean; unlockedAt?: number; currentProgress?: number }) | null>(null);
   const [shareCard, setShareCard] = useState<{ title: string; filenameBase: string; renderCanvas: () => HTMLCanvasElement } | null>(null);
@@ -105,6 +112,12 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
   const readOnly = isReadOnlyTimetable(active);
   const progressMode = collectionProgressMode(collection);
   const appearance = collectionOwnAppearance(collection);
+  const entitled = isPlusEntitled(accountStatus);
+  const systemDark =
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const isDarkTheme = resolveDarkMode(appearance, systemDark);
   const summary = Progress.summary(active, todayIso, achResult.bonusXp);
   const unlockedList = achResult.items.filter((a) => a.unlocked);
   const latestUnlocked = unlockedList[unlockedList.length - 1] ?? null;
@@ -144,48 +157,81 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
     navigate("/settings");
   };
 
+  const profileThemeVars = buildProfileThemeVars(appearance, entitled, isDarkTheme);
+  const showOwnFilledPlus = entitled && (accountStatus?.plus.showBadge !== false);
+  const showOwnOutlinedPlus = !entitled && plusPlugin.isPluginInstalled;
+  const nonPlusBadges = (accountStatus?.badges ?? []).filter((b) => b !== "plus");
+
   return (
-    <div className="tempo-page-stack">
+    <div
+      className={`tempo-page-stack${profileThemeVars ? " tempo-profile-themed" : ""}`}
+      style={profileThemeVars as React.CSSProperties | undefined}
+    >
       {/* Frameless Profile Header matching ProfileScreen.kt */}
       <div className="tempo-stagger" style={{ ["--i" as string]: 0, display: "flex", alignItems: "center", gap: 14, padding: "4px 0" }}>
         {(() => {
-          const fill = avatarPastelColour(trimmedName || "T");
+          const fill =
+            entitled && appearance.profileThemeSeed != null
+              ? seedColorScheme(appearance.profileThemeSeed, isDarkTheme).primaryContainer
+              : entitled && appearance.profileThemePreset != null
+                ? presetColorScheme(appearance.profileThemePreset, isDarkTheme).primaryContainer
+                : avatarPastelColour(trimmedName || "T");
           return (
-            <SpinningShapeBadge size={60} fill={fill} color={subjectForeground(hexToArgb(fill))}>
+            <AvatarShapeBadge
+              shape={entitled ? appearance.profileAvatarShape : "COOKIE_9"}
+              size={60}
+              fill={fill}
+              color={subjectForeground(hexToArgb(fill))}
+              spin
+            >
               <strong style={{ fontSize: 22 }}>{initial}</strong>
-            </SpinningShapeBadge>
+            </AvatarShapeBadge>
           );
         })()}
 
         <div style={{ minWidth: 0, flex: 1 }}>
-          <button
-            type="button"
-            onClick={() => {
-              setNameInput(collection.profileName);
-              setNameSheetOpen(true);
-            }}
-            style={{
-              border: "none",
-              background: "transparent",
-              color: "var(--md-sys-color-on-surface)",
-              fontFamily: "var(--tempo-font)",
-              fontSize: 22,
-              fontWeight: 700,
-              padding: 0,
-              cursor: "pointer",
-              display: "inline-flex",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            <span>{trimmedName || t("wy_you_your_name")}</span>
-            <span className="tempo-muted" style={{ fontSize: 14 }}>✎</span>
-          </button>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              onClick={() => {
+                setNameInput(collection.profileName);
+                setNameSheetOpen(true);
+              }}
+              style={{
+                border: "none",
+                background: "transparent",
+                color: "var(--md-sys-color-on-surface)",
+                fontFamily: "var(--tempo-font)",
+                fontSize: 22,
+                fontWeight: 700,
+                padding: 0,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <span>{trimmedName || t("wy_you_your_name")}</span>
+              <span className="tempo-muted" style={{ fontSize: 14 }}>✎</span>
+            </button>
+            {(showOwnFilledPlus || showOwnOutlinedPlus) && (
+              <PlusNameBadge
+                active={showOwnFilledPlus}
+                size={24}
+                onClick={() => setPlusModalOpen(true)}
+              />
+            )}
+          </div>
           <div style={{ fontSize: 13, fontWeight: 600, color: "var(--md-sys-color-primary)", marginTop: 2 }}>
             {myHandle
               ? tp("wy_you_meta_handle_one", "wy_you_meta_handle_other", unlockedList.length, { handle: myHandle, level: summary.level })
               : tp("wy_you_meta_one", "wy_you_meta_other", unlockedList.length, { level: summary.level })}
           </div>
+          {nonPlusBadges.length > 0 && (
+            <div style={{ marginTop: 8 }}>
+              <TempoBadges badges={nonPlusBadges} dark={isDarkTheme} />
+            </div>
+          )}
         </div>
 
         <button
@@ -198,6 +244,53 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
           <span>{t("wy_you_themes")}</span>
         </button>
       </div>
+
+      {/* Entitled quick chips / Non-entitled vibrant Plus card */}
+      {entitled && plusPlugin.isPluginInstalled ? (
+        <div className="tempo-you-plus-chips tempo-stagger" style={{ ["--i" as string]: 1 }}>
+          {plusPlugin.ProfileThemeModal && (
+            <button
+              type="button"
+              className="tempo-choice-chip tempo-pressable"
+              onClick={() => setProfileThemeModalOpen(true)}
+            >
+              <PaletteIcon size={15} />
+              <span>Profile theme</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="tempo-choice-chip tempo-plus-quick-chip tempo-pressable"
+            onClick={() => setPlusModalOpen(true)}
+          >
+            <span className="tempo-plus-quick-dot" aria-hidden="true">+</span>
+            <span>Tempo Plus</span>
+          </button>
+        </div>
+      ) : !entitled && plusPlugin.isPluginInstalled ? (
+        <section className="tempo-plus-vibrant-card tempo-stagger" style={{ ["--i" as string]: 1 }}>
+          <div className="tempo-plus-vibrant-card-row">
+            <PlusNameBadge active size={46} onClick={() => setPlusModalOpen(true)} />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <strong style={{ fontSize: 16, display: "block" }}>Tempo Plus</strong>
+              <span className="tempo-plus-vibrant-sub">
+                Custom HEX themes, profile palettes &amp; avatar shapes, and seasonal vibes. Expressive stays free for everyone.
+              </span>
+            </div>
+            <button
+              type="button"
+              className="tempo-pill-btn tempo-plus-cta-btn tempo-pressable"
+              onClick={() => setPlusModalOpen(true)}
+            >
+              Explore
+            </button>
+          </div>
+        </section>
+      ) : null}
+
+      {accountStatus?.ban?.active && (
+        <BanBanner ban={accountStatus.ban} />
+      )}
 
       {/* XP Progress Card */}
       {progressMode === "STREAKS" && (
@@ -390,6 +483,23 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
               </div>
               <span>→</span>
             </button>
+
+            {accountStatus?.isAdmin === true && (
+              <button
+                type="button"
+                className="tempo-settings-row tempo-admin-entry-row"
+                onClick={() => navigate("/admin")}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <ShieldIcon size={18} />
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 14 }}>Admin</div>
+                    <div className="tempo-muted" style={{ fontSize: 12 }}>Stats, badges, Plus grants &amp; safety</div>
+                  </div>
+                </div>
+                <span>→</span>
+              </button>
+            )}
 
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, paddingTop: 4 }}>
               <button type="button" className="tempo-pill-btn outlined" onClick={() => void signOut()}>
@@ -649,6 +759,13 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
       </ModalSheet>
 
       <AccountFlowModal open={accountModalOpen} onClose={() => setAccountModalOpen(false)} />
+      <plusPlugin.PlusModal open={plusModalOpen} onClose={() => setPlusModalOpen(false)} />
+      {plusPlugin.ProfileThemeModal && (
+        <plusPlugin.ProfileThemeModal
+          open={profileThemeModalOpen}
+          onClose={() => setProfileThemeModalOpen(false)}
+        />
+      )}
       <ShareCardModal
         open={shareCard !== null}
         title={shareCard?.title ?? ""}

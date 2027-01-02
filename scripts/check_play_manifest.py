@@ -24,6 +24,7 @@ ALLOWED_PERMISSIONS = {
     "android.permission.FOREGROUND_SERVICE",     # androidx.work:work-runtime (no FGS type declared/started)
     "android.permission.USE_BIOMETRIC",          # androidx.biometric via credentials-play-services-auth
     "android.permission.USE_FINGERPRINT",        # androidx.biometric via credentials-play-services-auth
+    "com.android.vending.BILLING",               # com.android.billingclient:billing-ktx (Play Plus plugin)
     "cc.xdan.tempo.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
 }
 

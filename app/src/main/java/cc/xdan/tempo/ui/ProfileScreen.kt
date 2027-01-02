@@ -91,11 +91,19 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import cc.xdan.tempo.R
 import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.LocalIsDarkTheme
 import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.TempoShapes
+import cc.xdan.tempo.design.profileColorScheme
 import cc.xdan.tempo.design.subjectForeground
+import cc.xdan.tempo.model.Appearance
 import cc.xdan.tempo.model.ExpressiveFeel
+import cc.xdan.tempo.model.ProfileAvatarShape
+import cc.xdan.tempo.model.ThemePreset
+import android.os.Build
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.ui.unit.sp
 import cc.xdan.tempo.i18n.labelRes
 import cc.xdan.tempo.i18n.weekdayShortRes
@@ -109,20 +117,41 @@ import cc.xdan.tempo.model.progressMode
 import cc.xdan.tempo.schedule.Progress
 import cc.xdan.tempo.schedule.ScheduleBlock
 import cc.xdan.tempo.schedule.ScheduleResolver
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cc.xdan.tempo.plus.AccountStatusStore
+import cc.xdan.tempo.plus.BadgeDefinition
+import cc.xdan.tempo.plus.PlusRegistry
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-/** Your initial on a slowly turning cookie shape. */
+/** Your initial on a slowly turning sculpted shape. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ProfileAvatar(name: String, size: androidx.compose.ui.unit.Dp, spin: Boolean = false) {
+fun ProfileAvatar(
+    name: String,
+    size: androidx.compose.ui.unit.Dp,
+    spin: Boolean = false,
+    avatarShape: ProfileAvatarShape? = null,
+) {
     val feel = cc.xdan.tempo.design.LocalExpressiveFeel.current
     val expressive = feel == cc.xdan.tempo.model.ExpressiveFeel.EXPRESSIVE
     val colour = personColour(name.ifBlank { "Tempo" })
     val turn = rememberInfiniteTransition(label = "avatar")
+    val resolvedShape = when {
+        avatarShape != null -> when (avatarShape) {
+            ProfileAvatarShape.COOKIE_9 -> CachedExpressiveShapes.Cookie9Sided
+            ProfileAvatarShape.SOFT_BURST -> CachedExpressiveShapes.SoftBurst
+            ProfileAvatarShape.CLOVER_4 -> CachedExpressiveShapes.Clover4Leaf
+            ProfileAvatarShape.SUNNY -> CachedExpressiveShapes.Sunny
+            ProfileAvatarShape.ARCH -> CachedExpressiveShapes.Arch
+            ProfileAvatarShape.CIRCLE -> CircleShape
+        }
+        expressive -> CachedExpressiveShapes.Cookie9Sided
+        else -> CircleShape
+    }
     val rotation by turn.animateFloat(
         0f,
-        if (spin && expressive) 360f else 0f,
+        if (spin && expressive && avatarShape != ProfileAvatarShape.CIRCLE && avatarShape != ProfileAvatarShape.ARCH) 360f else 0f,
         infiniteRepeatable(tween(30_000, easing = androidx.compose.animation.core.LinearEasing)),
         label = "spin",
     )
@@ -130,7 +159,7 @@ fun ProfileAvatar(name: String, size: androidx.compose.ui.unit.Dp, spin: Boolean
         Box(
             Modifier.matchParentSize()
                 .graphicsLayer { rotationZ = rotation }
-                .clip(if (expressive) CachedExpressiveShapes.Cookie9Sided else CircleShape)
+                .clip(resolvedShape)
                 .background(colour),
         )
         if (name.isBlank()) Icon(Icons.Outlined.Person, null, Modifier.size(size * .5f), tint = subjectForeground(colour))
@@ -155,6 +184,7 @@ fun ProfileScreen(
     profileName: String,
     setProfileName: (String) -> Unit,
     collection: TimetableCollection? = null,
+    setAppearance: (Appearance) -> Unit = {},
     openSettings: (SettingsPage?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -170,6 +200,18 @@ fun ProfileScreen(
     val signedInAccount = remember(collection?.activeId, showcaseSession) {
         showcaseSession?.account ?: cc.xdan.tempo.account.AccountStore.current(context)
     }
+    val accountStatus by AccountStatusStore.status.collectAsStateWithLifecycle()
+    val plusEntitled by AccountStatusStore.isPlusEntitled.collectAsStateWithLifecycle()
+    val effectiveBadges by AccountStatusStore.effectiveBadges.collectAsStateWithLifecycle()
+    val plugin = PlusRegistry.plugin
+    val ownAppearance = collection?.ownAppearance ?: timetable.appearance
+    val dark = LocalIsDarkTheme.current
+    val qaMode = remember(plusEntitled, accountStatus) { plugin.qaOverrideMode(context) }
+    val scope = rememberCoroutineScope()
+    var showPlusSheet by rememberSaveable { mutableStateOf(false) }
+    var showProfileThemeSheet by rememberSaveable { mutableStateOf(false) }
+    var showAppIconSheet by rememberSaveable { mutableStateOf(false) }
+    var activeBadgeDetail by remember { mutableStateOf<BadgeDefinition?>(null) }
     var headerHandle by remember(signedInAccount?.accountId, showcaseSession) {
         mutableStateOf(showcaseSession?.handle)
     }
@@ -182,6 +224,16 @@ fun ProfileScreen(
         }
         val acc = signedInAccount ?: return@LaunchedEffect
         headerHandle = runCatching { cc.xdan.tempo.account.Accounts.myHandle(acc) }.getOrNull()
+        AccountStatusStore.refresh(context, acc)
+    }
+
+    val customProfileScheme = remember(ownAppearance, plusEntitled, dark) {
+        if (!plusEntitled) null
+        else if (ownAppearance.profileThemePreset == ThemePreset.MATERIAL_YOU && ownAppearance.profileThemeSeed == null && Build.VERSION.SDK_INT >= 31) {
+            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        } else {
+            profileColorScheme(ownAppearance, plusEntitled, dark)
+        }
     }
 
     val weeklyMinutes = remember(timetable, today) {
@@ -193,6 +245,7 @@ fun ProfileScreen(
         }
     }
 
+    val profileBody: @Composable () -> Unit = {
     Box(Modifier.fillMaxSize()) {
         val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
         LazyColumn(
@@ -203,7 +256,10 @@ fun ProfileScreen(
             item(key = "header") {
                 val themesButton: @Composable () -> Unit = {
                     ExpressiveSurface(
-                        onClick = { openSettings(SettingsPage.APPEARANCE) },
+                        onClick = {
+                            if (plusEntitled && plugin.isPluginInstalled) showProfileThemeSheet = true
+                            else openSettings(SettingsPage.APPEARANCE)
+                        },
                         shape = if (expressive) RoundedCornerShape(16.dp) else CircleShape,
                         color = MaterialTheme.colorScheme.primaryContainer,
                         contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -214,7 +270,10 @@ fun ProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(Icons.Outlined.Palette, null, Modifier.size(16.dp))
-                            Text(stringResource(R.string.ap_profile_themes), style = TempoEmphasizedType.labelEmphasized)
+                            Text(
+                                if (plusEntitled && plugin.isPluginInstalled) "Style" else stringResource(R.string.ap_profile_themes),
+                                style = TempoEmphasizedType.labelEmphasized,
+                            )
                         }
                     }
                 }
@@ -242,23 +301,40 @@ fun ProfileScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
-                                    ProfileAvatar(profileName, 64.dp, spin = true)
+                                    ProfileAvatar(
+                                        name = profileName,
+                                        size = 64.dp,
+                                        spin = true,
+                                        avatarShape = if (plusEntitled) ownAppearance.profileAvatarShape else null,
+                                    )
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        ExpressiveSurface(
-                                            onClick = { draft = profileName; editing = true },
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = Color.Transparent,
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                Text(
-                                                    profileName.ifBlank { stringResource(R.string.ap_profile_add_name) },
-                                                    style = MaterialTheme.typography.headlineSmall,
-                                                    fontWeight = FontWeight.Bold,
-                                                    maxLines = 2,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                                Icon(Icons.Outlined.Edit, stringResource(R.string.ap_profile_edit_name), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            ExpressiveSurface(
+                                                onClick = { draft = profileName; editing = true },
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = Color.Transparent,
+                                                modifier = Modifier.weight(1f, fill = false),
+                                            ) {
+                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                    Text(
+                                                        profileName.ifBlank { stringResource(R.string.ap_profile_add_name) },
+                                                        style = MaterialTheme.typography.headlineSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Icon(Icons.Outlined.Edit, stringResource(R.string.ap_profile_edit_name), Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
                                             }
+                                            PlusNameBadge(
+                                                active = effectiveBadges.contains("plus"),
+                                                showWhenInactive = !plusEntitled && plugin.isPluginInstalled,
+                                                size = 24.dp,
+                                                onClick = { showPlusSheet = true },
+                                            )
                                         }
                                         ExpressiveSurface(
                                             onClick = {
@@ -290,6 +366,11 @@ fun ProfileScreen(
                                     }
                                     if (wideHeader) themesButton()
                                 }
+                                BadgeRow(
+                                    badgeIds = if (signedInAccount != null) effectiveBadges else effectiveBadges.filter { it == "plus" },
+                                    medallionSize = 38.dp,
+                                    onBadgeClick = { activeBadgeDetail = it },
+                                )
                                 if (!wideHeader) {
                                     Row(
                                         Modifier.fillMaxWidth(),
@@ -327,6 +408,28 @@ fun ProfileScreen(
                     }
                 }
             }
+
+        if (accountStatus.ban?.active == true) {
+            item(key = "banBanner") {
+                BanBanner(accountStatus.ban!!)
+            }
+        }
+
+        if (plugin.isPluginInstalled) {
+            item(key = "plusCard") {
+                TempoPlusCard(
+                    entitled = plusEntitled,
+                    status = accountStatus,
+                    pluginInstalled = plugin.isPluginInstalled,
+                    qaMode = qaMode,
+                    compact = plusEntitled,
+                    onOpenUpgrade = { showPlusSheet = true },
+                    onOpenProfileTheme = if (plusEntitled) ({ showProfileThemeSheet = true }) else null,
+                    onOpenAppIcon = if (plusEntitled) ({ showAppIconSheet = true }) else null,
+                    onReplayWelcome = if (plusEntitled) ({ AccountStatusStore.openPlusOnboarding() }) else null,
+                )
+            }
+        }
 
         if (timetable.progress == ProgressMode.STREAKS) {
             item(key = "xpCard") {
@@ -575,6 +678,29 @@ fun ProfileScreen(
         },
         confirmButton = { Button(onClick = { setProfileName(draft); editing = false }) { Text(stringResource(R.string.action_save)) } },
     )
+    activeBadgeDetail?.let { badge ->
+        BadgeDetailDialog(badge) { activeBadgeDetail = null }
+    }
+    if (showPlusSheet) {
+        TempoPlusUpgradeSheet(onDismiss = { showPlusSheet = false })
+    }
+    if (showProfileThemeSheet && plugin.isPluginInstalled) {
+        plugin.ProfileThemeSheet(
+            appearance = ownAppearance,
+            onUpdateAppearance = setAppearance,
+            onDismiss = { showProfileThemeSheet = false },
+        )
+    }
+    if (showAppIconSheet && plugin.isPluginInstalled) {
+        plugin.AppIconPickerSheet(onDismiss = { showAppIconSheet = false })
+    }
+    }
+
+    if (customProfileScheme != null) {
+        MaterialTheme(colorScheme = customProfileScheme, content = profileBody)
+    } else {
+        profileBody()
+    }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

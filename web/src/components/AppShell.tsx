@@ -21,7 +21,7 @@ import { Progress } from "../core/schedule";
 import { applyTempoTheme, resolveDarkMode } from "../design/theme";
 import { localizedSessionWord, t, useI18n } from "../i18n";
 import { publishDisplayName } from "../services/profilePublish";
-import { useAccountStore } from "../state/accountStore";
+import { isPlusEntitled, useAccountStore } from "../state/accountStore";
 import { dismissInstallBanner, isInstallBannerDismissed, useInstallPrompt } from "../state/installPrompt";
 import { useTempoStore } from "../state/store";
 import {
@@ -43,10 +43,11 @@ import {
   ScallopedBadge,
   SettingsIcon,
 } from "./Icons";
-import { SeasonalSnowOverlay } from "./SeasonalSnow";
+import { plusPlugin } from "../plus";
+import { SeasonalSnowOverlay, useSeasonalTouches } from "./SeasonalSnow";
 
 export type TopTab = "now" | "timetable" | "meetups" | "friends";
-export type RouteKind = TopTab | "you" | "library" | "settings" | "compare" | "share" | "friend-invite" | "group-invite" | "handle";
+export type RouteKind = TopTab | "you" | "library" | "settings" | "compare" | "admin" | "share" | "friend-invite" | "group-invite" | "handle";
 
 interface AppShellProps {
   routeKind: RouteKind;
@@ -134,8 +135,10 @@ export function AppShell({
     setShowImageExport,
   } = useTempoStore();
 
-  const { accountId, vaultKey } = useAccountStore();
+  const { accountId, vaultKey, accountStatus, showPlusOnboarding, dismissPlusOnboarding } = useAccountStore();
   const isSignedInUnlocked = Boolean(accountId && vaultKey);
+  const allowCustomTheme = isPlusEntitled(accountStatus);
+  const [seasonalTouches] = useSeasonalTouches();
 
   const systemDark = useSystemDark();
   const isDesktop = useIsDesktop();
@@ -165,8 +168,8 @@ export function AppShell({
   );
 
   useEffect(() => {
-    applyTempoTheme(appearance, systemDark, themeRef.current);
-  }, [appearance, systemDark]);
+    applyTempoTheme(appearance, systemDark, themeRef.current, allowCustomTheme, seasonalTouches);
+  }, [appearance, systemDark, allowCustomTheme, seasonalTouches]);
 
   // Keep the published display name current (encrypted profile + handle
   // display_name), mirroring Android. Runs on sign-in/unlock too, so
@@ -222,7 +225,7 @@ export function AppShell({
   }, []);
 
   const handleBack = () => {
-    if (routeKind === "settings") navigate("/you");
+    if (routeKind === "settings" || routeKind === "admin") navigate("/you");
     else if (routeKind === "library" || routeKind === "compare") navigate("/timetable");
     else navigate("/");
   };
@@ -278,7 +281,7 @@ export function AppShell({
         )}
 
         <div className="tempo-main-column">
-          {!effectiveHideChrome && (
+          {!effectiveHideChrome && routeKind !== "admin" && (
           <header className="tempo-topbar">
             <div className="tempo-topbar-left">
               {routeKind === "you" || routeKind === "library" || routeKind === "settings" || routeKind === "compare" ? (
@@ -540,6 +543,12 @@ export function AppShell({
         )}
 
         <SeasonalSnowOverlay routeKey={`${routeKind}:${location}`} immersive={isImmersiveMeetups} />
+        {plusPlugin.PlusOnboardingModal && (
+          <plusPlugin.PlusOnboardingModal
+            open={showPlusOnboarding}
+            onClose={dismissPlusOnboarding}
+          />
+        )}
         {overlay}
       </div>
     </M3eTheme>

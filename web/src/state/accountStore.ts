@@ -1,4 +1,9 @@
 import { create } from "zustand";
+import {
+  AccountStatus,
+  fetchAccountStatus,
+  setShowPlusBadge as apiSetShowPlusBadge,
+} from "../services/accountStatus";
 import { ApiError } from "../services/api";
 import {
   confirmSessionUnauthorized,
@@ -20,6 +25,25 @@ const PENDING_RECOVERY_KEY = "pending-recovery-vault";
 const IDENTITY_PUBLISHED_KEY = "identity-published";
 const IDENTITY_PUBLISH_OK_INTERVAL_MS = 24 * 86_400_000;
 const IDENTITY_PUBLISH_RETRY_INTERVAL_MS = 15 * 60_000;
+const PLUS_ONBOARDING_SEEN_PREFIX = "tempo_plus_onboarding_seen_";
+
+function hasSeenPlusOnboarding(accountId: string): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(PLUS_ONBOARDING_SEEN_PREFIX + accountId) === "1";
+  } catch {
+    return true;
+  }
+}
+
+function markPlusOnboardingSeen(accountId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PLUS_ONBOARDING_SEEN_PREFIX + accountId, "1");
+  } catch {
+    // ignore storage errors
+  }
+}
 
 /**
  * Fire-and-forget identity-key publication, throttled by a device-local meta
@@ -58,6 +82,8 @@ interface AccountStoreState {
   accountReady: boolean;
   accountId: string | null;
   vaultKey: string | null;
+  accountStatus: AccountStatus | null;
+  showPlusOnboarding: boolean;
   syncing: boolean;
   lastSyncedAt: number;
   pendingRecoveryVault: string | null;
@@ -71,6 +97,10 @@ interface AccountStoreState {
   registerPasskey: (displayName: string) => Promise<boolean>;
   signIn: () => Promise<boolean>;
   unlockWithCode: (code: string) => Promise<boolean>;
+  refreshAccountStatus: () => Promise<AccountStatus | null>;
+  setShowPlusBadge: (show: boolean) => Promise<void>;
+  openPlusOnboarding: () => void;
+  dismissPlusOnboarding: () => void;
   dismissNewRecoveryCode: () => void;
   setNewRecoveryCodeToShow: (code: string | null) => void;
   clearAccountError: () => void;
@@ -79,16 +109,69 @@ interface AccountStoreState {
   deleteAccount: () => Promise<void>;
 }
 
+export function isPlusEntitled(status: AccountStatus | null | undefined): boolean {
+  return status?.plus.active === true;
+}
+
 export const useAccountStore = create<AccountStoreState>((set, get) => ({
   accountReady: false,
   accountId: null,
   vaultKey: null,
+  accountStatus: null,
+  showPlusOnboarding: false,
   syncing: false,
   lastSyncedAt: 0,
   pendingRecoveryVault: null,
   needsRecoverySetup: false,
   newRecoveryCodeToShow: null,
   accountError: null,
+
+  async refreshAccountStatus() {
+    const { accountId } = get();
+    if (!accountId) {
+      set({ accountStatus: null });
+      return null;
+    }
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return get().accountStatus;
+    }
+    try {
+      const status = await fetchAccountStatus();
+      // Ignore stale responses if the user signed out or switched accounts mid-flight.
+      if (get().accountId !== accountId) return null;
+      const shouldPromptOnboarding =
+        status.plus.active && !hasSeenPlusOnboarding(accountId);
+      set((state) => ({
+        accountStatus: status,
+        showPlusOnboarding: state.showPlusOnboarding || shouldPromptOnboarding,
+      }));
+      return status;
+    } catch (e) {
+      if (e instanceof ApiError && (e.status === 404 || e.status === 401)) {
+        if (e.status === 404 && get().accountId === accountId) {
+          // Endpoint not deployed yet — stay fail-closed without breaking UX.
+          set({ accountStatus: null });
+        }
+      }
+      return null;
+    }
+  },
+
+  async setShowPlusBadge(show: boolean) {
+    const res = await apiSetShowPlusBadge(show);
+    const current = get().accountStatus;
+    if (current) {
+      set({
+        accountStatus: {
+          ...current,
+          plus: { ...current.plus, showBadge: res.showBadge },
+          badges: res.badges,
+        },
+      });
+    } else {
+      await get().refreshAccountStatus();
+    }
+  },
 
   async restore() {
     ensureCrossTabChannel();
@@ -111,6 +194,9 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
         });
         if (saved?.accountId && saved.vaultKey) {
           void publishIdentityThrottled(saved.accountId, saved.vaultKey);
+        }
+        if (saved?.accountId) {
+          void get().refreshAccountStatus();
         }
       } catch (e) {
         set({
@@ -142,6 +228,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
         // Surface initial-sync failures instead of swallowing them.
         await get().syncNow(false);
       }
+      void get().refreshAccountStatus();
       return !get().accountError;
     } catch (e) {
       set({
@@ -196,6 +283,7 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
         // silently leaving the user on a stuck login screen.
         await get().syncNow(false);
       }
+      void get().refreshAccountStatus();
       return !get().accountError;
     } catch (e) {
       set({
@@ -225,6 +313,16 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
       });
       return false;
     }
+  },
+
+  openPlusOnboarding() {
+    set({ showPlusOnboarding: true });
+  },
+
+  dismissPlusOnboarding() {
+    const { accountId } = get();
+    if (accountId) markPlusOnboardingSeen(accountId);
+    set({ showPlusOnboarding: false });
   },
 
   dismissNewRecoveryCode() {
@@ -279,6 +377,9 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
             .info(`${pulled.removedNames.join(", ")} stopped sharing, so their timetable was removed`);
         }
         await useTempoStore.getState().refreshFromDb();
+        if (accountId) {
+          void get().refreshAccountStatus();
+        }
 
         const shareFailures = [...pushFailures, ...pulled.failures];
         if (shareFailures.length > 0 && !silent) {
@@ -299,6 +400,8 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
             set({
               accountId: null,
               vaultKey: null,
+              accountStatus: null,
+              showPlusOnboarding: false,
               pendingRecoveryVault: null,
               needsRecoverySetup: false,
               newRecoveryCodeToShow: null,
@@ -333,6 +436,8 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
       set({
         accountId: null,
         vaultKey: null,
+        accountStatus: null,
+        showPlusOnboarding: false,
         pendingRecoveryVault: null,
         needsRecoverySetup: false,
         newRecoveryCodeToShow: null,
@@ -357,6 +462,8 @@ export const useAccountStore = create<AccountStoreState>((set, get) => ({
       set({
         accountId: null,
         vaultKey: null,
+        accountStatus: null,
+        showPlusOnboarding: false,
         pendingRecoveryVault: null,
         needsRecoverySetup: false,
         newRecoveryCodeToShow: null,
@@ -384,6 +491,8 @@ onCrossTabEvent((event) => {
     useAccountStore.setState({
       accountId: null,
       vaultKey: null,
+      accountStatus: null,
+      showPlusOnboarding: false,
       pendingRecoveryVault: null,
       needsRecoverySetup: false,
       newRecoveryCodeToShow: null,
