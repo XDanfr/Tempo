@@ -261,4 +261,78 @@ describe("export/scheduleExport", () => {
     expect(fillTexts).toContain("Key");
     expect(fillTexts).toContain("Tempo");
   });
+
+  it("renders static holiday accents for all 7 holiday palettes + Midnight Gold including St. Patrick's clover medallions", () => {
+    const table = createSampleTimetable(false);
+    // 2026-03-16 is a Monday (matching createSampleTimetable's sessions on day 1)
+    const plan = scheduleImagePlan(table, "2026-03-16", false, 1080, {
+      timetableName: true,
+      subjectNames: true,
+      locations: false,
+      notes: false,
+    });
+    const holidayIds = [
+      "NEW_YEARS",
+      "VALENTINES",
+      "ST_PATRICKS",
+      "EASTER",
+      "HALLOWEEN",
+      "BONFIRE",
+      "CHRISTMAS",
+      "MIDNIGHT_GOLD",
+    ] as const;
+
+    for (const paletteId of holidayIds) {
+      const arcSpy = vi.fn();
+      const ctx = {
+        fillStyle: "",
+        strokeStyle: "",
+        lineWidth: 1,
+        lineCap: "butt",
+        lineJoin: "miter",
+        font: "",
+        globalAlpha: 1,
+        fillRect: vi.fn(),
+        fillText: vi.fn(),
+        beginPath: vi.fn(),
+        closePath: vi.fn(),
+        rect: vi.fn(),
+        clip: vi.fn(),
+        roundRect: vi.fn(),
+        moveTo: vi.fn(),
+        lineTo: vi.fn(),
+        quadraticCurveTo: vi.fn(),
+        bezierCurveTo: vi.fn(),
+        ellipse: vi.fn(),
+        arc: arcSpy,
+        fill: vi.fn(),
+        stroke: vi.fn(),
+        save: vi.fn(),
+        restore: vi.fn(),
+        translate: vi.fn(),
+        rotate: vi.fn(),
+        scale: vi.fn(),
+        measureText: vi.fn((text: string) => ({ width: text.length * 10 })),
+      } as unknown as CanvasRenderingContext2D;
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx);
+
+      const res = renderScheduleCanvas(plan, {
+        aspect: "POST_4_5",
+        preset: "FOREST",
+        paletteId,
+        dark: true,
+        showTitle: true,
+        showFooter: true,
+        subtitle: "Tue 17 Mar",
+        emptyDayLabel: "Nothing scheduled",
+        moreLabel: (n) => `+${n} more`,
+      });
+      expect(res.width).toBe(1080);
+      expect(res.height).toBe(1350);
+      if (paletteId === "ST_PATRICKS") {
+        // Each 4-leaf clover calls ctx.arc 4 times; emblem + 6 accents + clover subject medallions > 28
+        expect(arcSpy.mock.calls.length).toBeGreaterThan(28);
+      }
+    }
+  });
 });

@@ -31,8 +31,8 @@ import { useInstallPrompt } from "../state/installPrompt";
 import { useTempoStore } from "../state/store";
 import { SegmentedChoiceGroup, TempoSwitch, TempoSwitchRow, ToggleChip } from "../components/AccessibleControls";
 import { useSeasonalTouches } from "../components/SeasonalSnow";
-import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, EyeIcon, FlameIcon, InstallAppIcon, NewReleasesIcon, PaletteIcon, TempoPlusEmblem } from "../components/Icons";
-import { PlusNameBadge } from "../components/TempoBadges";
+import { BookmarksIcon, CalendarIcon, CheckIcon, ClockIcon, ExpandMoreIcon, EyeIcon, FlameIcon, InstallAppIcon, NewReleasesIcon, PaletteIcon, TempoPlusEmblem } from "../components/Icons";
+import { HolidayMotifId, HolidayThemePreviewCard } from "../components/HolidayMotifs";
 import { registerEscapeHandler, unregisterEscapeHandler } from "../components/modalStack";
 
 type SubPage = "root" | "appearance" | "progress" | "language" | "dates" | "hours" | "periods";
@@ -77,8 +77,7 @@ const MODE_KEYS: Record<ThemeMode, TranslationKey> = {
   DARK: "theme_mode_dark",
 };
 
-const SEASONAL_OPTIONS: Array<{ id: SeasonalTheme; label: string; dot: string; windowLabel?: string }> = [
-  { id: "AUTO", label: "Auto", dot: "conic-gradient(#E8C97A, #FF9EB5, #1ec96b, #c9a7ff, #ff6d1a, #FFD166, #7bcbff, #E8C97A)" },
+const HOLIDAY_OPTIONS: Array<{ id: HolidayMotifId & SeasonalTheme; label: string; dot: string; windowLabel: string }> = [
   { id: "NEW_YEARS", ...SEASON_METADATA.NEW_YEARS },
   { id: "VALENTINES", ...SEASON_METADATA.VALENTINES },
   { id: "ST_PATRICKS", ...SEASON_METADATA.ST_PATRICKS },
@@ -146,6 +145,10 @@ export function SettingsScreen({
   const [plusModalOpen, setPlusModalOpen] = useState(false);
   const [profileThemeOpen, setProfileThemeOpen] = useState(false);
   const [customHexOpen, setCustomHexOpen] = useState(false);
+  const [holidaysOpen, setHolidaysOpen] = useState(() => {
+    const initial = collection ? collectionOwnAppearance(collection).seasonalTheme : timetable.appearance.seasonalTheme;
+    return normalizeSeasonalTheme(initial) !== "AUTO";
+  });
   const [plusCheckBusy, setPlusCheckBusy] = useState(false);
   const [plusNote, setPlusNote] = useState<string | null>(null);
 
@@ -288,6 +291,103 @@ export function SettingsScreen({
               })}
             />
           </div>
+
+          {plusPlugin.isPluginInstalled && (() => {
+            const activeShownSeason = normalizeSeasonalTheme(
+              previewAppearance?.seasonalTheme ?? appearance.seasonalTheme,
+            );
+            const holidaySelected = activeShownSeason !== "AUTO";
+            const expanded = holidaysOpen || holidaySelected;
+            const activeHolidayMeta = holidaySelected
+              ? HOLIDAY_OPTIONS.find((h) => h.id === activeShownSeason) ?? null
+              : null;
+
+            return (
+              <div className="tempo-holiday-collapsible">
+                <button
+                  type="button"
+                  className={`tempo-holiday-collapsible-toggle ${expanded ? "is-open" : ""}`}
+                  aria-expanded={expanded}
+                  onClick={() => setHolidaysOpen((prev) => !prev)}
+                >
+                  <div className="tempo-holiday-collapsible-title">
+                    <span>Holiday &amp; Plus themes</span>
+                    <span className="tempo-holiday-card-plus-badge is-inline" aria-hidden="true">+</span>
+                    {activeHolidayMeta && (
+                      <span className="tempo-holiday-active-pill">
+                        {activeHolidayMeta.label}
+                      </span>
+                    )}
+                  </div>
+                  <span className={`tempo-holiday-chevron ${expanded ? "is-open" : ""}`} aria-hidden="true">
+                    <ExpandMoreIcon size={18} />
+                  </span>
+                </button>
+
+                {expanded && (
+                  <div className="tempo-holiday-collapsible-body">
+                    <div className="tempo-holiday-grid">
+                      {HOLIDAY_OPTIONS.map((opt) => {
+                        const selected = activeShownSeason === opt.id;
+                        return (
+                          <HolidayThemePreviewCard
+                            key={opt.id}
+                            id={opt.id}
+                            label={opt.label}
+                            subtitle={opt.windowLabel}
+                            dark={isDark}
+                            selected={selected}
+                            showPlusBadge
+                            onClick={() => {
+                              if (!entitled) {
+                                setPreviewAppearance({
+                                  ...appearance,
+                                  seasonalTheme: opt.id,
+                                  customThemeSeed: null,
+                                  dynamicColour: false,
+                                });
+                                return;
+                              }
+                              if (!seasonalTouches) {
+                                setSeasonalTouches(true);
+                              }
+                              patchAppearance({
+                                seasonalTheme: opt.id,
+                                customThemeSeed: null,
+                              });
+                            }}
+                          />
+                        );
+                      })}
+                    </div>
+                    <div className="tempo-holiday-footer-row">
+                      <span className="tempo-muted" style={{ fontSize: 11.5 }}>
+                        {entitled
+                          ? "Tap any holiday to apply year-round, or switch back to Auto (calendar)."
+                          : "Tap any holiday to live-preview — Get Tempo Plus to keep it year-round."}
+                      </span>
+                      {holidaySelected && (
+                        <button
+                          type="button"
+                          className="tempo-choice-chip"
+                          style={{ height: 30, fontSize: 12, padding: "0 11px", flexShrink: 0 }}
+                          onClick={() => {
+                            if (!entitled) {
+                              clearPreviewAppearance();
+                            } else {
+                              patchAppearance({ seasonalTheme: "AUTO" });
+                            }
+                          }}
+                        >
+                          Use Auto (calendar)
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {plusPlugin.isPluginInstalled && (
             <div className="tempo-custom-theme-row">
@@ -443,64 +543,6 @@ export function SettingsScreen({
               </span>
             </div>
           </TempoSwitchRow>
-
-          {plusPlugin.isPluginInstalled && (
-            <div className="tempo-field tempo-seasonal-picker-block">
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                <span className="tempo-field-label">Seasonal theme</span>
-                {!entitled && (
-                  <PlusNameBadge active={false} size={20} onClick={() => setPlusModalOpen(true)} />
-                )}
-              </div>
-              <div className="tempo-seasonal-chip-row">
-                {SEASONAL_OPTIONS.map((opt) => {
-                  const activeShownSeason = normalizeSeasonalTheme(
-                    previewAppearance?.seasonalTheme ?? appearance.seasonalTheme,
-                  );
-                  const selected = activeShownSeason === opt.id;
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      className={`tempo-seasonal-chip ${selected ? "is-selected" : ""}`}
-                      onClick={() => {
-                        if (!entitled) {
-                          if (opt.id === "AUTO") {
-                            clearPreviewAppearance();
-                            return;
-                          }
-                          setPreviewAppearance({
-                            ...appearance,
-                            seasonalTheme: opt.id,
-                            customThemeSeed: null,
-                            dynamicColour: false,
-                          });
-                          return;
-                        }
-                        if (opt.id !== "AUTO" && !seasonalTouches) {
-                          setSeasonalTouches(true);
-                        }
-                        patchAppearance({
-                          seasonalTheme: opt.id,
-                          customThemeSeed: opt.id !== "AUTO" ? null : appearance.customThemeSeed,
-                        });
-                      }}
-                    >
-                      <span
-                        className="tempo-profile-swatch-dot"
-                        style={{ background: opt.dot }}
-                        aria-hidden="true"
-                      />
-                      <span>{opt.label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-              <span className="tempo-muted" style={{ fontSize: 11.5 }}>
-                Auto follows the holiday calendar (New Year&apos;s, Valentine&apos;s, St. Patrick&apos;s, Easter, Halloween, Bonfire Night &amp; Christmas). {entitled ? "Pick any holiday year-round." : "Tap any holiday to live-preview — Plus keeps it year-round."}
-              </span>
-            </div>
-          )}
         </section>
         </>
       );

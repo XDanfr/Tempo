@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
+import cc.xdan.tempo.plus.LauncherIconPalette
 import kotlinx.coroutines.delay
 import kotlin.math.cos
 import kotlin.math.exp
@@ -112,7 +113,11 @@ private fun Path.addQuadraticRoundedRect(shape: TempoRect, unit: Float): Boolean
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun TempoLaunchOverlay(enabled: Boolean = true, isPlus: Boolean = false) {
+fun TempoLaunchOverlay(
+    enabled: Boolean = true,
+    isPlus: Boolean = false,
+    iconPalette: LauncherIconPalette? = null,
+) {
     if (!enabled) return
     var finished by rememberSaveable { mutableStateOf(false) }
     if (finished) return
@@ -133,12 +138,12 @@ fun TempoLaunchOverlay(enabled: Boolean = true, isPlus: Boolean = false) {
     val e = exit.value
     val path = remember { Path() }
     val goldProgress = clamp01((1f - t) / 0.85f)
-    val themeBacking = MaterialTheme.colorScheme.primaryContainer
-    val themePrimaryBar = MaterialTheme.colorScheme.primary
-    val themeTertiaryBar = MaterialTheme.colorScheme.tertiary
-    val backingColor = if (isPlus) lerp(themeBacking, Color(0xFF241B07), goldProgress) else Color(0xFF142718)
-    val limeBar = if (isPlus) lerp(themePrimaryBar, Color(0xFFF8D570), goldProgress) else Color(0xFFB7F397)
-    val tealCut = if (isPlus) lerp(themeTertiaryBar, Color(0xFF8CF2B5), goldProgress) else Color(0xFF79B89D)
+    val startBacking = iconPalette?.let { Color(it.backingArgb) } ?: Color(0xFF142718)
+    val startPrimaryBar = iconPalette?.let { Color(it.primaryBarArgb) } ?: Color(0xFFB7F397)
+    val startSecondaryBar = iconPalette?.let { Color(it.secondaryBarArgb) } ?: Color(0xFF79B89D)
+    val backingColor = if (isPlus) lerp(startBacking, Color(0xFF241B07), goldProgress) else startBacking
+    val limeBar = if (isPlus) lerp(startPrimaryBar, Color(0xFFF8D570), goldProgress) else startPrimaryBar
+    val tealCut = if (isPlus) lerp(startSecondaryBar, Color(0xFF8CF2B5), goldProgress) else startSecondaryBar
 
     Box(
         modifier = Modifier

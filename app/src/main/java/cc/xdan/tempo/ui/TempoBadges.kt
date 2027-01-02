@@ -1,6 +1,8 @@
 package cc.xdan.tempo.ui
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -64,6 +66,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -71,7 +74,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,6 +102,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cc.xdan.tempo.BuildConfig
 import cc.xdan.tempo.design.LocalExpressiveFeel
 import cc.xdan.tempo.design.LocalIsDarkTheme
 import cc.xdan.tempo.design.TempoEmphasizedType
@@ -193,7 +200,7 @@ fun PlusNameBadge(
                         .background(PlusColors.goldAccentBright(dark))
                         .border(1.5.dp, PlusColors.emeraldContainer(dark), shape)
                 } else {
-                    Modifier.background(PlusColors.goldContainer(dark).copy(alpha = if (dark) 0.35f else 0.25f))
+                    Modifier.background(PlusColors.goldContainer(dark).copy(alpha = if (dark) 0.42f else 0.34f))
                 },
             )
             .clickable(role = Role.Button, onClick = onClick)
@@ -201,9 +208,9 @@ fun PlusNameBadge(
         contentAlignment = Alignment.Center,
     ) {
         if (!active) {
-            val outlineColor = PlusColors.goldAccent(dark)
+            val outlineColor = if (dark) Color(0xFFFFD54F) else Color(0xFF9C6500)
             Canvas(Modifier.matchParentSize()) {
-                val strokePx = 1.6.dp.toPx()
+                val strokePx = 2.1.dp.toPx()
                 val outline = shape.createOutline(this.size, layoutDirection, this)
                 val path = Path().apply { addOutline(outline) }
                 drawPath(
@@ -211,7 +218,7 @@ fun PlusNameBadge(
                     color = outlineColor,
                     style = Stroke(
                         width = strokePx,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f),
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f),
                     ),
                 )
             }
@@ -219,7 +226,7 @@ fun PlusNameBadge(
         Icon(
             imageVector = Icons.Rounded.Add,
             contentDescription = null,
-            tint = if (active) PlusColors.onGold(dark) else PlusColors.goldAccent(dark),
+            tint = if (active) PlusColors.onGold(dark) else if (dark) Color(0xFFFFD54F) else Color(0xFF9C6500),
             modifier = Modifier.size(size * 0.68f),
         )
     }
@@ -370,28 +377,78 @@ fun TempoPlusEmblem(
     platinum: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val bg = if (platinum) Color(0xFF181C24) else Color(0xFF241B07)
+    val bg = if (platinum) Color(0xFF141821) else Color(0xFF241B07)
     val rim = if (platinum) Color(0xFFC7D2E8) else Color(0xFFE6B84C)
-    val bar = if (platinum) Color(0xFFE7ECF6) else Color(0xFFF8D570)
-    val barSoft = if (platinum) Color(0xFFC9B6FF) else Color(0xFF8CF2B5)
-    val plusColor = if (platinum) Color(0xFF8CF2B5) else Color(0xFFFFE89A)
+    val bar = if (platinum) Color(0xFFEDF2FA) else Color(0xFFF8D570)
+    val barMid = if (platinum) Color(0xFFCBD5E1) else Color(0xFFF8D570)
+    val barSoft = if (platinum) Color(0xFFB4C2D8) else Color(0xFF8CF2B5)
+    val plusColor = if (platinum) Color(0xFFB8F7D6) else Color(0xFFFFE89A)
     Canvas(modifier = modifier.size(size)) {
         val unit = this.size.minDimension / 108f
         val inset = 1.5f * unit
         val rectSize = Size(105f * unit, 105f * unit)
         val corner = CornerRadius(24f * unit, 24f * unit)
         drawRoundRect(color = bg, topLeft = Offset(inset, inset), size = rectSize, cornerRadius = corner)
+        val sheenPath = Path().apply {
+            addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    left = inset,
+                    top = inset,
+                    right = inset + rectSize.width,
+                    bottom = inset + rectSize.height,
+                    cornerRadius = corner,
+                ),
+            )
+        }
+        if (platinum) {
+            drawPath(
+                path = sheenPath,
+                brush = Brush.linearGradient(
+                    0.0f to Color.Transparent,
+                    0.35f to Color.White.copy(alpha = 0.04f),
+                    0.48f to Color.White.copy(alpha = 0.22f),
+                    0.56f to Color(0xFFEDF2FA).copy(alpha = 0.14f),
+                    0.70f to Color.Transparent,
+                    1.0f to Color.Transparent,
+                    start = Offset(0f, 0f),
+                    end = Offset(this.size.width, this.size.height),
+                ),
+            )
+        } else {
+            drawPath(
+                path = sheenPath,
+                brush = Brush.linearGradient(
+                    0.0f to Color.Transparent,
+                    0.42f to Color.Transparent,
+                    0.52f to Color(0xFFFFE89A).copy(alpha = 0.14f),
+                    0.64f to Color.Transparent,
+                    1.0f to Color.Transparent,
+                    start = Offset(0f, 0f),
+                    end = Offset(this.size.width, this.size.height),
+                ),
+            )
+        }
         drawRoundRect(color = rim, topLeft = Offset(inset, inset), size = rectSize, cornerRadius = corner, style = Stroke(width = 3f * unit))
         // Left tall bar
         drawRoundRect(bar, Offset(30f * unit, 28f * unit), Size(14f * unit, 52f * unit), CornerRadius(5f * unit, 5f * unit))
+        if (platinum) {
+            drawRoundRect(barMid, Offset(30f * unit, 54f * unit), Size(14f * unit, 26f * unit), CornerRadius(5f * unit, 5f * unit))
+        }
         // Middle split bars
         drawRoundRect(bar, Offset(47f * unit, 28f * unit), Size(14f * unit, 22f * unit), CornerRadius(5f * unit, 5f * unit))
         drawRoundRect(barSoft, Offset(47f * unit, 55f * unit), Size(14f * unit, 25f * unit), CornerRadius(5f * unit, 5f * unit))
         // Right upper bar
-        drawRoundRect(bar, Offset(64f * unit, 28f * unit), Size(14f * unit, 32f * unit), CornerRadius(5f * unit, 5f * unit))
+        drawRoundRect(barMid, Offset(64f * unit, 28f * unit), Size(14f * unit, 32f * unit), CornerRadius(5f * unit, 5f * unit))
+        if (platinum) {
+            drawRoundRect(bar, Offset(64f * unit, 28f * unit), Size(14f * unit, 12f * unit), CornerRadius(5f * unit, 5f * unit))
+        }
         // Bottom-right dot transformed into a crisp sculpted "+"
         drawRoundRect(plusColor, Offset(67.5f * unit, 62.5f * unit), Size(7f * unit, 22f * unit), CornerRadius(3.5f * unit, 3.5f * unit))
         drawRoundRect(plusColor, Offset(60f * unit, 70f * unit), Size(22f * unit, 7f * unit), CornerRadius(3.5f * unit, 3.5f * unit))
+        if (platinum) {
+            drawRoundRect(Color(0xFFEFFFF7).copy(alpha = 0.88f), Offset(68.2f * unit, 63.3f * unit), Size(3.2f * unit, 11f * unit), CornerRadius(1.6f * unit, 1.6f * unit))
+            drawRoundRect(Color(0xFFEFFFF7).copy(alpha = 0.82f), Offset(61.5f * unit, 70.8f * unit), Size(11f * unit, 2.8f * unit), CornerRadius(1.4f * unit, 1.4f * unit))
+        }
     }
 }
 
@@ -748,6 +805,9 @@ fun TempoPlusUpgradeSheet(
                 scope.launch { AccountStatusStore.purchasePlus(activity) }
             }
         },
+        onClaimSponsor = { githubUsername ->
+            scope.launch { AccountStatusStore.claimSponsor(context, githubUsername) }
+        },
         onRestore = {
             scope.launch { AccountStatusStore.restorePurchases(context) }
         },
@@ -771,14 +831,17 @@ fun PlusUpgradeSheet(
     busy: Boolean,
     message: String?,
     onPurchase: () -> Unit,
+    onClaimSponsor: (String) -> Unit = {},
     onRestore: () -> Unit,
     onToggleBadge: (Boolean) -> Unit,
     onDismiss: () -> Unit,
     hubActions: PlusHubActions = PlusHubActions(),
 ) {
+    val context = LocalContext.current
     val priceLabel by plugin.priceLabel.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val dark = LocalIsDarkTheme.current
+    var githubUsername by remember { mutableStateOf("") }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1032,33 +1095,102 @@ fun PlusUpgradeSheet(
                     }
                 }
             } else if (!entitled) {
-                item(key = "purchase") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = onPurchase,
-                            enabled = !busy && plugin.supportsPlayBilling,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = PlusColors.goldAccentBright(dark),
-                                contentColor = PlusColors.onGold(dark),
-                            ),
-                            modifier = Modifier.fillMaxWidth().height(52.dp),
-                        ) {
-                            if (busy) {
-                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = PlusColors.onGold(dark))
-                                Spacer(Modifier.width(8.dp))
+                if (BuildConfig.PLAY_BILLING_ENABLED) {
+                    item(key = "purchase") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = onPurchase,
+                                enabled = !busy && plugin.supportsPlayBilling,
+                                shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = PlusColors.goldAccentBright(dark),
+                                    contentColor = PlusColors.onGold(dark),
+                                ),
+                                modifier = Modifier.fillMaxWidth().height(52.dp),
+                            ) {
+                                if (busy) {
+                                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = PlusColors.onGold(dark))
+                                    Spacer(Modifier.width(8.dp))
+                                }
+                                Text(
+                                    if (!priceLabel.isNullOrBlank()) "Unlock Tempo Plus · $priceLabel" else "Unlock Tempo Plus",
+                                    fontWeight = FontWeight.SemiBold,
+                                )
                             }
                             Text(
-                                if (!priceLabel.isNullOrBlank()) "Unlock Tempo Plus · $priceLabel" else "Unlock Tempo Plus",
-                                fontWeight = FontWeight.SemiBold,
+                                "Already unlocked Tempo Plus on another platform? Sign in with your passkey and tap Restore purchases.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                             )
                         }
-                        Text(
-                            "Already unlocked Tempo Plus on another platform? Sign in with your passkey and tap Restore purchases.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        )
+                    }
+                } else {
+                    item(key = "sponsorClaim") {
+                        Surface(
+                            shape = RoundedCornerShape(22.dp),
+                            color = PlusColors.goldContainer(dark).copy(alpha = if (dark) 0.55f else 0.7f),
+                            border = BorderStroke(1.dp, PlusColors.border(dark).copy(alpha = 0.65f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        "GitHub Sponsors · $5 one-time",
+                                        style = TempoEmphasizedType.titleEmphasized,
+                                        color = PlusColors.onGoldContainer(dark),
+                                    )
+                                    Text(
+                                        "Sponsor on GitHub, then enter your GitHub username below to unlock Tempo Plus across all devices.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = PlusColors.onGoldContainer(dark).copy(alpha = 0.85f),
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        runCatching {
+                                            context.startActivity(
+                                                Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sponsors/XDanfr")),
+                                            )
+                                        }
+                                    },
+                                    shape = CircleShape,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Icon(Icons.Outlined.Favorite, null, Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Open Sponsors")
+                                }
+                                OutlinedTextField(
+                                    value = githubUsername,
+                                    onValueChange = { githubUsername = it.trim().removePrefix("@") },
+                                    label = { Text("GitHub username") },
+                                    placeholder = { Text("octocat") },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(16.dp),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Button(
+                                    onClick = { onClaimSponsor(githubUsername.trim()) },
+                                    enabled = !busy && githubUsername.isNotBlank(),
+                                    shape = CircleShape,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = PlusColors.goldAccentBright(dark),
+                                        contentColor = PlusColors.onGold(dark),
+                                    ),
+                                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                                ) {
+                                    if (busy) {
+                                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = PlusColors.onGold(dark))
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                    Text("Claim / Verify Sponsor", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -278,4 +278,44 @@ describe("screens/FriendsScreen", () => {
     await user.keyboard("{Enter}");
     expect(screen.getByRole("dialog", { name: "Alex" })).toBeInTheDocument();
   });
+
+  it("shows ONLY the + badge next to names in list rows and full badges inside the friend profile modal", async () => {
+    seedCollection();
+    useAccountStore.setState({
+      accountId: "acc-me",
+      vaultKey: "vk-me",
+      accountReady: true,
+    });
+    vi.spyOn(socialSvc, "fetchFriends").mockResolvedValue({
+      friends: [
+        {
+          accountId: "acc-alex",
+          profile: { name: "Alex", level: 2, achievements: 3 },
+          handle: "alex",
+          displayName: "Alex",
+          badges: ["plus", "verified", "founder"],
+          identityPub: null,
+        },
+      ],
+      incoming: [],
+      outgoing: [],
+    });
+    vi.spyOn(socialSvc, "fetchGroups").mockResolvedValue([]);
+    vi.spyOn(socialSvc, "getMyHandle").mockResolvedValue({ handle: "dan", displayName: "Dan" });
+    vi.spyOn(socialSvc, "syncFriendAndGroupTimetables").mockResolvedValue({ failures: [] });
+
+    const user = userEvent.setup();
+    render(<FriendsScreen navigate={vi.fn()} onOpenThread={vi.fn()} />);
+
+    const friendRowBtn = (await screen.findByText("Alex")).closest("button") as HTMLButtonElement;
+    // List row shows + badge, NOT full TempoBadges strip
+    expect(friendRowBtn.querySelector(".tempo-plus-name-badge")).not.toBeNull();
+    expect(friendRowBtn.querySelector(".tempo-badge-strip")).toBeNull();
+
+    // Friend profile modal shows full TempoBadges strip + Plus badge
+    await user.click(friendRowBtn);
+    const dialog = screen.getByRole("dialog", { name: "Alex" });
+    expect(dialog.querySelector(".tempo-plus-name-badge")).not.toBeNull();
+    expect(dialog.querySelector(".tempo-badge-strip")).not.toBeNull();
+  });
 });

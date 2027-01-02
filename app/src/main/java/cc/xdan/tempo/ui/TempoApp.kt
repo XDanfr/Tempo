@@ -264,7 +264,12 @@ fun TempoApp(
                 )
             }
         }
+        var fabMenuOpen by remember { mutableStateOf(false) }
+        LaunchedEffect(destination, timetableIsWeek) {
+            if (destination != Destination.TIMETABLE || timetableIsWeek) fabMenuOpen = false
+        }
         val seasonalTouches = snowActive
+        CompositionLocalProvider(cc.xdan.tempo.design.LocalActiveSeason provides activeSeason) {
         ProvideSeasonalSnow(enabled = seasonalTouches) {
         val snowState = LocalSeasonalSnowState.current
         LaunchedEffect(snowState, destination) {
@@ -449,27 +454,118 @@ fun TempoApp(
                     floatingActionButton = {
                         // Shrinks to an icon while scrolling so it never hides the timeline,
                         // and yields smoothly while a floating snackbar pill is showing above the nav bar.
+                        val plusPluginInstalled = cc.xdan.tempo.plus.PlusRegistry.plugin.isPluginInstalled
+                        val fabVisible = destination == Destination.TIMETABLE && !timetableIsWeek && !readOnly && state.feedback == null
                         AnimatedVisibility(
-                            visible = destination == Destination.TIMETABLE && !timetableIsWeek && !readOnly && state.feedback == null,
+                            visible = fabVisible,
                             enter = scaleIn(TempoMotion.fastSpatial(), initialScale = 0.72f) + fadeIn(TempoMotion.effects()),
                             exit = scaleOut(tween(140), targetScale = 0.72f) + fadeOut(tween(120)),
                         ) {
                             var fabShed by remember { mutableIntStateOf(0) }
                             val expressive = cc.xdan.tempo.design.LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
-                            ExtendedFloatingActionButton(
-                                onClick = { fabShed++; navHaptics.press(); beginEdit(); editingSessionId = null; initialStart = null; initialEnd = null; showEditor = true },
-                                expanded = fabExpanded,
-                                shape = if (expressive) RoundedCornerShape(22.dp) else FloatingActionButtonDefaults.extendedFabShape,
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                                elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+                            val fabRotation by animateFloatAsState(
+                                targetValue = if (fabMenuOpen) 45f else 0f,
+                                animationSpec = TempoMotion.fastSpatial(),
+                                label = "fabMenuRot",
+                            )
+                            Column(
                                 modifier = Modifier
                                     .navigationBarsPadding()
-                                    .padding(bottom = 86.dp)
-                                    .seasonalSnowCap(cornerInset = 16.dp, maxHeight = 5.dp, shedVersion = fabShed, seedBias = 11),
-                                icon = { Icon(Icons.Outlined.Add, "Add ${timetable.sessionWord}") },
-                                text = { Text("Add ${timetable.sessionWord}", style = cc.xdan.tempo.design.TempoEmphasizedType.labelEmphasized) },
-                            )
+                                    .padding(bottom = 86.dp),
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (plusPluginInstalled) {
+                                    AnimatedVisibility(
+                                        visible = fabMenuOpen,
+                                        enter = slideInVertically(TempoMotion.fastSpatial()) { it / 2 } + fadeIn(TempoMotion.effects()) + scaleIn(TempoMotion.fastSpatial(), initialScale = 0.85f),
+                                        exit = slideOutVertically(tween(120)) { it / 2 } + fadeOut(tween(100)) + scaleOut(tween(100), targetScale = 0.85f),
+                                    ) {
+                                        Column(
+                                            horizontalAlignment = Alignment.End,
+                                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        ) {
+                                            Surface(
+                                                onClick = {
+                                                    navHaptics.press()
+                                                    fabMenuOpen = false
+                                                    if (isPlusEntitled) showAssignments = true
+                                                    else showPlusUpgradeFromHub = true
+                                                },
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                shadowElevation = 6.dp,
+                                            ) {
+                                                Row(
+                                                    Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    Icon(Icons.Outlined.Assignment, null, Modifier.size(20.dp))
+                                                    Text("Add assignment", style = cc.xdan.tempo.design.TempoEmphasizedType.labelEmphasized)
+                                                    if (!isPlusEntitled) {
+                                                        PlusNameBadge(active = true, onClick = { fabMenuOpen = false; showPlusUpgradeFromHub = true }, size = 20.dp)
+                                                    }
+                                                }
+                                            }
+                                            Surface(
+                                                onClick = {
+                                                    navHaptics.press()
+                                                    fabMenuOpen = false
+                                                    beginEdit()
+                                                    editingSessionId = null
+                                                    initialStart = null
+                                                    initialEnd = null
+                                                    showEditor = true
+                                                },
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.primaryContainer,
+                                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                shadowElevation = 6.dp,
+                                            ) {
+                                                Row(
+                                                    Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    Icon(Icons.Outlined.Event, null, Modifier.size(20.dp))
+                                                    Text("Add ${timetable.sessionWord}", style = cc.xdan.tempo.design.TempoEmphasizedType.labelEmphasized)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                ExtendedFloatingActionButton(
+                                    onClick = {
+                                        fabShed++
+                                        navHaptics.press()
+                                        if (plusPluginInstalled) {
+                                            fabMenuOpen = !fabMenuOpen
+                                        } else {
+                                            beginEdit()
+                                            editingSessionId = null
+                                            initialStart = null
+                                            initialEnd = null
+                                            showEditor = true
+                                        }
+                                    },
+                                    expanded = fabExpanded && !fabMenuOpen,
+                                    shape = if (fabMenuOpen) CircleShape else if (expressive) RoundedCornerShape(22.dp) else FloatingActionButtonDefaults.extendedFabShape,
+                                    containerColor = if (fabMenuOpen) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primary,
+                                    contentColor = if (fabMenuOpen) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimary,
+                                    elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 4.dp),
+                                    modifier = Modifier.seasonalSnowCap(cornerInset = 16.dp, maxHeight = 5.dp, shedVersion = fabShed, seedBias = 11),
+                                    icon = {
+                                        Icon(
+                                            Icons.Outlined.Add,
+                                            if (fabMenuOpen) "Close menu" else "Add",
+                                            modifier = Modifier.graphicsLayer { rotationZ = fabRotation },
+                                        )
+                                    },
+                                    text = { Text("Add ${timetable.sessionWord}", style = cc.xdan.tempo.design.TempoEmphasizedType.labelEmphasized) },
+                                )
+                            }
                         }
                     },
                 ) { padding ->
@@ -631,6 +727,22 @@ fun TempoApp(
                             FloatingNavBar(
                                 destination = destination,
                                 onSelect = { item -> if (destination != item) destination = item },
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = fabMenuOpen && destination == Destination.TIMETABLE && !timetableIsWeek && !readOnly,
+                            enter = fadeIn(tween(150)),
+                            exit = fadeOut(tween(120)),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.28f))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { fabMenuOpen = false },
+                                    ),
                             )
                         }
                         val banner = seasonalBannerNotice
@@ -992,8 +1104,13 @@ fun TempoApp(
                 confirmButton = { TextButton(onClick = model::dismissError) { Text("Close") } })
             if (snowActive) SeasonalSnowOverlay()
             else if (seasonalTouchesPref) SeasonalAmbientOverlay(activeSeason)
-            TempoLaunchOverlay(enabled = !showcaseActive, isPlus = isPlusEntitled)
+            TempoLaunchOverlay(
+                enabled = !showcaseActive,
+                isPlus = isPlusEntitled,
+                iconPalette = cc.xdan.tempo.plus.PlusRegistry.plugin.activeLauncherIconPalette(seasonalContext),
+            )
             }
+        }
         }
         }
     }

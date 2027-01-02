@@ -5,12 +5,22 @@ import java.net.URI
 
 data class ReleaseManifest(val versionCode: Long, val versionName: String, val apk: String, val sha256: String) {
     companion object {
-        fun parse(text: String): ReleaseManifest {
+        fun parse(text: String, preferFoss: Boolean = false): ReleaseManifest {
             val json = JSONObject(text)
             require(json.getInt("formatVersion") == 1) { "Unsupported update metadata" }
-            val result = ReleaseManifest(json.getLong("versionCode"), json.getString("versionName"), json.getString("apk"), json.getString("sha256"))
+            val versionCode = json.getLong("versionCode")
+            val versionName = json.getString("versionName")
+            val fossObj = if (preferFoss) json.optJSONObject("foss") else null
+            val apk = fossObj?.getString("apk") ?: json.getString("apk")
+            val sha256 = fossObj?.getString("sha256") ?: json.getString("sha256")
+            val result = ReleaseManifest(versionCode, versionName, apk, sha256)
             require(result.versionCode > 0 && result.versionName.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+")))
-            require(result.apk.matches(Regex("Tempo-[0-9]+\\.[0-9]+\\.[0-9]+\\.apk")))
+            val expectedApk = if (fossObj != null) {
+                Regex("Tempo-[0-9]+\\.[0-9]+\\.[0-9]+-foss\\.apk")
+            } else {
+                Regex("Tempo-[0-9]+\\.[0-9]+\\.[0-9]+\\.apk")
+            }
+            require(result.apk.matches(expectedApk))
             require(result.sha256.matches(Regex("[a-f0-9]{64}")))
             return result
         }

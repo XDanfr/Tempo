@@ -25,6 +25,7 @@ import {
   STORY_SAFE_TOP,
   STORY_WIDTH,
 } from "./canvasCore";
+import { drawFourLeafCloverShape, drawHolidayExportBackdrop } from "./holidayCanvas";
 
 export type ExportAspectPreset = "AUTO" | "POST_4_5" | "SQUARE_1_1" | "STORY_9_16";
 export type ExportLayoutStyle = "LIST" | "GRID" | "LANDSCAPE_GRID";
@@ -219,6 +220,7 @@ export function renderScheduleCanvas(
   // Background
   ctx.fillStyle = scheme.background;
   ctx.fillRect(0, 0, width, totalHeight);
+  drawHolidayExportBackdrop(ctx, options.paletteId, width, totalHeight, scheme, metrics.padX, metrics.topMargin);
 
   // Subtle decorative card frame on fixed social presets
   const contentW = width - metrics.padX * 2;
@@ -311,7 +313,19 @@ export function renderScheduleCanvas(
           truncatedCount += day.rows.length - rIdx;
           break;
         }
-        drawScheduleCard(ctx, row, metrics.padX, y, contentW, rh, metrics.scale, scheme, surfaceArgb, options.showIcons !== false);
+        drawScheduleCard(
+          ctx,
+          row,
+          metrics.padX,
+          y,
+          contentW,
+          rh,
+          metrics.scale,
+          scheme,
+          surfaceArgb,
+          options.showIcons !== false,
+          options.paletteId === "ST_PATRICKS",
+        );
         renderedRows++;
         y += rh + metrics.rowGap;
       }
@@ -374,6 +388,7 @@ function drawScheduleCard(
   scheme: TempoColorRoles,
   surfaceArgb: number,
   showIcons = true,
+  cloverMedallion = false,
 ): void {
   drawRoundedRect(ctx, x, y, w, h, EXPRESSIVE_CARD_RADIUS);
 
@@ -412,9 +427,13 @@ function drawScheduleCard(
     const chipY = y + Math.round((h - chipSize) / 2);
     const chipBg = iconChipBackground(cardBgHex, scheme);
 
-    drawCircle(ctx, chipX + chipSize / 2, chipY + chipSize / 2, chipSize / 2);
     ctx.fillStyle = chipBg;
-    ctx.fill();
+    if (cloverMedallion) {
+      drawFourLeafCloverShape(ctx, chipX + chipSize / 2, chipY + chipSize / 2, chipSize * 0.56, 0);
+    } else {
+      drawCircle(ctx, chipX + chipSize / 2, chipY + chipSize / 2, chipSize / 2);
+      ctx.fill();
+    }
 
     const iconSize = Math.round(24 * scale);
     const preferredIconColor = row.colour !== null ? argbToHex(row.colour) : primaryTextHex;
@@ -576,6 +595,7 @@ function renderScheduleGridCanvas(
   // Background
   ctx.fillStyle = scheme.background;
   ctx.fillRect(0, 0, width, totalHeight);
+  drawHolidayExportBackdrop(ctx, options.paletteId, width, totalHeight, scheme, padX, topMargin);
 
   const footerTopY = totalHeight - bottomMargin - footerH;
 
@@ -717,7 +737,21 @@ function renderScheduleGridCanvas(
       let cy = top + effPadY;
       if (showIcons && row.icon !== "NONE" && cellH >= Math.round(46 * wScale)) {
         const iconSize = Math.min(Math.round(18 * wScale), Math.round(cellH * 0.3));
-        drawSubjectIcon(ctx, row.icon, colLeft + cellPadX, cy, iconSize, cellFgHex);
+        if (options.paletteId === "ST_PATRICKS") {
+          const medBg = iconChipBackground(cellBgHex, scheme);
+          ctx.fillStyle = medBg;
+          drawFourLeafCloverShape(ctx, colLeft + cellPadX + iconSize / 2, cy + iconSize / 2, iconSize * 0.72, 0);
+          drawSubjectIcon(
+            ctx,
+            row.icon,
+            colLeft + cellPadX + Math.round(iconSize * 0.1),
+            cy + Math.round(iconSize * 0.1),
+            Math.round(iconSize * 0.8),
+            ensureContrastHex(medBg, cellFgHex, 3.0),
+          );
+        } else {
+          drawSubjectIcon(ctx, row.icon, colLeft + cellPadX, cy, iconSize, cellFgHex);
+        }
         cy += iconSize + Math.round(4 * wScale);
       }
 

@@ -5,11 +5,17 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.MaterialShapes
 import androidx.core.graphics.ColorUtils
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import cc.xdan.tempo.R
 import cc.xdan.tempo.design.presetColorScheme
 import cc.xdan.tempo.design.seasonalColorScheme
@@ -38,7 +44,8 @@ fun renderSchedulePng(
     context: Context,
     plan: ScheduleImagePlan,
     palette: ImagePalette = imagePalette(presetColorScheme(ThemePreset.FOREST, false)),
-): Bitmap = renderSchedulePngWithMetadata(context, plan, palette).bitmap
+    plusPalette: PlusExportPalette? = null,
+): Bitmap = renderSchedulePngWithMetadata(context, plan, palette, plusPalette).bitmap
 
 /**
  * Renders [plan] and returns overflow and density metadata alongside the bitmap.
@@ -70,10 +77,22 @@ fun plusExportPalette(choice: PlusExportPalette, dark: Boolean): ImagePalette = 
     PlusExportPalette.MIDNIGHT_GOLD -> imagePalette(seedColorScheme(0xFFFFCA28L, dark = true))
 }
 
+fun plusExportSeason(choice: PlusExportPalette?): SeasonalTheme? = when (choice) {
+    PlusExportPalette.NEW_YEARS -> SeasonalTheme.NEW_YEARS
+    PlusExportPalette.VALENTINES -> SeasonalTheme.VALENTINES
+    PlusExportPalette.ST_PATRICKS -> SeasonalTheme.ST_PATRICKS
+    PlusExportPalette.EASTER -> SeasonalTheme.EASTER
+    PlusExportPalette.HALLOWEEN -> SeasonalTheme.HALLOWEEN
+    PlusExportPalette.BONFIRE -> SeasonalTheme.BONFIRE
+    PlusExportPalette.CHRISTMAS -> SeasonalTheme.CHRISTMAS
+    PlusExportPalette.MIDNIGHT_GOLD, null -> null
+}
+
 fun renderSchedulePngWithMetadata(
     context: Context,
     plan: ScheduleImagePlan,
     palette: ImagePalette = imagePalette(presetColorScheme(ThemePreset.FOREST, false)),
+    plusPalette: PlusExportPalette? = null,
 ): ScheduleRenderResult {
     val useGrid = plan.days.size > 1 && (
         plan.layoutStyle == ExportLayoutStyle.GRID ||
@@ -81,7 +100,7 @@ fun renderSchedulePngWithMetadata(
             plan.aspectPreset != ExportAspectPreset.AUTO
         )
     if (useGrid) {
-        return renderScheduleGridPng(context, plan, palette)
+        return renderScheduleGridPng(context, plan, palette, plusPalette)
     }
 
     val width = plan.aspectPreset.width ?: plan.width
@@ -175,6 +194,10 @@ fun renderSchedulePngWithMetadata(
     val cardRadius = 30f * scale
     val surfaceBg = if (fixedHeight != null) palette.surfaceContainerLow else palette.background
 
+    if (plusPalette != null) {
+        drawExportHolidayAccents(canvas, plusPalette, width.toFloat(), finalHeight.toFloat(), scale, palette.dark)
+    }
+
     for (header in layout.headers) {
         canvas.save()
         canvas.translate(header.x, header.y)
@@ -216,7 +239,11 @@ fun renderSchedulePngWithMetadata(
                 } else {
                     ColorUtils.setAlphaComponent(palette.surfaceContainerLowest, 215)
                 }
-                drawExpressivePolygon(canvas, card.row.title, badgeRect, badgeBg)
+                if (plusPalette == PlusExportPalette.ST_PATRICKS) {
+                    drawExportCloverPolygon(canvas, badgeRect, badgeBg)
+                } else {
+                    drawExpressivePolygon(canvas, card.row.title, badgeRect, badgeBg)
+                }
                 val iconPad = badgeRect.width() * 0.24f
                 val iconRect = RectF(
                     badgeRect.left + iconPad,
@@ -586,6 +613,7 @@ private fun renderScheduleGridPng(
     context: Context,
     plan: ScheduleImagePlan,
     palette: ImagePalette,
+    plusPalette: PlusExportPalette? = null,
 ): ScheduleRenderResult {
     val isLandscape = plan.layoutStyle == ExportLayoutStyle.LANDSCAPE_GRID
     val width = if (isLandscape) 1920 else (plan.aspectPreset.width ?: plan.width)
@@ -720,6 +748,9 @@ private fun renderScheduleGridPng(
     }
 
     var y = topMargin
+    if (plusPalette != null) {
+        drawExportHolidayAccents(canvas, plusPalette, width.toFloat(), finalHeight.toFloat(), scale, palette.dark)
+    }
     titleLayout?.let {
         canvas.save()
         canvas.translate(horizontalMargin, y)
@@ -841,7 +872,13 @@ private fun renderScheduleGridPng(
                 val iconVector = row.icon.vector()!!
                 val iconSize = (20f * scale).coerceAtMost(cellH * 0.34f)
                 val iconRect = RectF(rect.left + cellPadH, cy, rect.left + cellPadH + iconSize, cy + iconSize)
-                drawVectorIcon(canvas, iconVector, iconRect, titleColor)
+                if (plusPalette == PlusExportPalette.ST_PATRICKS) {
+                    drawExportCloverPolygon(canvas, iconRect, ColorUtils.setAlphaComponent(palette.surfaceContainerLowest, if (palette.dark) 165 else 210))
+                    val pad = iconSize * 0.22f
+                    drawVectorIcon(canvas, iconVector, RectF(iconRect.left + pad, iconRect.top + pad, iconRect.right - pad, iconRect.bottom - pad), titleColor)
+                } else {
+                    drawVectorIcon(canvas, iconVector, iconRect, titleColor)
+                }
                 cy += iconSize + 4f * scale
             }
 
@@ -952,4 +989,184 @@ private fun renderScheduleGridPng(
         overflowCount = 0,
         densityScale = 1.0f,
     )
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private fun drawExportCloverPolygon(canvas: Canvas, bounds: RectF, fillArgb: Int) {
+    val polygon = MaterialShapes.Clover4Leaf
+    val path = Path()
+    polygon.cubics.forEachIndexed { index, c ->
+        if (index == 0) path.moveTo(c.anchor0X, c.anchor0Y)
+        path.cubicTo(c.control0X, c.control0Y, c.control1X, c.control1Y, c.anchor1X, c.anchor1Y)
+    }
+    path.close()
+    val matrix = android.graphics.Matrix().apply {
+        setScale(bounds.width(), bounds.height())
+        postTranslate(bounds.left, bounds.top)
+    }
+    path.transform(matrix)
+    canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL; color = fillArgb })
+}
+
+private fun drawExportHolidayAccents(
+    canvas: Canvas,
+    choice: PlusExportPalette,
+    w: Float,
+    h: Float,
+    scale: Float,
+    dark: Boolean,
+) {
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val baseAlpha = if (dark) 115 else 92
+    fun withAlpha(rgb: Int, a: Int = baseAlpha) = ColorUtils.setAlphaComponent(rgb, a.coerceIn(0, 255))
+
+    fun drawSparkle(cx: Float, cy: Float, r: Float, color: Int) {
+        val p = Path().apply {
+            moveTo(cx, cy - r)
+            lineTo(cx + r * 0.28f, cy - r * 0.28f)
+            lineTo(cx + r, cy)
+            lineTo(cx + r * 0.28f, cy + r * 0.28f)
+            lineTo(cx, cy + r)
+            lineTo(cx - r * 0.28f, cy + r * 0.28f)
+            lineTo(cx - r, cy)
+            lineTo(cx - r * 0.28f, cy - r * 0.28f)
+            close()
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = color
+        canvas.drawPath(p, paint)
+    }
+
+    fun drawHeart(cx: Float, cy: Float, r: Float, color: Int) {
+        val p = Path().apply {
+            moveTo(cx, cy + r * 0.75f)
+            cubicTo(cx - r * 1.1f, cy + r * 0.05f, cx - r * 0.95f, cy - r * 0.9f, cx - r * 0.42f, cy - r * 0.9f)
+            cubicTo(cx - r * 0.15f, cy - r * 0.9f, cx, cy - r * 0.65f, cx, cy - r * 0.55f)
+            cubicTo(cx, cy - r * 0.65f, cx + r * 0.15f, cy - r * 0.9f, cx + r * 0.42f, cy - r * 0.9f)
+            cubicTo(cx + r * 0.95f, cy - r * 0.9f, cx + r * 1.1f, cy + r * 0.05f, cx, cy + r * 0.75f)
+            close()
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = color
+        canvas.drawPath(p, paint)
+    }
+
+    fun drawSnowflake(cx: Float, cy: Float, r: Float, color: Int) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3f * scale
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = color
+        for (i in 0 until 3) {
+            val rad = (i * 60.0) * PI / 180.0
+            val dx = cos(rad).toFloat() * r
+            val dy = sin(rad).toFloat() * r
+            canvas.drawLine(cx - dx, cy - dy, cx + dx, cy + dy, paint)
+        }
+        canvas.drawCircle(cx, cy, r * 0.22f, paint)
+    }
+
+    fun drawBurst(cx: Float, cy: Float, r: Float, color: Int) {
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 3.2f * scale
+        paint.strokeCap = Paint.Cap.ROUND
+        paint.color = color
+        for (i in 0 until 8) {
+            val rad = (i * 45.0) * PI / 180.0
+            canvas.drawLine(
+                cx + cos(rad).toFloat() * r * 0.25f,
+                cy + sin(rad).toFloat() * r * 0.25f,
+                cx + cos(rad).toFloat() * r,
+                cy + sin(rad).toFloat() * r,
+                paint,
+            )
+        }
+    }
+
+    fun drawClover(cx: Float, cy: Float, r: Float, color: Int) {
+        paint.style = Paint.Style.FILL
+        paint.color = color
+        val off = r * 0.36f
+        val lr = r * 0.42f
+        canvas.drawCircle(cx - off, cy - off * 0.85f, lr, paint)
+        canvas.drawCircle(cx + off, cy - off * 0.85f, lr, paint)
+        canvas.drawCircle(cx - off, cy + off * 0.85f, lr, paint)
+        canvas.drawCircle(cx + off, cy + off * 0.85f, lr, paint)
+    }
+
+    when (choice) {
+        PlusExportPalette.CHRISTMAS -> {
+            drawSnowflake(w * 0.90f, h * 0.11f, 34f * scale, withAlpha(0xFFB8E6FF.toInt()))
+            drawSnowflake(w * 0.80f, h * 0.06f, 18f * scale, withAlpha(0xFF7BCBFF.toInt(), baseAlpha - 20))
+            drawSnowflake(w * 0.08f, h * 0.90f, 26f * scale, withAlpha(0xFFB8E6FF.toInt(), baseAlpha - 15))
+            drawSnowflake(w * 0.93f, h * 0.86f, 20f * scale, withAlpha(0xFF7BCBFF.toInt(), baseAlpha - 25))
+            paint.style = Paint.Style.FILL
+            paint.color = withAlpha(0xFFFFFFFF.toInt(), baseAlpha - 25)
+            canvas.drawCircle(w * 0.72f, h * 0.10f, 5f * scale, paint)
+            canvas.drawCircle(w * 0.16f, h * 0.85f, 4f * scale, paint)
+        }
+        PlusExportPalette.HALLOWEEN -> {
+            // Pumpkins + floating embers
+            fun pumpkin(cx: Float, cy: Float, s: Float) {
+                paint.style = Paint.Style.FILL
+                paint.color = withAlpha(0xFF4D7C0F.toInt(), baseAlpha + 10)
+                canvas.drawRoundRect(RectF(cx - 4f * s, cy - 26f * s, cx + 4f * s, cy - 14f * s), 3f * s, 3f * s, paint)
+                paint.color = withAlpha(0xFFFF6D1A.toInt(), baseAlpha + 20)
+                canvas.drawOval(RectF(cx - 24f * s, cy - 16f * s, cx + 24f * s, cy + 18f * s), paint)
+            }
+            pumpkin(w * 0.90f, h * 0.10f, scale * 1.15f)
+            pumpkin(w * 0.08f, h * 0.89f, scale * 0.8f)
+            paint.style = Paint.Style.FILL
+            paint.color = withAlpha(0xFFFFB07A.toInt(), baseAlpha - 10)
+            canvas.drawCircle(w * 0.80f, h * 0.08f, 6f * scale, paint)
+            canvas.drawCircle(w * 0.93f, h * 0.84f, 5f * scale, paint)
+        }
+        PlusExportPalette.ST_PATRICKS -> {
+            drawClover(w * 0.90f, h * 0.10f, 34f * scale, withAlpha(0xFF1EC96B.toInt(), baseAlpha + 15))
+            drawClover(w * 0.81f, h * 0.07f, 18f * scale, withAlpha(0xFF4ADE80.toInt(), baseAlpha - 10))
+            drawClover(w * 0.09f, h * 0.89f, 24f * scale, withAlpha(0xFF1EC96B.toInt(), baseAlpha - 10))
+            paint.style = Paint.Style.FILL
+            paint.color = withAlpha(0xFFB7F397.toInt(), baseAlpha)
+            canvas.drawCircle(w * 0.94f, h * 0.85f, 6f * scale, paint)
+        }
+        PlusExportPalette.EASTER -> {
+            val stripeCols = listOf(0xFFC9A7FF.toInt(), 0xFFFFE082.toInt(), 0xFF9EEFD0.toInt(), 0xFFFFB6C6.toInt())
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 14f * scale
+            paint.strokeCap = Paint.Cap.ROUND
+            stripeCols.forEachIndexed { idx, col ->
+                paint.color = withAlpha(col, baseAlpha / 2)
+                val x = w * (0.76f + idx * 0.055f)
+                canvas.drawLine(x, 0f, x + 120f * scale, 180f * scale, paint)
+            }
+            paint.style = Paint.Style.FILL
+            paint.color = withAlpha(0xFFC9A7FF.toInt(), baseAlpha + 12)
+            canvas.drawOval(RectF(w * 0.88f, h * 0.06f, w * 0.88f + 30f * scale, h * 0.06f + 40f * scale), paint)
+            paint.color = withAlpha(0xFFFFE082.toInt(), baseAlpha + 10)
+            canvas.drawOval(RectF(w * 0.82f, h * 0.09f, w * 0.82f + 22f * scale, h * 0.09f + 30f * scale), paint)
+        }
+        PlusExportPalette.BONFIRE -> {
+            drawBurst(w * 0.90f, h * 0.11f, 36f * scale, withAlpha(0xFFFFD166.toInt(), baseAlpha + 25))
+            drawBurst(w * 0.79f, h * 0.07f, 20f * scale, withAlpha(0xFFFF6B2B.toInt(), baseAlpha + 10))
+            drawBurst(w * 0.09f, h * 0.88f, 22f * scale, withAlpha(0xFFFFD166.toInt(), baseAlpha))
+        }
+        PlusExportPalette.NEW_YEARS -> {
+            drawSparkle(w * 0.90f, h * 0.10f, 30f * scale, withAlpha(0xFFE8C97A.toInt(), baseAlpha + 20))
+            drawSparkle(w * 0.80f, h * 0.07f, 16f * scale, withAlpha(0xFFD6DCE8.toInt(), baseAlpha + 10))
+            drawSparkle(w * 0.09f, h * 0.89f, 20f * scale, withAlpha(0xFFE8C97A.toInt(), baseAlpha))
+            paint.style = Paint.Style.FILL
+            paint.color = withAlpha(0xFFD6DCE8.toInt(), baseAlpha)
+            canvas.drawCircle(w * 0.74f, h * 0.12f, 5f * scale, paint)
+            canvas.drawCircle(w * 0.93f, h * 0.85f, 5f * scale, paint)
+        }
+        PlusExportPalette.VALENTINES -> {
+            drawHeart(w * 0.90f, h * 0.10f, 28f * scale, withAlpha(0xFFFF4D7D.toInt(), baseAlpha + 18))
+            drawHeart(w * 0.80f, h * 0.07f, 15f * scale, withAlpha(0xFFFF9EB5.toInt(), baseAlpha))
+            drawHeart(w * 0.09f, h * 0.89f, 20f * scale, withAlpha(0xFFFFB6C6.toInt(), baseAlpha))
+        }
+        PlusExportPalette.MIDNIGHT_GOLD -> {
+            drawSparkle(w * 0.90f, h * 0.10f, 28f * scale, withAlpha(0xFFFFCA28.toInt(), baseAlpha + 25))
+            drawSparkle(w * 0.80f, h * 0.07f, 16f * scale, withAlpha(0xFFFFE082.toInt(), baseAlpha + 10))
+            drawSparkle(w * 0.09f, h * 0.89f, 18f * scale, withAlpha(0xFFFFCA28.toInt(), baseAlpha))
+        }
+    }
 }

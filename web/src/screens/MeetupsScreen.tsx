@@ -24,7 +24,7 @@ import {
   TrashIcon,
 } from "../components/Icons";
 import { ModalSheet } from "../components/ModalSheet";
-import { PlusNameBadge, TempoBadges } from "../components/TempoBadges";
+import { PlusNameBadge } from "../components/TempoBadges";
 import { plusPlugin } from "../plus";
 import { t as tStatic, useI18n } from "../i18n";
 import {
@@ -1790,7 +1790,6 @@ export function MeetupsScreen({ threadId, navigate }: { threadId?: string | null
                     {badges.includes("plus") && (
                       <PlusNameBadge active size={22} onClick={() => setPlusModalOpen(true)} />
                     )}
-                    <TempoBadges badges={badges} compact />
                   </>
                 );
               })()}

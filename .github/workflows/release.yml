@@ -3,11 +3,11 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: 'Publish the signed APK and update metadata as a stable GitHub release'
+        description: 'Publish the signed APKs and update metadata as a stable GitHub release'
         type: boolean
         default: false
       draft:
-        description: 'Create a draft GitHub release with the signed APK and update metadata'
+        description: 'Create a draft GitHub release with the signed APKs and update metadata'
         type: boolean
         default: false
 permissions:
@@ -20,9 +20,19 @@ jobs:
     # Signing credentials are used only with the merged main branch.
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    env:
+      HAS_PLUS_TOKEN: ${{ secrets.TEMPO_PLUS_REPO_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
+      - name: Checkout private Tempo Plus plugin (optional)
+        if: env.HAS_PLUS_TOKEN == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: XDanfr/Tempo-Plus
+          path: plus
+          token: ${{ secrets.TEMPO_PLUS_REPO_TOKEN }}
           persist-credentials: false
       - name: Validate release mode
         env:
@@ -62,21 +72,36 @@ jobs:
           cache-read-only: true
       - name: Install SDK
         run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
-      - name: Test, lint and build signed release
+      - name: Test, lint and build signed FOSS release
         env:
           TEMPO_KEYSTORE_PATH: ${{ runner.temp }}/tempo-release.jks
           TEMPO_KEYSTORE_PASSWORD: ${{ secrets.TEMPO_KEYSTORE_PASSWORD }}
           TEMPO_KEY_ALIAS: ${{ secrets.TEMPO_KEY_ALIAS }}
           TEMPO_KEY_PASSWORD: ${{ secrets.TEMPO_KEY_PASSWORD }}
-        run: ./gradlew :core:model:test :core:schedule:test :core:data:testDebugUnitTest :app:testStandardDebugUnitTest :app:lintStandardRelease :app:assembleStandardRelease --no-daemon
+        run: ./gradlew -PtempoDisablePlus=true :core:model:test :core:schedule:test :core:data:testDebugUnitTest :app:testFossDebugUnitTest :app:lintFossRelease :app:assembleFossRelease --no-daemon
+      - name: Test, lint and build signed standard release
+        env:
+          TEMPO_KEYSTORE_PATH: ${{ runner.temp }}/tempo-release.jks
+          TEMPO_KEYSTORE_PASSWORD: ${{ secrets.TEMPO_KEYSTORE_PASSWORD }}
+          TEMPO_KEY_ALIAS: ${{ secrets.TEMPO_KEY_ALIAS }}
+          TEMPO_KEY_PASSWORD: ${{ secrets.TEMPO_KEY_PASSWORD }}
+        run: |
+          if [[ -f plus/android/build.gradle.kts ]]; then
+            ./gradlew :app:testStandardDebugUnitTest :app:lintStandardRelease :app:assembleStandardRelease --no-daemon
+          else
+            echo "Private plus/android plugin not present; building standard release without Plus plugin."
+            ./gradlew -PtempoDisablePlus=true :app:testStandardDebugUnitTest :app:lintStandardRelease :app:assembleStandardRelease --no-daemon
+          fi
       - name: Verify release identity and signatures
         run: |
-          apk=app/build/outputs/apk/standard/release/app-standard-release.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
-          badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk")
-          grep -F "package: name='cc.xdan.tempo'" <<< "$badging"
+          for apk in app/build/outputs/apk/standard/release/app-standard-release.apk app/build/outputs/apk/foss/release/app-foss-release.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+            "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 "$apk"
+            badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk")
+            grep -F "package: name='cc.xdan.tempo'" <<< "$badging"
+          done
           test -s app/build/outputs/mapping/standardRelease/mapping.txt
+          test -s app/build/outputs/mapping/fossRelease/mapping.txt
       - name: Prepare release metadata
         shell: python
         run: |
@@ -85,10 +110,55 @@ jobs:
           version = re.search(r'versionName = "([0-9.]+)"', source).group(1)
           code = int(re.search(r'versionCode = ([0-9]+)', source).group(1))
           directory = pathlib.Path('release'); directory.mkdir()
-          apk = directory / f'Tempo-{version}.apk'
-          shutil.copy('app/build/outputs/apk/standard/release/app-standard-release.apk', apk)
-          manifest = dict(formatVersion=1, versionCode=code, versionName=version, apk=apk.name, sha256=hashlib.sha256(apk.read_bytes()).hexdigest())
+          standard_apk = directory / f'Tempo-{version}.apk'
+          foss_apk = directory / f'Tempo-{version}-foss.apk'
+          shutil.copy('app/build/outputs/apk/standard/release/app-standard-release.apk', standard_apk)
+          shutil.copy('app/build/outputs/apk/foss/release/app-foss-release.apk', foss_apk)
+          manifest = dict(
+              formatVersion=1,
+              versionCode=code,
+              versionName=version,
+              apk=standard_apk.name,
+              sha256=hashlib.sha256(standard_apk.read_bytes()).hexdigest(),
+              foss=dict(
+                  apk=foss_apk.name,
+                  sha256=hashlib.sha256(foss_apk.read_bytes()).hexdigest(),
+              ),
+          )
           (directory / 'tempo-update.json').write_text(json.dumps(manifest, indent=2) + '\n')
+      - name: Prepare release notes
+        if: inputs.publish || inputs.draft
+        shell: python
+        run: |
+          import json, os, pathlib
+          version = json.loads(pathlib.Path('release/tempo-update.json').read_text())['versionName']
+          output = pathlib.Path(os.environ['RUNNER_TEMP']) / 'tempo-release-notes.md'
+          lines = [
+              f"## Which APK should I download?",
+              "",
+              f"- **`Tempo-{version}.apk`** — Standard build with optional **Tempo Plus** (unlockable via GitHub Sponsors, $5 one-time, synced to your Tempo account).",
+              f"- **`Tempo-{version}-foss.apk`** — 100% open-source build with no Plus plugin (keeps all server-side supporter/account badges).",
+              "",
+          ]
+          data = json.loads(pathlib.Path('releases.json').read_text(encoding='utf-8'))
+          releases = data.get('releases', [])
+          entry = next((r for r in releases if r.get('versionName') == version), None)
+          if entry is not None:
+              highlights = [
+                  h for h in entry.get('highlights', [])
+                  if h.get('platforms', 'all') in ('android', 'all')
+              ]
+              if highlights:
+                  lines.extend([f"## What's new in Tempo {version}", ""])
+                  headline = (entry.get('headline') or '').strip()
+                  if headline:
+                      lines.extend([headline, ""])
+                  for h in highlights:
+                      lines.append(f"- **{h['title']}**: {h['detail']}")
+              compatibility = (entry.get('compatibility') or '').strip()
+              if compatibility:
+                  lines.extend(["", "## Compatibility", "", compatibility])
+          output.write_text('\n'.join(lines) + '\n', encoding='utf-8')
       - name: Publish stable GitHub release
         if: inputs.publish
         env:
@@ -101,7 +171,7 @@ jobs:
             echo 'This release already exists. Refusing to replace published update assets.'
             exit 1
           fi
-          gh release create "$tag" --target "$GITHUB_SHA" --title "Tempo $version" --generate-notes release/*
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Tempo $version" --notes-file "$RUNNER_TEMP/tempo-release-notes.md" release/*
       - name: Create draft GitHub release
         if: inputs.draft && !inputs.publish
         env:
@@ -114,39 +184,8 @@ jobs:
             echo "A release already exists for $tag. Refusing to replace it."
             exit 1
           fi
-          python3 - "$version" "$RUNNER_TEMP/tempo-release-notes.md" <<'PY'
-          import json, pathlib, sys
-
-          version = sys.argv[1]
-          output = pathlib.Path(sys.argv[2])
-          data = json.loads(pathlib.Path('releases.json').read_text(encoding='utf-8'))
-          releases = data.get('releases', [])
-          entry = next((r for r in releases if r.get('versionName') == version), None)
-          if entry is None:
-              raise SystemExit(f'Missing release entry for version {version} in releases.json')
-
-          highlights = [
-              h for h in entry.get('highlights', [])
-              if h.get('platforms', 'all') in ('android', 'all')
-          ]
-          if not highlights:
-              raise SystemExit(f'No Android highlights found for version {version} in releases.json')
-
-          lines = [f"## What's new in Tempo {version}", ""]
-          headline = (entry.get('headline') or '').strip()
-          if headline:
-              lines.extend([headline, ""])
-          for h in highlights:
-              lines.append(f"- **{h['title']}**: {h['detail']}")
-
-          compatibility = (entry.get('compatibility') or '').strip()
-          if compatibility:
-              lines.extend(["", "## Compatibility", "", compatibility])
-
-          output.write_text('\n'.join(lines) + '\n', encoding='utf-8')
-          PY
           gh release create "$tag" --target "$GITHUB_SHA" --title "Tempo $version" --notes-file "$RUNNER_TEMP/tempo-release-notes.md" --draft release/*
-      - name: Upload signed APK and update metadata
+      - name: Upload signed APKs and update metadata
         uses: actions/upload-artifact@v4
         with:
           name: Tempo-release-${{ github.run_number }}

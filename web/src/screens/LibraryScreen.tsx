@@ -171,7 +171,7 @@ export function LibraryScreen({ timetable, readOnly }: { timetable: Timetable; r
                     }}
                   />
                   {appearance.showIcons && (
-                    <span style={{ color: outlined ? outlineStroke : "var(--md-sys-color-on-surface)" }}>
+                    <span className="tempo-subject-icon-medallion is-md" style={{ color: outlined ? outlineStroke : "var(--md-sys-color-on-surface)" }}>
                       <SubjectIconSvg icon={s.icon} size={19} />
                     </span>
                   )}

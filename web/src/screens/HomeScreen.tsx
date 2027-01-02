@@ -433,7 +433,9 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
                 size={64}
                 progress={(minute - current.time.start) / Math.max(1, current.time.end - current.time.start)}
               >
-                <SubjectIconSvg icon={current.subject.icon} size={24} />
+                <span className="tempo-subject-icon-medallion is-hero">
+                  <SubjectIconSvg icon={current.subject.icon} size={24} />
+                </span>
               </CircularProgressRing>
               <div style={{ minWidth: 0, flex: 1 }}>
                 <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.02em" }}>{current.subject.name}</div>
@@ -666,7 +668,11 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
                       const rowContent = (
                         <>
                           <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 14 }}>
-                            {ownAppearance.showIcons && <SubjectIconSvg icon={b.subject.icon} size={16} />}
+                            {ownAppearance.showIcons && (
+                              <span className="tempo-subject-icon-medallion is-sm">
+                                <SubjectIconSvg icon={b.subject.icon} size={16} />
+                              </span>
+                            )}
                             <span>{b.subject.name}</span>
                             {ownAppearance.showLocations && b.location && (
                               <span style={{ opacity: 0.78, fontSize: 12 }}>· {b.location}</span>

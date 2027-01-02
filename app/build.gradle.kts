@@ -60,12 +60,23 @@ android {
             dimension = "distribution"
             isDefault = true
             buildConfigField("boolean", "SIDELOAD_UPDATES_ENABLED", "true")
+            buildConfigField("boolean", "PLUS_PLUGIN_ENABLED", hasPlusPlugin.toString())
+            buildConfigField("boolean", "PLAY_BILLING_ENABLED", "false")
+            buildConfigField("boolean", "IS_FOSS_BUILD", "false")
+        }
+        create("foss") {
+            dimension = "distribution"
+            buildConfigField("boolean", "SIDELOAD_UPDATES_ENABLED", "true")
             buildConfigField("boolean", "PLUS_PLUGIN_ENABLED", "false")
+            buildConfigField("boolean", "PLAY_BILLING_ENABLED", "false")
+            buildConfigField("boolean", "IS_FOSS_BUILD", "true")
         }
         create("play") {
             dimension = "distribution"
             buildConfigField("boolean", "SIDELOAD_UPDATES_ENABLED", "false")
             buildConfigField("boolean", "PLUS_PLUGIN_ENABLED", hasPlusPlugin.toString())
+            buildConfigField("boolean", "PLAY_BILLING_ENABLED", "true")
+            buildConfigField("boolean", "IS_FOSS_BUILD", "false")
             if (hasPlayUploadSigning) signingConfig = signingConfigs.getByName("playUpload")
             else if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
@@ -159,6 +170,7 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:plus-api"))
     if (hasPlusPlugin) {
+        add("standardImplementation", project(":plus"))
         add("playImplementation", project(":plus"))
     }
     implementation(platform(libs.compose.bom))

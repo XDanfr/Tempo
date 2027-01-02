@@ -1,38 +1,61 @@
 package cc.xdan.tempo.ui
 
 import android.os.Build
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cc.xdan.tempo.plus.AccountStatusStore
-import cc.xdan.tempo.plus.PlusRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
-import cc.xdan.tempo.design.LocalExpressiveFeel
-import cc.xdan.tempo.design.TempoEmphasizedType
-import cc.xdan.tempo.model.*
-import cc.xdan.tempo.design.presetColorScheme
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cc.xdan.tempo.R
+import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.design.LocalIsDarkTheme
+import cc.xdan.tempo.design.TempoEmphasizedType
+import cc.xdan.tempo.design.TempoMotion
+import cc.xdan.tempo.design.presetColorScheme
+import cc.xdan.tempo.design.seasonalColorScheme
+import cc.xdan.tempo.design.seedColorScheme
 import cc.xdan.tempo.i18n.labelRes
+import cc.xdan.tempo.model.*
+import cc.xdan.tempo.plus.AccountStatusStore
+import cc.xdan.tempo.plus.PlusRegistry
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 fun ThemePreset.label(): String = when (this) {
     ThemePreset.FOREST -> "Forest"; ThemePreset.OCEAN -> "Ocean"; ThemePreset.AMBER -> "Amber"
@@ -42,6 +65,16 @@ fun ThemePreset.label(): String = when (this) {
 
 private val themePresetOptions = listOf(ThemePreset.FOREST, ThemePreset.MATERIAL_YOU, ThemePreset.OCEAN,
     ThemePreset.AMBER, ThemePreset.RED, ThemePreset.VIOLET, ThemePreset.ROSE)
+
+private val holidayThemeOptions = listOf(
+    SeasonalTheme.NEW_YEARS,
+    SeasonalTheme.VALENTINES,
+    SeasonalTheme.ST_PATRICKS,
+    SeasonalTheme.EASTER,
+    SeasonalTheme.HALLOWEEN,
+    SeasonalTheme.BONFIRE,
+    SeasonalTheme.CHRISTMAS,
+)
 
 @Composable
 fun AppearanceControls(
@@ -70,9 +103,6 @@ fun AppearanceControls(
         Row(verticalAlignment = Alignment.CenterVertically) { Text(stringResource(R.string.appearance_show_locations), Modifier.weight(1f)); Switch(appearance.showLocations, { change(appearance.copy(showLocations = it)) }) }
         val context = androidx.compose.ui.platform.LocalContext.current
         val seasonalTouches = rememberSeasonalTouchesEnabled()
-        val entitled by AccountStatusStore.isPlusEntitled.collectAsStateWithLifecycle()
-        val plugin = PlusRegistry.plugin
-        var showSeasonalPlusSheet by remember { mutableStateOf(false) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -92,57 +122,6 @@ fun AppearanceControls(
             }
             Switch(checked = seasonalTouches, onCheckedChange = null)
         }
-        if (plugin.isPluginInstalled) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        "Seasonal theme",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (!entitled) {
-                        PlusNameBadge(active = false, showWhenInactive = true, onClick = { showSeasonalPlusSheet = true }, size = 18.dp)
-                    }
-                }
-                @OptIn(ExperimentalLayoutApi::class)
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val normalizedCurrent = (previewAppearance ?: appearance).seasonalTheme.normalized()
-                    SeasonalTheme.selectableSeasons.forEach { theme ->
-                        val label = theme.displayName()
-                        val selected = normalizedCurrent == theme
-                        val locked = !entitled && theme != SeasonalTheme.AUTO
-                        FilterChip(
-                            selected = selected,
-                            onClick = {
-                                if (locked) {
-                                    if (onPreviewAppearance != null) {
-                                        onPreviewAppearance(appearance.copy(seasonalTheme = theme))
-                                    } else {
-                                        showSeasonalPlusSheet = true
-                                    }
-                                } else {
-                                    onPreviewAppearance?.invoke(null)
-                                    change(appearance.copy(seasonalTheme = theme))
-                                }
-                            },
-                            label = { Text(label) },
-                            leadingIcon = if (locked) {
-                                { Icon(Icons.Outlined.Lock, null, Modifier.size(15.dp)) }
-                            } else null,
-                        )
-                    }
-                }
-            }
-        }
-        if (showSeasonalPlusSheet) {
-            TempoPlusUpgradeSheet(onDismiss = { showSeasonalPlusSheet = false })
-        }
     }
 }
 
@@ -158,18 +137,26 @@ fun ThemeSelector(
     val plugin = PlusRegistry.plugin
     var showHexPicker by remember { mutableStateOf(false) }
     var showPlusSheet by remember { mutableStateOf(false) }
-    val customSeed = (previewAppearance ?: appearance).customThemeSeed
-    val customActive = (entitled || previewAppearance != null) && customSeed != null && !(previewAppearance ?: appearance).dynamicColour
+    val effectiveAppearance = previewAppearance ?: appearance
+    val customSeed = effectiveAppearance.customThemeSeed
+    val customActive = (entitled || previewAppearance != null) && customSeed != null && !effectiveAppearance.dynamicColour
+    val normalizedSeason = effectiveAppearance.seasonalTheme.normalized()
+    val hasHolidayOverride = (entitled || previewAppearance != null) && normalizedSeason != SeasonalTheme.AUTO
+    var holidaysExpanded by remember(hasHolidayOverride) { mutableStateOf(hasHolidayOverride) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.fillMaxWidth().testTag("theme-presets"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             themePresetOptions.chunked(2).forEach { row ->
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { preset ->
-                        ThemePresetCard(preset, dark, !customActive && appearance.selectedPreset == preset,
-                            Modifier.weight(1f).fillMaxHeight()) {
+                        ThemePresetCard(
+                            preset,
+                            dark,
+                            !customActive && !hasHolidayOverride && appearance.selectedPreset == preset,
+                            Modifier.weight(1f).fillMaxHeight(),
+                        ) {
                             onPreviewAppearance?.invoke(null)
-                            change(appearance.copy(preset = preset, dynamicColour = false, customThemeSeed = null))
+                            change(appearance.copy(preset = preset, dynamicColour = false, customThemeSeed = null, seasonalTheme = SeasonalTheme.AUTO))
                         }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -240,9 +227,118 @@ fun ThemeSelector(
                         }
                     }
                 }
+
+                // Collapsible Holiday & Plus themes section with full preview cards & static motifs
+                val chevronRot by animateFloatAsState(
+                    targetValue = if (holidaysExpanded) 180f else 0f,
+                    animationSpec = TempoMotion.fastSpatial(),
+                    label = "holidayChevron",
+                )
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(
+                        1.dp,
+                        if (hasHolidayOverride) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(Modifier.fillMaxWidth()) {
+                        Surface(
+                            onClick = { holidaysExpanded = !holidaysExpanded },
+                            color = Color.Transparent,
+                            shape = RoundedCornerShape(24.dp),
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                PlusCornerBadge(size = 22.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text("Holiday & Plus themes", style = TempoEmphasizedType.titleEmphasized, fontSize = 15.sp)
+                                    Text(
+                                        when {
+                                            hasHolidayOverride && !entitled -> "${normalizedSeason.displayName()} · Preview"
+                                            hasHolidayOverride -> "${normalizedSeason.displayName()} · Active"
+                                            else -> "7 holiday themes year-round"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Icon(
+                                    Icons.Outlined.ExpandMore,
+                                    contentDescription = if (holidaysExpanded) "Collapse" else "Expand",
+                                    modifier = Modifier.graphicsLayer { rotationZ = chevronRot },
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = holidaysExpanded,
+                            enter = expandVertically(TempoMotion.fastSpatial()) + fadeIn(TempoMotion.effects()),
+                            exit = shrinkVertically(TempoMotion.fastSpatial()) + fadeOut(TempoMotion.effects()),
+                        ) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                if (hasHolidayOverride) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            if (entitled) change(appearance.copy(seasonalTheme = SeasonalTheme.AUTO))
+                                            else onPreviewAppearance?.invoke(null)
+                                        },
+                                        shape = CircleShape,
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                    ) {
+                                        Icon(Icons.Outlined.AutoAwesome, null, Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Reset to Auto (in season)")
+                                    }
+                                }
+                                holidayThemeOptions.chunked(2).forEach { row ->
+                                    Row(
+                                        Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        row.forEach { season ->
+                                            val active = hasHolidayOverride && normalizedSeason == season
+                                            HolidayThemePreviewCard(
+                                                label = season.displayName(),
+                                                scheme = seasonalColorScheme(season, dark) ?: presetColorScheme(ThemePreset.FOREST, dark),
+                                                season = season,
+                                                goldTheme = false,
+                                                active = active,
+                                                isPreview = active && !entitled,
+                                                dark = dark,
+                                                modifier = Modifier.weight(1f).fillMaxHeight(),
+                                                onClick = {
+                                                    if (!entitled) {
+                                                        if (onPreviewAppearance != null) {
+                                                            onPreviewAppearance(appearance.copy(seasonalTheme = season, customThemeSeed = null, dynamicColour = false))
+                                                        } else {
+                                                            showPlusSheet = true
+                                                        }
+                                                    } else {
+                                                        onPreviewAppearance?.invoke(null)
+                                                        change(appearance.copy(seasonalTheme = season, customThemeSeed = null, dynamicColour = false))
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        if (row.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             } else {
                 Text(
-                    "Custom HEX themes are available with Tempo Plus on Google Play and Tempo Web.",
+                    "Custom HEX and year-round holiday themes are available with Tempo Plus.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 4.dp),
@@ -274,6 +370,243 @@ fun ThemeSelector(
     if (showPlusSheet) {
         TempoPlusUpgradeSheet(onDismiss = { showPlusSheet = false })
     }
+}
+
+@Composable
+internal fun PlusCornerBadge(size: androidx.compose.ui.unit.Dp = 20.dp, modifier: Modifier = Modifier) {
+    val dark = LocalIsDarkTheme.current
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(PlusColors.goldAccentBright(dark)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            Icons.Rounded.Add,
+            contentDescription = "Tempo Plus",
+            tint = PlusColors.onGold(dark),
+            modifier = Modifier.size(size * 0.72f),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun HolidayThemePreviewCard(
+    label: String,
+    scheme: ColorScheme,
+    season: SeasonalTheme?,
+    goldTheme: Boolean,
+    active: Boolean,
+    isPreview: Boolean,
+    dark: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val expressive = LocalExpressiveFeel.current == ExpressiveFeel.EXPRESSIVE
+    val cardShape = RoundedCornerShape(if (expressive) 26.dp else 18.dp)
+    val swatches = listOf(scheme.primary, scheme.tertiary, scheme.primaryContainer)
+    val swatchShapes = if (expressive) {
+        listOf(CachedExpressiveShapes.Cookie6Sided, CircleShape, CachedExpressiveShapes.Arch)
+    } else listOf(CircleShape, CircleShape, CircleShape)
+
+    Surface(
+        onClick = onClick,
+        modifier = modifier.semantics { selected = active },
+        color = scheme.surfaceContainerLow,
+        contentColor = scheme.onSurface,
+        shape = cardShape,
+        border = if (active) BorderStroke(2.2.dp, scheme.primary)
+        else BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.6f)),
+    ) {
+        Box(Modifier.fillMaxSize()) {
+            // Static holiday motif Canvas artwork across the card
+            Canvas(Modifier.matchParentSize()) {
+                drawStaticHolidayCardArtwork(season, goldTheme, dark, scheme.primary, scheme.tertiary)
+            }
+            PlusCornerBadge(
+                size = 20.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp),
+            )
+            Column(
+                Modifier.fillMaxWidth().padding(13.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    swatches.forEachIndexed { idx, colour ->
+                        Box(Modifier.size(22.dp).clip(swatchShapes[idx]).background(colour))
+                    }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(label, style = TempoEmphasizedType.titleEmphasized, fontSize = 14.sp, maxLines = 1)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(
+                            if (active) Icons.Outlined.CheckCircleOutline else Icons.Outlined.AutoAwesome,
+                            null,
+                            Modifier.size(13.dp),
+                            tint = scheme.primary,
+                        )
+                        Text(
+                            when {
+                                isPreview -> "Preview"
+                                active -> "Selected"
+                                else -> "Plus"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawStaticHolidayCardArtwork(
+    season: SeasonalTheme?,
+    goldTheme: Boolean,
+    dark: Boolean,
+    primary: Color,
+    tertiary: Color,
+) {
+    val w = size.width
+    val h = size.height
+    val a = if (dark) 0.42f else 0.34f
+    when {
+        goldTheme -> {
+            drawStarSparkle(Offset(w * 0.80f, h * 0.62f), 8f, Color(0xFFFFCA28).copy(alpha = a + 0.14f))
+            drawStarSparkle(Offset(w * 0.62f, h * 0.80f), 5f, Color(0xFFFFE082).copy(alpha = a))
+            drawCircle(Color(0xFFFFCA28).copy(alpha = a), 2.5f, Offset(w * 0.90f, h * 0.42f))
+        }
+        season == SeasonalTheme.NEW_YEARS -> {
+            drawStarSparkle(Offset(w * 0.78f, h * 0.60f), 9f, Color(0xFFE8C97A).copy(alpha = a + 0.12f))
+            drawStarSparkle(Offset(w * 0.60f, h * 0.78f), 5.5f, Color(0xFFD6DCE8).copy(alpha = a + 0.08f))
+            drawDiamond(Offset(w * 0.90f, h * 0.46f), 4f, Color(0xFFE8C97A).copy(alpha = a))
+            drawCircle(Color(0xFFD6DCE8).copy(alpha = a), 2.5f, Offset(w * 0.70f, h * 0.34f))
+            drawCircle(Color(0xFFE8C97A).copy(alpha = a), 2.2f, Offset(w * 0.88f, h * 0.80f))
+        }
+        season == SeasonalTheme.VALENTINES -> {
+            drawMiniHeart(Offset(w * 0.78f, h * 0.64f), 11f, Color(0xFFFF4D7D).copy(alpha = a + 0.08f))
+            drawMiniHeart(Offset(w * 0.62f, h * 0.44f), 6.5f, Color(0xFFFF9EB5).copy(alpha = a))
+            drawMiniHeart(Offset(w * 0.90f, h * 0.46f), 5.5f, Color(0xFFFFB6C6).copy(alpha = a))
+        }
+        season == SeasonalTheme.ST_PATRICKS -> {
+            drawMiniClover(Offset(w * 0.78f, h * 0.62f), 11f, Color(0xFF1EC96B).copy(alpha = a + 0.08f))
+            drawMiniClover(Offset(w * 0.60f, h * 0.44f), 6.5f, Color(0xFF4ADE80).copy(alpha = a))
+            drawCircle(Color(0xFFB7F397).copy(alpha = a), 3f, Offset(w * 0.90f, h * 0.82f))
+        }
+        season == SeasonalTheme.EASTER -> {
+            // Diagonal pastel stripes + egg accents
+            val stripeCols = listOf(Color(0xFFC9A7FF), Color(0xFFFFE082), Color(0xFF9EEFD0), Color(0xFFFFB6C6))
+            for (i in 0..3) {
+                val x = w * (0.48f + i * 0.16f)
+                drawLine(
+                    color = stripeCols[i].copy(alpha = a * 0.55f),
+                    start = Offset(x, h + 6f),
+                    end = Offset(x + h * 0.55f, -6f),
+                    strokeWidth = 7f,
+                    cap = StrokeCap.Round,
+                )
+            }
+            drawOval(Color(0xFFC9A7FF).copy(alpha = a + 0.1f), Offset(w * 0.72f, h * 0.48f), Size(14f, 18f))
+            drawOval(Color(0xFFFFE082).copy(alpha = a + 0.1f), Offset(w * 0.84f, h * 0.58f), Size(11f, 14f))
+        }
+        season == SeasonalTheme.HALLOWEEN -> {
+            // Mini pumpkin + warm embers
+            val pCenter = Offset(w * 0.79f, h * 0.64f)
+            drawRoundRect(Color(0xFF4D7C0F).copy(alpha = a + 0.1f), Offset(pCenter.x - 2f, pCenter.y - 13f), Size(4f, 6f))
+            drawOval(Color(0xFFFF6D1A).copy(alpha = a + 0.14f), Offset(pCenter.x - 11f, pCenter.y - 8f), Size(22f, 17f))
+            drawCircle(Color(0xFFFFB07A).copy(alpha = a), 3f, Offset(w * 0.64f, h * 0.42f))
+            drawCircle(Color(0xFFFF8F40).copy(alpha = a), 2.2f, Offset(w * 0.88f, h * 0.42f))
+        }
+        season == SeasonalTheme.BONFIRE -> {
+            drawFireworkBurst(Offset(w * 0.78f, h * 0.58f), 14f, Color(0xFFFFD166).copy(alpha = a + 0.12f))
+            drawFireworkBurst(Offset(w * 0.60f, h * 0.40f), 8f, Color(0xFFFF6B2B).copy(alpha = a))
+            drawCircle(Color(0xFFFFE8A8).copy(alpha = a), 2.2f, Offset(w * 0.89f, h * 0.82f))
+        }
+        season == SeasonalTheme.CHRISTMAS -> {
+            drawSnowflake(Offset(w * 0.78f, h * 0.60f), 11f, Color(0xFFB8E6FF).copy(alpha = a + 0.14f))
+            drawSnowflake(Offset(w * 0.60f, h * 0.42f), 6.5f, Color(0xFF7BCBFF).copy(alpha = a))
+            drawCircle(Color.White.copy(alpha = a), 2.4f, Offset(w * 0.88f, h * 0.80f))
+            drawCircle(primary.copy(alpha = a * 0.8f), 2f, Offset(w * 0.68f, h * 0.84f))
+        }
+        else -> {
+            drawCircle(tertiary.copy(alpha = a * 0.5f), 18f, Offset(w * 0.82f, h * 0.72f))
+        }
+    }
+}
+
+private fun DrawScope.drawStarSparkle(center: Offset, r: Float, color: Color) {
+    val p = Path().apply {
+        moveTo(center.x, center.y - r)
+        lineTo(center.x + r * 0.28f, center.y - r * 0.28f)
+        lineTo(center.x + r, center.y)
+        lineTo(center.x + r * 0.28f, center.y + r * 0.28f)
+        lineTo(center.x, center.y + r)
+        lineTo(center.x - r * 0.28f, center.y + r * 0.28f)
+        lineTo(center.x - r, center.y)
+        lineTo(center.x - r * 0.28f, center.y - r * 0.28f)
+        close()
+    }
+    drawPath(p, color)
+}
+
+private fun DrawScope.drawDiamond(center: Offset, r: Float, color: Color) {
+    val p = Path().apply {
+        moveTo(center.x, center.y - r)
+        lineTo(center.x + r, center.y)
+        lineTo(center.x, center.y + r)
+        lineTo(center.x - r, center.y)
+        close()
+    }
+    drawPath(p, color)
+}
+
+private fun DrawScope.drawMiniHeart(center: Offset, r: Float, color: Color) {
+    val p = Path().apply {
+        moveTo(center.x, center.y + r * 0.75f)
+        cubicTo(center.x - r * 1.1f, center.y + r * 0.05f, center.x - r * 0.95f, center.y - r * 0.9f, center.x - r * 0.42f, center.y - r * 0.9f)
+        cubicTo(center.x - r * 0.15f, center.y - r * 0.9f, center.x, center.y - r * 0.65f, center.x, center.y - r * 0.55f)
+        cubicTo(center.x, center.y - r * 0.65f, center.x + r * 0.15f, center.y - r * 0.9f, center.x + r * 0.42f, center.y - r * 0.9f)
+        cubicTo(center.x + r * 0.95f, center.y - r * 0.9f, center.x + r * 1.1f, center.y + r * 0.05f, center.x, center.y + r * 0.75f)
+        close()
+    }
+    drawPath(p, color)
+}
+
+private fun DrawScope.drawMiniClover(center: Offset, r: Float, color: Color) {
+    val off = r * 0.36f
+    val lr = r * 0.40f
+    drawCircle(color, lr, Offset(center.x - off, center.y - off * 0.85f))
+    drawCircle(color, lr, Offset(center.x + off, center.y - off * 0.85f))
+    drawCircle(color, lr, Offset(center.x - off, center.y + off * 0.85f))
+    drawCircle(color, lr, Offset(center.x + off, center.y + off * 0.85f))
+}
+
+private fun DrawScope.drawFireworkBurst(center: Offset, r: Float, color: Color) {
+    for (i in 0 until 8) {
+        val rad = (i * 45.0) * PI / 180.0
+        drawLine(
+            color = color,
+            start = Offset(center.x + cos(rad).toFloat() * r * 0.25f, center.y + sin(rad).toFloat() * r * 0.25f),
+            end = Offset(center.x + cos(rad).toFloat() * r, center.y + sin(rad).toFloat() * r),
+            strokeWidth = 2.2f,
+            cap = StrokeCap.Round,
+        )
+    }
+}
+
+private fun DrawScope.drawSnowflake(center: Offset, r: Float, color: Color) {
+    for (i in 0 until 3) {
+        val rad = (i * 60.0) * PI / 180.0
+        val dx = cos(rad).toFloat() * r
+        val dy = sin(rad).toFloat() * r
+        drawLine(color, Offset(center.x - dx, center.y - dy), Offset(center.x + dx, center.y + dy), strokeWidth = 2f, cap = StrokeCap.Round)
+    }
+    drawCircle(color, r * 0.22f, center, style = Stroke(width = 1.6f))
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

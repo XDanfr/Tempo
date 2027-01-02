@@ -19,6 +19,7 @@ import { plusPlugin } from "../plus";
 import { isPlusEntitled, useAccountStore } from "../state/accountStore";
 import { useTempoStore } from "../state/store";
 import { SegmentedChoiceGroup, TempoSwitchRow } from "./AccessibleControls";
+import { HolidayMotifId, HolidayThemePreviewCard } from "./HolidayMotifs";
 import { DownloadIcon, ShareIcon } from "./Icons";
 import { ModalSheet } from "./ModalSheet";
 
@@ -31,12 +32,15 @@ interface PngExportModalProps {
 }
 
 const PRESETS: ThemePreset[] = ["FOREST", "OCEAN", "AMBER", "RED", "VIOLET", "ROSE"];
-const PLUS_EXPORT_PALETTES: Array<{ id: ExportPaletteId; label: string; dot: string }> = [
-  { id: "HALLOWEEN", label: "Halloween", dot: "#ff6d1a" },
-  { id: "CHRISTMAS", label: "Christmas", dot: "#7bcbff" },
-  { id: "ST_PATRICKS", label: "St. Patrick's", dot: "#1ec96b" },
-  { id: "EASTER", label: "Easter", dot: "#c9a7ff" },
-  { id: "MIDNIGHT_GOLD", label: "Midnight Gold", dot: "#ffd166" },
+const PLUS_EXPORT_PALETTES: Array<{ id: HolidayMotifId & ExportPaletteId; label: string }> = [
+  { id: "NEW_YEARS", label: "New Year's" },
+  { id: "VALENTINES", label: "Valentine's" },
+  { id: "ST_PATRICKS", label: "St. Patrick's" },
+  { id: "EASTER", label: "Easter" },
+  { id: "HALLOWEEN", label: "Halloween" },
+  { id: "BONFIRE", label: "Bonfire Night" },
+  { id: "CHRISTMAS", label: "Christmas" },
+  { id: "MIDNIGHT_GOLD", label: "Midnight Gold" },
 ];
 const PRESET_KEYS: Record<ThemePreset, TranslationKey> = {
   FOREST: "theme_preset_forest",
@@ -340,29 +344,22 @@ export function PngExportModal({ open, timetable, dateIso, initialLandscapePrevi
               options={PRESETS.map((p) => ({ value: p as ExportPaletteId, label: t(PRESET_KEYS[p]) }))}
             />
             {plusPlugin.isPluginInstalled && (
-              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 2 }}>
+              <div className="tempo-holiday-grid is-compact" style={{ marginTop: 4 }}>
                 {PLUS_EXPORT_PALETTES.map((pal) => {
                   const selected = paletteId === pal.id;
+                  const systemDark = typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+                  const cardDark = themeMode === "DARK" || (themeMode === "SYSTEM" && systemDark);
                   return (
-                    <button
+                    <HolidayThemePreviewCard
                       key={pal.id}
-                      type="button"
-                      className={`tempo-seasonal-chip ${selected ? "is-selected" : ""}`}
-                      style={{ height: 32, padding: "0 11px", fontSize: 12 }}
+                      id={pal.id}
+                      label={pal.label}
+                      dark={cardDark}
+                      selected={selected}
+                      showPlusBadge
+                      compact
                       onClick={() => setPaletteId(pal.id)}
-                    >
-                      <span
-                        className="tempo-profile-swatch-dot"
-                        style={{ width: 12, height: 12, background: pal.dot }}
-                        aria-hidden="true"
-                      />
-                      <span>{pal.label}</span>
-                      {!entitled && (
-                        <span className="tempo-plus-inline-pip" aria-hidden="true">
-                          +
-                        </span>
-                      )}
-                    </button>
+                    />
                   );
                 })}
               </div>

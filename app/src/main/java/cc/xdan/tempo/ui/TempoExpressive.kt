@@ -79,7 +79,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.RoundedPolygon
+import cc.xdan.tempo.design.LocalActiveSeason
 import cc.xdan.tempo.design.LocalExpressiveFeel
+import cc.xdan.tempo.model.SeasonalTheme
 import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.TempoShapes
@@ -307,10 +309,13 @@ fun rememberAmbientMorphShape(
     }
 }
 
-/** Deterministic curated Material 3 Expressive silhouette for subjects. */
+/** Deterministic curated Material 3 Expressive silhouette for subjects (4-leaf clover on St. Patrick's). */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun subjectExpressiveShape(seed: String, icon: SubjectIcon = SubjectIcon.NONE): Shape {
+    if (LocalActiveSeason.current?.normalized() == SeasonalTheme.ST_PATRICKS) {
+        return CachedExpressiveShapes.Clover4Leaf
+    }
     val feel = LocalExpressiveFeel.current
     if (feel != ExpressiveFeel.EXPRESSIVE) return RoundedCornerShape(14.dp)
     return CachedExpressiveShapes.of(subjectExpressivePolygon(seed, icon))

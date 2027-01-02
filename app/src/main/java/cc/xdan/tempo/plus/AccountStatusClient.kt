@@ -36,6 +36,15 @@ object AccountStatusClient {
         return fetchStatus(account)
     }
 
+    suspend fun claimSponsor(account: SignedIn, githubUsername: String): AccountStatus {
+        val clean = githubUsername.trim().removePrefix("@")
+        val payload = JSONObject().put("githubUsername", clean)
+        val (code, body) = Accounts.callJson("POST", "/me/entitlement/sponsor", payload, session = account.session)
+        if (code == 401) throw AccountException("Signed out")
+        if (code != 200 && code != 201) Accounts.fail(code, body)
+        return fetchStatus(account)
+    }
+
     internal fun parseStatus(rawJson: String, fallbackAccountId: String = ""): AccountStatus {
         val j = JSONObject(rawJson)
         val accountId = j.optString("accountId").takeIf { it.isNotBlank() && it != "null" } ?: fallbackAccountId

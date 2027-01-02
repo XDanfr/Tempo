@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { ProfileAvatarShape, SeasonalTheme } from "../core/model";
 
 interface IconProps {
@@ -9,7 +9,7 @@ interface IconProps {
 /**
  * Signature Tempo Plus emblem linked directly to Tempo's 3-bar rhythm icon:
  * the bottom-right dot transforms into an unmistakable sculpted "+" mark.
- * Supports brushed "gold" and "platinum" finishes.
+ * Supports metallic brushed "platinum" and warm rich "gold" finishes.
  */
 export function TempoPlusEmblem({
   size = 44,
@@ -20,13 +20,17 @@ export function TempoPlusEmblem({
   variant?: "gold" | "platinum";
   className?: string;
 }) {
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const isPlatinum = variant === "platinum";
-  const bg = isPlatinum ? "#181C24" : "#241B07";
-  const rim = isPlatinum ? "#C7D2E8" : "#E6B84C";
-  const bar = isPlatinum ? "#E7ECF6" : "#F8D570";
-  const barSoft = isPlatinum ? "#C9B6FF" : "#8CF2B5";
-  const plusColor = isPlatinum ? "#8CF2B5" : "#FFE89A";
   const shapeRadius = 24;
+  const clipId = `tempo-emblem-clip-${uid}`;
+  const bgId = `tempo-emblem-bg-${uid}`;
+  const rimId = `tempo-emblem-rim-${uid}`;
+  const sheenId = `tempo-emblem-sheen-${uid}`;
+  const barId = `tempo-emblem-bar-${uid}`;
+  const barSoftId = `tempo-emblem-bar-soft-${uid}`;
+  const plusId = `tempo-emblem-plus-${uid}`;
+
   return (
     <svg
       width={size}
@@ -37,6 +41,80 @@ export function TempoPlusEmblem({
       aria-label="Tempo Plus emblem"
       style={{ display: "block", flexShrink: 0 }}
     >
+      <defs>
+        <clipPath id={clipId}>
+          <rect x="2.5" y="2.5" width="103" height="103" rx={shapeRadius - 1} ry={shapeRadius - 1} />
+        </clipPath>
+        {isPlatinum ? (
+          <>
+            <linearGradient id={bgId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#1E2430" />
+              <stop offset="48%" stopColor="#141821" />
+              <stop offset="100%" stopColor="#0D1017" />
+            </linearGradient>
+            <linearGradient id={rimId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#F5F8FF" />
+              <stop offset="40%" stopColor="#B4C2D8" />
+              <stop offset="72%" stopColor="#6E7C94" />
+              <stop offset="100%" stopColor="#DCE6F5" />
+            </linearGradient>
+            <linearGradient id={sheenId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="12%" stopColor="#FFFFFF" stopOpacity="0" />
+              <stop offset="34%" stopColor="#FFFFFF" stopOpacity="0.16" />
+              <stop offset="45%" stopColor="#FFFFFF" stopOpacity="0.34" />
+              <stop offset="53%" stopColor="#FFFFFF" stopOpacity="0.06" />
+              <stop offset="68%" stopColor="#FFFFFF" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id={barId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="36%" stopColor="#EDF2FA" />
+              <stop offset="78%" stopColor="#B4C2D8" />
+              <stop offset="100%" stopColor="#99AAC4" />
+            </linearGradient>
+            <linearGradient id={barSoftId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#EBF4FF" />
+              <stop offset="55%" stopColor="#B4C2D8" />
+              <stop offset="100%" stopColor="#8A9CB8" />
+            </linearGradient>
+            <linearGradient id={plusId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FFFFFF" />
+              <stop offset="42%" stopColor="#D7FFF0" />
+              <stop offset="100%" stopColor="#8CF2B5" />
+            </linearGradient>
+          </>
+        ) : (
+          <>
+            <linearGradient id={bgId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#2B2109" />
+              <stop offset="55%" stopColor="#241B07" />
+              <stop offset="100%" stopColor="#1B1405" />
+            </linearGradient>
+            <linearGradient id={rimId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FFE69A" />
+              <stop offset="48%" stopColor="#E6B84C" />
+              <stop offset="100%" stopColor="#C8962E" />
+            </linearGradient>
+            <linearGradient id={sheenId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="18%" stopColor="#FFF0C2" stopOpacity="0" />
+              <stop offset="40%" stopColor="#FFF0C2" stopOpacity="0.12" />
+              <stop offset="50%" stopColor="#FFFFFF" stopOpacity="0.16" />
+              <stop offset="60%" stopColor="#FFF0C2" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id={barId} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#FBE085" />
+              <stop offset="100%" stopColor="#F5C954" />
+            </linearGradient>
+            <linearGradient id={barSoftId} x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#A0F7C3" />
+              <stop offset="100%" stopColor="#7DE8A8" />
+            </linearGradient>
+            <linearGradient id={plusId} x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#FFF3C4" />
+              <stop offset="100%" stopColor="#F8D570" />
+            </linearGradient>
+          </>
+        )}
+      </defs>
       <rect
         x="1.5"
         y="1.5"
@@ -44,21 +122,38 @@ export function TempoPlusEmblem({
         height="105"
         rx={shapeRadius}
         ry={shapeRadius}
-        fill={bg}
-        stroke={rim}
+        fill={`url(#${bgId})`}
+        stroke={`url(#${rimId})`}
         strokeWidth="3"
       />
+      {/* Crisp diagonal metallic specular sheen band */}
+      <g clipPath={`url(#${clipId})`} pointerEvents="none">
+        <rect x="0" y="0" width="108" height="108" fill={`url(#${sheenId})`} />
+        {isPlatinum && (
+          <path
+            d="M-12 66 L66 -12 L84 -12 L-12 84 Z"
+            fill="#FFFFFF"
+            fillOpacity="0.09"
+          />
+        )}
+      </g>
       {/* Left tall bar */}
-      <path fill={bar} d="M35 28h4q5 0 5 5v42q0 5-5 5h-4q-5 0-5-5V33q0-5 5-5Z" />
+      <path fill={`url(#${barId})`} d="M35 28h4q5 0 5 5v42q0 5-5 5h-4q-5 0-5-5V33q0-5 5-5Z" />
       {/* Middle split bars */}
-      <path fill={bar} d="M52 28h4q5 0 5 5v12q0 5-5 5h-4q-5 0-5-5V33q0-5 5-5Z" />
-      <path fill={barSoft} d="M52 55h4q5 0 5 5v15q0 5-5 5h-4q-5 0-5-5V60q0-5 5-5Z" />
+      <path fill={`url(#${barId})`} d="M52 28h4q5 0 5 5v12q0 5-5 5h-4q-5 0-5-5V33q0-5 5-5Z" />
+      <path fill={`url(#${barSoftId})`} d="M52 55h4q5 0 5 5v15q0 5-5 5h-4q-5 0-5-5V60q0-5 5-5Z" />
       {/* Right upper bar */}
-      <path fill={bar} d="M69 28h4q5 0 5 5v22q0 5-5 5h-4q-5 0-5-5V33q0-5 5-5Z" />
+      <path fill={`url(#${barId})`} d="M69 28h4q5 0 5 5v22q0 5-5 5h-4q-5 0-5-5V33q0-5 5-5Z" />
       {/* Bottom-right dot transformed into a crisp sculpted "+" */}
       <path
-        fill={plusColor}
+        fill={`url(#${plusId})`}
         d="M71 62.5a3.5 3.5 0 0 1 3.5 3.5v4h4a3.5 3.5 0 1 1 0 7h-4v4a3.5 3.5 0 1 1-7 0v-4h-4a3.5 3.5 0 1 1 0-7h4v-4a3.5 3.5 0 0 1 3.5-3.5Z"
+      />
+      {/* Subtle top-edge specular highlight on the sculpted "+" */}
+      <path
+        fill="#FFFFFF"
+        fillOpacity={isPlatinum ? 0.55 : 0.25}
+        d="M71 63.4a2.6 2.6 0 0 1 2.6 2.6v3.4h-5.2V66a2.6 2.6 0 0 1 2.6-2.6Z"
       />
     </svg>
   );

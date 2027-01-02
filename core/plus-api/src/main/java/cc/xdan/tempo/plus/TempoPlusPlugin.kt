@@ -38,6 +38,12 @@ data class PlusOnboardingSheetConfig(
     val onOpenAppIcon: (() -> Unit)? = null,
 )
 
+data class LauncherIconPalette(
+    val backingArgb: Long,
+    val primaryBarArgb: Long,
+    val secondaryBarArgb: Long,
+)
+
 /**
  * Clean open-source seam implemented by `OssPlusPlugin` in the public repo and
  * `cc.xdan.tempo.plus.play.PlayPlusPlugin` inside the private `plus/android/` plugin.
@@ -53,6 +59,8 @@ interface TempoPlusPlugin {
     suspend fun purchasePlus(activity: Activity): Result<String>
 
     suspend fun queryExistingPlayPurchases(context: Context): Result<List<String>>
+
+    fun activeLauncherIconPalette(context: Context): LauncherIconPalette?
 
     @Composable
     fun CustomHexPickerSheet(

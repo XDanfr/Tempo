@@ -336,7 +336,6 @@ fun AddByHandleDialog(
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                             Text(m.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                             PlusNameBadge(active = m.badges.contains("plus"), size = 18.dp, onClick = { previewing = m })
-                                            CompactBadgeIcons(m.badges, size = 16.dp)
                                         }
                                         Text("@${m.handle}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }

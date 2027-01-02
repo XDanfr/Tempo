@@ -20,6 +20,7 @@ import java.time.LocalDate
 
 val LocalExpressiveFeel = compositionLocalOf { ExpressiveFeel.EXPRESSIVE }
 val LocalIsDarkTheme = compositionLocalOf { false }
+val LocalActiveSeason = compositionLocalOf<SeasonalTheme?> { null }
 
 /**
  * Full 10-step Material 3 Expressive corner radius scale plus optical nesting,
@@ -603,22 +604,23 @@ fun TempoTheme(
     }
     val context = LocalContext.current
     val customSeed = appearance.customThemeSeed
+    val activeSeason = if (seasonalTouchesEnabled) {
+        activeSeasonalTheme(
+            appearance = appearance,
+            allowCustomTheme = allowCustomTheme,
+            seasonalTouchesEnabled = true,
+            today = TempoClock.localDate(),
+        )
+    } else null
     val scheme = when {
         overrideScheme != null -> overrideScheme
         appearance.selectedPreset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= 31 ->
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         allowCustomTheme && customSeed != null && !appearance.dynamicColour ->
             seedColorScheme(customSeed, dark)
-        seasonalTouchesEnabled -> {
-            val activeSeason = activeSeasonalTheme(
-                appearance = appearance,
-                allowCustomTheme = allowCustomTheme,
-                seasonalTouchesEnabled = seasonalTouchesEnabled,
-                today = TempoClock.localDate(),
-            )
-            activeSeason?.let { seasonalColorScheme(it, dark) }
+        activeSeason != null ->
+            seasonalColorScheme(activeSeason, dark)
                 ?: presetColorScheme(appearance.selectedPreset, dark)
-        }
         else -> presetColorScheme(appearance.selectedPreset, dark)
     }
     val shapes = if (appearance.feel == ExpressiveFeel.EXPRESSIVE) {
@@ -641,6 +643,7 @@ fun TempoTheme(
     CompositionLocalProvider(
         LocalExpressiveFeel provides appearance.feel,
         LocalIsDarkTheme provides dark,
+        LocalActiveSeason provides activeSeason,
     ) {
         MaterialExpressiveTheme(
             colorScheme = animateColorScheme(scheme),

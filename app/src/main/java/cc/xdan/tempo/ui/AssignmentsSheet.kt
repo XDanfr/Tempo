@@ -33,13 +33,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -339,7 +340,6 @@ fun AssignmentsSheet(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AssignmentEditorDialog(
     initial: Assignment?,
@@ -352,106 +352,112 @@ private fun AssignmentEditorDialog(
     var title by rememberSaveable(initial?.id) { mutableStateOf(initial?.title ?: "") }
     var subjectId by rememberSaveable(initial?.id) { mutableStateOf(initial?.subjectId) }
     var dueDateText by rememberSaveable(initial?.id) { mutableStateOf(initial?.dueDate ?: today.plusDays(1).toString()) }
-    var dueTimeText by rememberSaveable(initial?.id) { mutableStateOf(initial?.dueMinute?.let(::minuteLabel) ?: "") }
+    var hasDueTime by rememberSaveable(initial?.id) { mutableStateOf(initial?.dueMinute != null) }
+    var dueTimeText by rememberSaveable(initial?.id) { mutableStateOf(initial?.dueMinute?.let(::minuteLabel) ?: "09:00") }
     var notes by rememberSaveable(initial?.id) { mutableStateOf(initial?.notes ?: "") }
 
     val parsedDate = validDate(dueDateText)
-    val parsedMinute = if (dueTimeText.isBlank()) null else parseMinute(dueTimeText.trim())
-    val timeInvalid = dueTimeText.isNotBlank() && parsedMinute == null
-    val canSave = title.isNotBlank() && parsedDate != null && !timeInvalid
+    val parsedMinute = if (hasDueTime) parseMinute(dueTimeText.trim()) else null
+    val canSave = title.isNotBlank() && parsedDate != null && (!hasDueTime || parsedMinute != null)
+    val initialDirtySnapshot = remember(initial?.id) {
+        Triple(initial?.title ?: "", initial?.dueDate ?: today.plusDays(1).toString(), initial?.notes ?: "")
+    }
+    val dirty = Triple(title, dueDateText, notes) != initialDirtySnapshot ||
+        subjectId != initial?.subjectId ||
+        hasDueTime != (initial?.dueMinute != null) ||
+        (hasDueTime && dueTimeText != (initial?.dueMinute?.let(::minuteLabel) ?: "09:00"))
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        title = { Text(if (initial == null) "New assignment" else "Edit assignment", style = TempoEmphasizedType.headlineEmphasized) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Title") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                DateField("Due date", dueDateText) { dueDateText = it }
-                OutlinedTextField(
-                    value = dueTimeText,
-                    onValueChange = { dueTimeText = it },
-                    label = { Text("Due time (optional, HH:mm)") },
-                    singleLine = true,
-                    isError = timeInvalid,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (timetable.subjects.isNotEmpty()) {
-                    Text("Subject", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        FilterChip(
-                            selected = subjectId == null,
-                            onClick = { subjectId = null },
-                            label = { Text("None") },
-                        )
-                        timetable.subjects.forEach { subj ->
-                            FilterChip(
-                                selected = subjectId == subj.id,
-                                onClick = { subjectId = subj.id },
-                                label = { Text(subj.name, maxLines = 1) },
-                                leadingIcon = {
-                                    Box(Modifier.size(10.dp).clip(CircleShape).background(Color(subj.colour)))
-                                },
+    EditorSheet(
+        title = if (initial == null) "New assignment" else "Edit assignment",
+        dismiss = onDismiss,
+        confirm = {
+            val date = parsedDate ?: return@EditorSheet
+            onSave(
+                Assignment(
+                    id = initial?.id ?: UUID.randomUUID().toString(),
+                    title = title.trim(),
+                    subjectId = subjectId,
+                    dueDate = date.toString(),
+                    dueMinute = parsedMinute,
+                    notes = notes.trim(),
+                    completed = initial?.completed ?: false,
+                ),
+            )
+        },
+        enabled = canSave,
+        dirty = dirty,
+    ) {
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = { Text("Title") },
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (timetable.subjects.isNotEmpty()) {
+            val byId = remember(timetable.subjects) { timetable.subjects.associateBy { it.id } }
+            val noneKey = "__none__"
+            ChoiceField(
+                label = "Subject",
+                selected = subjectId ?: noneKey,
+                options = listOf(noneKey) + timetable.subjects.map { it.id },
+                optionLabel = { id -> if (id == noneKey) "No subject" else byId[id]?.name ?: "" },
+                select = { picked -> subjectId = if (picked == noneKey) null else picked },
+                leading = { id ->
+                    if (id == noneKey) {
+                        Box(
+                            Modifier
+                                .size(28.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Outlined.Assignment,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                    } else {
+                        byId[id]?.let { SubjectBadge(it, 28) }
                     }
-                }
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("Notes") },
-                    shape = RoundedCornerShape(16.dp),
-                    minLines = 2,
-                    maxLines = 4,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (onDelete != null) {
-                    TextButton(
-                        onClick = onDelete,
-                        shape = CircleShape,
-                    ) {
-                        Icon(Icons.Outlined.Delete, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Delete", color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = canSave,
-                shape = CircleShape,
-                onClick = {
-                    val date = parsedDate ?: return@Button
-                    onSave(
-                        Assignment(
-                            id = initial?.id ?: UUID.randomUUID().toString(),
-                            title = title.trim(),
-                            subjectId = subjectId,
-                            dueDate = date.toString(),
-                            dueMinute = parsedMinute,
-                            notes = notes.trim(),
-                            completed = initial?.completed ?: false,
-                        ),
-                    )
                 },
+            )
+        }
+        DateField("Due date", dueDateText) { dueDateText = it }
+        Surface(
+            onClick = { hasDueTime = !hasDueTime },
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Save")
+                Icon(Icons.Outlined.Schedule, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(10.dp))
+                Text("Add due time", style = TempoEmphasizedType.titleEmphasized, modifier = Modifier.weight(1f))
+                Switch(checked = hasDueTime, onCheckedChange = { hasDueTime = it })
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, shape = CircleShape) { Text("Cancel") }
-        },
-    )
+        }
+        if (hasDueTime) {
+            TimeField("Due time", dueTimeText, { dueTimeText = it })
+        }
+        OutlinedTextField(
+            value = notes,
+            onValueChange = { notes = it },
+            label = { Text("Notes") },
+            shape = RoundedCornerShape(18.dp),
+            minLines = 2,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (onDelete != null) {
+            DeleteButton("Delete assignment", onDelete)
+        }
+    }
 }

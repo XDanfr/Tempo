@@ -710,7 +710,6 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                       {req.badges?.includes("plus") && (
                         <PlusNameBadge active size={20} onClick={() => setPlusModalOpen(true)} />
                       )}
-                      <TempoBadges badges={req.badges} compact />
                     </div>
                     <div style={{ fontSize: 12, opacity: 0.78 }}>
                       {req.handle ? `@${req.handle} · ` : ""}{t("ws_friends_wants_friends")}
@@ -835,7 +834,6 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                         {f.badges?.includes("plus") && (
                           <PlusNameBadge active size={20} onClick={() => setPlusModalOpen(true)} />
                         )}
-                        <TempoBadges badges={f.badges} compact />
                       </div>
                       <div
                         style={{
@@ -988,7 +986,6 @@ export function FriendsScreen({ navigate, onOpenThread }: FriendsScreenProps) {
                   {liveMatch.badges?.includes("plus") && (
                     <PlusNameBadge active size={20} onClick={() => setPlusModalOpen(true)} />
                   )}
-                  <TempoBadges badges={liveMatch.badges} compact />
                 </div>
                 <div className="tempo-muted" style={{ fontSize: 12 }}>@{liveMatch.handle}</div>
               </div>

@@ -3209,15 +3209,16 @@ button.tempo-now-card {
 }
 
 .tempo-plus-name-badge.is-outlined .tempo-plus-name-badge-bg {
-  fill: transparent;
-  stroke: color-mix(in srgb, #1b8a5a 78%, #d69610);
-  stroke-width: 2.6;
-  stroke-dasharray: 4.2 3.1;
+  fill: color-mix(in srgb, #176b42 6%, transparent);
+  stroke: #176b42;
+  stroke-width: 2.9;
+  stroke-dasharray: 2.8 4.4;
+  stroke-linecap: butt;
 }
 
 .tempo-plus-name-badge.is-outlined .tempo-plus-name-badge-glyph {
-  stroke: color-mix(in srgb, #1b8a5a 82%, #b57c08);
-  stroke-width: 3.6;
+  stroke: #145c39;
+  stroke-width: 3.8;
 }
 
 :root[style*="color-scheme: dark"] .tempo-plus-name-badge.is-active .tempo-plus-name-badge-bg {
@@ -3232,15 +3233,16 @@ button.tempo-now-card {
 }
 
 :root[style*="color-scheme: dark"] .tempo-plus-name-badge.is-outlined .tempo-plus-name-badge-bg {
-  fill: transparent;
+  fill: rgba(255, 209, 102, 0.08);
   stroke: #ffd166;
-  stroke-width: 2.5;
-  stroke-dasharray: 4.2 3.1;
+  stroke-width: 2.9;
+  stroke-dasharray: 2.8 4.4;
+  stroke-linecap: butt;
 }
 
 :root[style*="color-scheme: dark"] .tempo-plus-name-badge.is-outlined .tempo-plus-name-badge-glyph {
   stroke: #ffd166;
-  stroke-width: 3.6;
+  stroke-width: 3.8;
 }
 
 .tempo-plus-inline-pip {
@@ -4186,6 +4188,252 @@ button.tempo-now-card {
     rgba(255, 232, 163, 0.2) 42px,
     rgba(255, 232, 163, 0.2) 56px
   );
+}
+
+/* Subject icon medallions — neutral by default, 4-leaf clover on St. Patrick's Day */
+.tempo-subject-icon-medallion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  line-height: 0;
+}
+
+:root[data-tempo-season="st-patricks"] .tempo-subject-icon-medallion {
+  position: relative;
+  background: color-mix(in srgb, currentColor 18%, transparent);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23000' d='M20 6.2C26.4-0.8 39.2 12 32.8 18.4L33.8 20L32.8 21.6C39.2 28 26.4 40.8 20 33.8C13.6 40.8 0.8 28 7.2 21.6L6.2 20L7.2 18.4C0.8 12 13.6-0.8 20 6.2Z'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Cpath fill='%23000' d='M20 6.2C26.4-0.8 39.2 12 32.8 18.4L33.8 20L32.8 21.6C39.2 28 26.4 40.8 20 33.8C13.6 40.8 0.8 28 7.2 21.6L6.2 20L7.2 18.4C0.8 12 13.6-0.8 20 6.2Z'/%3E%3C/svg%3E");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+}
+
+:root[data-tempo-season="st-patricks"] .tempo-subject-icon-medallion.is-sm {
+  width: 28px;
+  height: 28px;
+}
+
+:root[data-tempo-season="st-patricks"] .tempo-subject-icon-medallion.is-md {
+  width: 34px;
+  height: 34px;
+}
+
+:root[data-tempo-season="st-patricks"] .tempo-subject-icon-medallion.is-hero {
+  width: 44px;
+  height: 44px;
+}
+
+/* Integrated Holiday & Plus themes collapsible section & preview cards */
+.tempo-holiday-collapsible {
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--tempo-shape-md);
+  border: 1px solid color-mix(in srgb, var(--md-sys-color-outline-variant) 72%, transparent);
+  background: var(--md-sys-color-surface-container-high);
+  overflow: hidden;
+}
+
+.tempo-holiday-collapsible-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border: none;
+  background: transparent;
+  color: var(--md-sys-color-on-surface);
+  font-family: var(--tempo-font);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 150ms ease;
+}
+
+.tempo-holiday-collapsible-toggle:hover {
+  background: color-mix(in srgb, var(--md-sys-color-on-surface) 4%, transparent);
+}
+
+.tempo-holiday-collapsible-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tempo-holiday-active-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.tempo-holiday-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--md-sys-color-on-surface-variant);
+  transition: transform 200ms cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.tempo-holiday-chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.tempo-holiday-collapsible-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 12px 12px;
+}
+
+.tempo-holiday-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 600px) {
+  .tempo-holiday-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.tempo-holiday-grid.is-compact {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+}
+
+@media (min-width: 560px) {
+  .tempo-holiday-grid.is-compact {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.tempo-holiday-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 82px;
+  padding: 11px 12px;
+  border-radius: var(--tempo-shape-sm);
+  border-style: solid;
+  font-family: var(--tempo-font);
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 180ms cubic-bezier(0.22, 1.35, 0.36, 1), box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.tempo-holiday-card.is-compact {
+  min-height: 66px;
+  padding: 9px 10px;
+  gap: 8px;
+}
+
+.tempo-holiday-card:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.14);
+}
+
+.tempo-holiday-card:active {
+  transform: scale(0.98);
+}
+
+.tempo-holiday-motif-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.tempo-holiday-card-swatches {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tempo-holiday-card-swatches > span {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.14);
+}
+
+.tempo-holiday-card.is-compact .tempo-holiday-card-swatches > span {
+  width: 13px;
+  height: 13px;
+}
+
+.tempo-holiday-card-meta {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tempo-holiday-card-title {
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.tempo-holiday-card.is-compact .tempo-holiday-card-title {
+  font-size: 12px;
+}
+
+.tempo-holiday-card-sub {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.tempo-holiday-card-plus-badge {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 2;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #ffe590, #f0b630);
+  color: #1e1604;
+  font-size: 12.5px;
+  font-weight: 900;
+  line-height: 1;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+.tempo-holiday-card-plus-badge.is-inline {
+  position: static;
+  width: 17px;
+  height: 17px;
+  font-size: 12px;
+}
+
+.tempo-holiday-footer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 /* Seasonal arrival & departure banner */

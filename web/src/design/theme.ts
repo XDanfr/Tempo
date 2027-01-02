@@ -699,14 +699,23 @@ export function midnightGoldColorScheme(dark: boolean): TempoColorRoles {
 
 export type ExportPaletteId =
   | ThemePreset
-  | "HALLOWEEN"
-  | "CHRISTMAS"
+  | "NEW_YEARS"
+  | "VALENTINES"
   | "ST_PATRICKS"
   | "EASTER"
+  | "HALLOWEEN"
+  | "BONFIRE"
+  | "CHRISTMAS"
   | "MIDNIGHT_GOLD";
 
 export function exportPaletteScheme(paletteId: ExportPaletteId, dark: boolean): TempoColorRoles {
   switch (paletteId) {
+    case "NEW_YEARS":
+      return seasonalColorScheme("NEW_YEARS", dark) ?? presetColorScheme("AMBER", dark);
+    case "VALENTINES":
+      return seasonalColorScheme("VALENTINES", dark) ?? presetColorScheme("ROSE", dark);
+    case "BONFIRE":
+      return seasonalColorScheme("BONFIRE", dark) ?? presetColorScheme("AMBER", dark);
     case "HALLOWEEN":
       return seasonalColorScheme("HALLOWEEN", dark) ?? presetColorScheme("AMBER", dark);
     case "CHRISTMAS":

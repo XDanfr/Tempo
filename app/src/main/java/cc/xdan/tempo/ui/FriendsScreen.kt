@@ -1113,7 +1113,6 @@ fun FriendsScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                             Text(name, style = TempoEmphasizedType.titleEmphasized, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                                             PlusNameBadge(active = friend.badges.contains("plus"), size = 18.dp, onClick = { viewingFriend = friend })
-                                            CompactBadgeIcons(friend.badges, size = 16.dp)
                                         }
                                         if (statusLine != null) {
                                             Text(

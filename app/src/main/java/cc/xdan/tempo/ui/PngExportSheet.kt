@@ -35,6 +35,8 @@ import cc.xdan.tempo.design.LocalExpressiveFeel
 import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.design.TempoMotion
 import cc.xdan.tempo.design.presetColorScheme
+import cc.xdan.tempo.design.seasonalColorScheme
+import cc.xdan.tempo.design.seedColorScheme
 import cc.xdan.tempo.model.*
 import cc.xdan.tempo.schedule.*
 import kotlinx.coroutines.CancellationException
@@ -42,7 +44,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private data class ImageRequest(val plan: ScheduleImagePlan, val palette: ImagePalette)
+private data class ImageRequest(val plan: ScheduleImagePlan, val palette: ImagePalette, val plusPalette: PlusExportPalette?)
 private data class RenderedImage(val request: ImageRequest, val result: Result<Bitmap>)
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalLayoutApi::class)
@@ -104,13 +106,13 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
             )
         } else null
     }
-    val request = plan?.let { ImageRequest(it, palette) }
+    val request = plan?.let { ImageRequest(it, palette, plusPaletteChoice) }
     val rendered by produceState<RenderedImage?>(null, request) {
         value = null
         if (request != null) {
             try {
                 value = withContext(Dispatchers.Default) {
-                    RenderedImage(request, runCatching { renderSchedulePng(context, request.plan, request.palette) })
+                    RenderedImage(request, runCatching { renderSchedulePng(context, request.plan, request.palette, request.plusPalette) })
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -246,7 +248,7 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
             mode = it.mode
         }
         if (pluginInstalled) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -256,26 +258,35 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (!plusEntitled) {
-                        PlusNameBadge(active = false, showWhenInactive = true, onClick = { showPlusSheet = true }, size = 18.dp)
-                    }
+                    PlusCornerBadge(size = 18.dp)
                 }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    PlusExportPalette.entries.forEach { choice ->
-                        val picked = plusPaletteChoice == choice
-                        FilterChip(
-                            selected = picked,
-                            onClick = {
-                                plusPaletteChoice = if (picked) null else choice
-                            },
-                            label = { Text(choice.label) },
-                            leadingIcon = if (!plusEntitled) {
-                                { Icon(Icons.Outlined.Lock, null, Modifier.size(14.dp)) }
-                            } else null,
-                        )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PlusExportPalette.entries.chunked(2).forEach { row ->
+                        Row(
+                            Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            row.forEach { choice ->
+                                val picked = plusPaletteChoice == choice
+                                val season = plusExportSeason(choice)
+                                val previewScheme = season?.let { seasonalColorScheme(it, dark) }
+                                    ?: seedColorScheme(0xFFFFCA28L, dark = true)
+                                HolidayThemePreviewCard(
+                                    label = choice.label,
+                                    scheme = previewScheme,
+                                    season = season,
+                                    goldTheme = choice == PlusExportPalette.MIDNIGHT_GOLD,
+                                    active = picked,
+                                    isPreview = picked && !plusEntitled,
+                                    dark = if (choice == PlusExportPalette.MIDNIGHT_GOLD) true else dark,
+                                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                                    onClick = {
+                                        plusPaletteChoice = if (picked) null else choice
+                                    },
+                                )
+                            }
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }

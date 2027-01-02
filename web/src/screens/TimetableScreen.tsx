@@ -715,7 +715,11 @@ export function TimetableScreen({
                   <div key={item.subject.id} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
                       <span style={{ display: "inline-flex", alignItems: "center", gap: 8, fontWeight: 700, fontSize: 14, minWidth: 0 }}>
-                        {ownAppearance.showIcons && <SubjectIconSvg icon={item.subject.icon} size={16} />}
+                        {ownAppearance.showIcons && (
+                          <span className="tempo-subject-icon-medallion is-sm">
+                            <SubjectIconSvg icon={item.subject.icon} size={16} />
+                          </span>
+                        )}
                         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                           {item.subject.name}
                         </span>
@@ -1168,7 +1172,7 @@ export function TimetableScreen({
 
           <div style={{ display: "flex", alignItems: "flex-start", gap: 12, minWidth: 0, position: "relative", zIndex: 1 }}>
             {ownAppearance.showIcons && (
-              <span style={{ paddingTop: 2, flexShrink: 0, color: outlined ? outlineStroke : fg }}>
+              <span className="tempo-subject-icon-medallion is-md" style={{ marginTop: 1, color: outlined ? outlineStroke : fg }}>
                 <SubjectIconSvg icon={block.subject.icon} size={20} />
               </span>
             )}
@@ -1272,7 +1276,7 @@ export function TimetableScreen({
           )}
           <div style={{ display: "flex", alignItems: "center", gap: 12, position: "relative", zIndex: 1 }}>
             {ownAppearance.showIcons && (
-              <span style={{ color: outlined ? outlineStroke : fg }}>
+              <span className="tempo-subject-icon-medallion is-md" style={{ color: outlined ? outlineStroke : fg }}>
                 <SubjectIconSvg icon={breakIcon} size={20} />
               </span>
             )}

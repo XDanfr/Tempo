@@ -130,7 +130,7 @@ object TempoUpdates {
             ?: error("This release has no Tempo update metadata")
         val manifestUrl = manifestAsset.getString("browser_download_url")
         require(ReleaseManifest.validAsset(manifestUrl)) { "Unrecognised release source" }
-        val manifest = ReleaseManifest.parse(getText(manifestUrl))
+        val manifest = ReleaseManifest.parse(getText(manifestUrl), preferFoss = BuildConfig.IS_FOSS_BUILD)
         require(release.getString("tag_name") == "v${manifest.versionName}") { "Release version does not match its metadata" }
         val apk = (0 until assets.length()).map { assets.getJSONObject(it) }.firstOrNull { it.optString("name") == manifest.apk }
             ?: error("Release APK is missing")

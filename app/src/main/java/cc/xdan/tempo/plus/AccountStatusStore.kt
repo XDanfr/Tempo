@@ -2,6 +2,7 @@ package cc.xdan.tempo.plus
 
 import android.app.Activity
 import android.content.Context
+import cc.xdan.tempo.BuildConfig
 import cc.xdan.tempo.account.AccountStore
 import cc.xdan.tempo.account.SignedIn
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -172,7 +173,7 @@ object AccountStatusStore {
         val appContext = activity.applicationContext
         val account = AccountStore.current(appContext)
             ?: return Result.failure(IllegalStateException("Sign in to your Tempo account first so your purchase syncs everywhere."))
-        if (!PlusRegistry.plugin.supportsPlayBilling) {
+        if (!BuildConfig.PLAY_BILLING_ENABLED || !PlusRegistry.plugin.supportsPlayBilling) {
             return Result.failure(IllegalStateException("Google Play Billing isn't available in this build."))
         }
         _busy.value = true
@@ -195,6 +196,34 @@ object AccountStatusStore {
         }
     }
 
+    suspend fun claimSponsor(context: Context, githubUsername: String): Result<AccountStatus> {
+        val appContext = context.applicationContext
+        val account = AccountStore.current(appContext)
+            ?: return Result.failure(IllegalStateException("Sign in to your Tempo account first so Tempo Plus syncs everywhere."))
+        val clean = githubUsername.trim().removePrefix("@")
+        if (clean.isEmpty()) {
+            _message.value = "Enter your GitHub username first."
+            return Result.failure(IllegalArgumentException("Enter your GitHub username first."))
+        }
+        _busy.value = true
+        _message.value = null
+        return try {
+            val updated = AccountStatusClient.claimSponsor(account, clean)
+            updateServerStatus(appContext, updated)
+            _message.value = if (updated.plus.active) {
+                "Tempo Plus unlocked via GitHub Sponsors. Thank you!"
+            } else {
+                "We couldn't confirm a sponsor entitlement for @$clean yet."
+            }
+            Result.success(updated)
+        } catch (e: Exception) {
+            _message.value = e.message ?: "Couldn't verify your GitHub Sponsor status right now."
+            Result.failure(e)
+        } finally {
+            _busy.value = false
+        }
+    }
+
     suspend fun restorePurchases(context: Context): Result<AccountStatus> {
         val appContext = context.applicationContext
         val account = AccountStore.current(appContext)
@@ -202,7 +231,7 @@ object AccountStatusStore {
         _busy.value = true
         _message.value = null
         return try {
-            val tokens = if (PlusRegistry.plugin.supportsPlayBilling) {
+            val tokens = if (BuildConfig.PLAY_BILLING_ENABLED && PlusRegistry.plugin.supportsPlayBilling) {
                 PlusRegistry.plugin.queryExistingPlayPurchases(appContext).getOrDefault(emptyList())
             } else {
                 emptyList()

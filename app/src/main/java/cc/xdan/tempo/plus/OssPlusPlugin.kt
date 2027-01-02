@@ -29,6 +29,8 @@ object OssPlusPlugin : TempoPlusPlugin {
     override suspend fun queryExistingPlayPurchases(context: Context): Result<List<String>> =
         Result.success(emptyList())
 
+    override fun activeLauncherIconPalette(context: Context): LauncherIconPalette? = null
+
     @Composable
     override fun CustomHexPickerSheet(
         initialArgb: Long,
