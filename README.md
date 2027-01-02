@@ -161,3 +161,15 @@ node --test server/share/test/worker.test.mjs
 Release builds use R8 minification and resource shrinking. See [architecture](docs/ARCHITECTURE.md) for module boundaries. Outfit is bundled under the SIL Open Font Licence; its licence is included with the font assets.
 
 </details>
+
+## Licence
+
+Tempo's Android and web apps are licensed under the
+[Mozilla Public License 2.0](LICENSE). The sync/share server in
+[`server/`](server/) is licensed under the
+[GNU Affero General Public License v3.0 only](server/LICENSE).
+
+"Tempo", the Tempo logo and wordmark are trademarks of Daniel Norton.
+Forks and redistributions must be renamed and must carry in-app
+"Built on Tempo" attribution — see [TRADEMARK.md](TRADEMARK.md) and the
+brand assets in [`docs/brand/`](docs/brand/).
