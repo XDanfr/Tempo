@@ -71,20 +71,26 @@ export interface PeriodTemplate {
 export type ThemePreset = "FOREST" | "OCEAN" | "AMBER" | "MATERIAL_YOU" | "RED" | "VIOLET" | "ROSE";
 export type SeasonalTheme =
   | "AUTO"
-  | "CHRISTMAS"
-  | "HALLOWEEN"
-  | "EASTER"
+  | "NEW_YEARS"
+  | "VALENTINES"
   | "ST_PATRICKS"
+  | "EASTER"
+  | "HALLOWEEN"
+  | "BONFIRE"
+  | "CHRISTMAS"
   | "WINTER"
   | "BLOSSOM"
   | "SOLSTICE";
 
 export const SELECTABLE_SEASONAL_THEMES = [
   "AUTO",
-  "CHRISTMAS",
-  "HALLOWEEN",
-  "EASTER",
+  "NEW_YEARS",
+  "VALENTINES",
   "ST_PATRICKS",
+  "EASTER",
+  "HALLOWEEN",
+  "BONFIRE",
+  "CHRISTMAS",
 ] as const;
 
 export function normalizeSeasonalTheme(season: SeasonalTheme | null | undefined): SeasonalTheme {
@@ -95,10 +101,13 @@ export function normalizeSeasonalTheme(season: SeasonalTheme | null | undefined)
       return "EASTER";
     case "SOLSTICE":
       return "AUTO";
-    case "CHRISTMAS":
-    case "HALLOWEEN":
-    case "EASTER":
+    case "NEW_YEARS":
+    case "VALENTINES":
     case "ST_PATRICKS":
+    case "EASTER":
+    case "HALLOWEEN":
+    case "BONFIRE":
+    case "CHRISTMAS":
     case "AUTO":
       return season;
     default:

@@ -3,6 +3,7 @@ import { Route, Switch, useLocation } from "wouter";
 import { registerSW } from "virtual:pwa-register";
 import {
   activeTimetable,
+  collectionOwnAppearance,
   collectionProgressMode,
   isReadOnlyTimetable,
   ScheduledBreak,
@@ -10,6 +11,7 @@ import {
   TimeSpan,
   todayIsoLocal,
 } from "./core/model";
+import { hexToArgb, presetColorScheme, resolveDarkMode } from "./design/theme";
 import { achievementBonusXp, evaluateAchievements } from "./core/achievements";
 import { AssignmentsModal } from "./components/AssignmentsModal";
 import { CelebrationHost } from "./components/CelebrationHost";
@@ -81,6 +83,9 @@ export function App() {
     setShowProgress,
     showImageExport,
     setShowImageExport,
+    setOwnAppearance,
+    setPreviewAppearance,
+    clearPreviewAppearance,
   } = useTempoStore();
 
   const { accountReady, accountStatus, restore, syncNow } = useAccountStore();
@@ -91,6 +96,9 @@ export function App() {
   const [showWhatsNew, setShowWhatsNew] = useState(false);
   const [showAssignments, setShowAssignments] = useState(false);
   const [showGlobalPlus, setShowGlobalPlus] = useState(false);
+  const [showGlobalHex, setShowGlobalHex] = useState(false);
+  const [showGlobalProfileTheme, setShowGlobalProfileTheme] = useState(false);
+  const [exportLandscapePreview, setExportLandscapePreview] = useState(false);
 
   // Editor modal states
   const [sessionModal, setSessionModal] = useState<{
@@ -169,19 +177,35 @@ export function App() {
       }
     };
     const onOpenTimetables = () => setShowTimetables(true);
-    const onOpenExport = () => setShowImageExport(true);
+    const onOpenExport = (e: Event) => {
+      const detail = (e as CustomEvent<{ presetLandscape?: boolean }>).detail;
+      setExportLandscapePreview(Boolean(detail?.presetLandscape));
+      setShowImageExport(true);
+    };
     const onOpenPlus = () => setShowGlobalPlus(true);
+    const onOpenHex = () => setShowGlobalHex(true);
+    const onOpenProfileTheme = () => setShowGlobalProfileTheme(true);
+    const onNavigate = (e: Event) => {
+      const to = (e as CustomEvent<{ to?: string }>).detail?.to;
+      if (to) setLocation(to);
+    };
     window.addEventListener("tempo:open-assignments", onOpenAssignments);
     window.addEventListener("tempo:open-timetables", onOpenTimetables);
     window.addEventListener("tempo:open-image-export", onOpenExport);
     window.addEventListener("tempo:open-plus", onOpenPlus);
+    window.addEventListener("tempo:open-custom-hex", onOpenHex);
+    window.addEventListener("tempo:open-profile-theme", onOpenProfileTheme);
+    window.addEventListener("tempo:navigate", onNavigate);
     return () => {
       window.removeEventListener("tempo:open-assignments", onOpenAssignments);
       window.removeEventListener("tempo:open-timetables", onOpenTimetables);
       window.removeEventListener("tempo:open-image-export", onOpenExport);
       window.removeEventListener("tempo:open-plus", onOpenPlus);
+      window.removeEventListener("tempo:open-custom-hex", onOpenHex);
+      window.removeEventListener("tempo:open-profile-theme", onOpenProfileTheme);
+      window.removeEventListener("tempo:navigate", onNavigate);
     };
-  }, [setShowTimetables, setShowImageExport]);
+  }, [setShowTimetables, setShowImageExport, setLocation]);
 
   const routeKind = routeKindFromPath(location);
   const active = useMemo(() => (collection ? activeTimetable(collection) : null), [collection]);
@@ -414,7 +438,11 @@ export function App() {
         open={showImageExport}
         timetable={active}
         dateIso={selectedDate}
-        onClose={() => setShowImageExport(false)}
+        initialLandscapePreview={exportLandscapePreview}
+        onClose={() => {
+          setShowImageExport(false);
+          setExportLandscapePreview(false);
+        }}
       />
 
       <AssignmentsModal
@@ -427,7 +455,50 @@ export function App() {
       <plusPlugin.PlusModal
         open={showGlobalPlus}
         onClose={() => setShowGlobalPlus(false)}
+        onNavigate={setLocation}
       />
+
+      {collection && plusPlugin.isPluginInstalled && (
+        <plusPlugin.CustomHexPicker
+          open={showGlobalHex}
+          title={plusEntitled ? "Custom theme colour" : "Preview custom theme colour"}
+          previewMode={!plusEntitled}
+          initialArgb={(() => {
+            const own = collectionOwnAppearance(collection);
+            const systemDark =
+              typeof window !== "undefined" &&
+              typeof window.matchMedia === "function" &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches;
+            return own.customThemeSeed ?? hexToArgb(presetColorScheme(own.preset, resolveDarkMode(own, systemDark)).primary);
+          })()}
+          onPreview={(argb) => {
+            if (!plusEntitled) {
+              const own = collectionOwnAppearance(collection);
+              setPreviewAppearance({ ...own, customThemeSeed: argb, dynamicColour: false });
+            }
+          }}
+          onPick={(argb) => {
+            const own = collectionOwnAppearance(collection);
+            if (plusEntitled) {
+              void setOwnAppearance({ ...own, customThemeSeed: argb, dynamicColour: false });
+            } else {
+              setPreviewAppearance({ ...own, customThemeSeed: argb, dynamicColour: false });
+            }
+          }}
+          onClose={() => {
+            setShowGlobalHex(false);
+            if (!plusEntitled) clearPreviewAppearance();
+          }}
+        />
+      )}
+
+      {plusPlugin.ProfileThemeModal && (
+        <plusPlugin.ProfileThemeModal
+          open={showGlobalProfileTheme}
+          previewMode={!plusEntitled}
+          onClose={() => setShowGlobalProfileTheme(false)}
+        />
+      )}
 
       <WhatsNewModal
         open={showWhatsNew}

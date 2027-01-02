@@ -404,7 +404,7 @@ export function HomeScreen({ timetable, readOnly, navigate, onEditBlock, onAddSe
           {/* Hero + Optional 3:2 Bento Pulse */}
           <div className={`tempo-bento-hero-row ${showPulse ? "has-pulse" : ""} tempo-stagger`} style={{ ["--i" as string]: 0 }}>
         <section
-          className="tempo-bento-card"
+          className="tempo-bento-card tempo-hero-card"
           style={{
             position: "relative",
             overflow: "hidden",

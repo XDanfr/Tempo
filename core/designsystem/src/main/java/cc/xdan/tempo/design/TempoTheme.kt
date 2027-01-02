@@ -84,29 +84,38 @@ object TempoShapes {
  * Returns the ARGB seed colour for a given [SeasonalTheme], or `null` for [SeasonalTheme.AUTO].
  */
 fun seasonalSeedArgb(season: SeasonalTheme): Long? = when (season.normalized()) {
-    SeasonalTheme.CHRISTMAS -> 0xFF7BCBFFL
-    SeasonalTheme.HALLOWEEN -> 0xFFFF6D1AL
-    SeasonalTheme.EASTER -> 0xFFC9A7FFL
+    SeasonalTheme.NEW_YEARS -> 0xFFE8C97AL
+    SeasonalTheme.VALENTINES -> 0xFFD81B60L
     SeasonalTheme.ST_PATRICKS -> 0xFF1EC96BL
+    SeasonalTheme.EASTER -> 0xFFC9A7FFL
+    SeasonalTheme.HALLOWEEN -> 0xFFFF6D1AL
+    SeasonalTheme.BONFIRE -> 0xFFFF6B2BL
+    SeasonalTheme.CHRISTMAS -> 0xFF7BCBFFL
     else -> null
 }
 
 /**
  * Maps a calendar date to its special holiday theme window:
- * - October -> Halloween
- * - December -> Christmas
- * - March 14–18 -> St. Patrick's Day
- * - March 19–April 25 -> Easter
+ * - Jan 1–7 -> New Year's
+ * - Feb 10–16 -> Valentine's
+ * - Mar 14–18 -> St. Patrick's Day
+ * - Mar 19–Apr 25 -> Easter
+ * - Oct 1–31 -> Halloween
+ * - Nov 1–7 -> Bonfire Night
+ * - Dec 1–31 -> Christmas
  */
 fun activeCalendarSeason(date: LocalDate): SeasonalTheme? = when (date.monthValue) {
-    10 -> SeasonalTheme.HALLOWEEN
-    12 -> SeasonalTheme.CHRISTMAS
+    1 -> if (date.dayOfMonth in 1..7) SeasonalTheme.NEW_YEARS else null
+    2 -> if (date.dayOfMonth in 10..16) SeasonalTheme.VALENTINES else null
     3 -> when (date.dayOfMonth) {
         in 14..18 -> SeasonalTheme.ST_PATRICKS
         in 19..31 -> SeasonalTheme.EASTER
         else -> null
     }
     4 -> if (date.dayOfMonth in 1..25) SeasonalTheme.EASTER else null
+    10 -> SeasonalTheme.HALLOWEEN
+    11 -> if (date.dayOfMonth in 1..7) SeasonalTheme.BONFIRE else null
+    12 -> SeasonalTheme.CHRISTMAS
     else -> null
 }
 
@@ -114,9 +123,12 @@ fun activeCalendarSeason(date: LocalDate): SeasonalTheme? = when (date.monthValu
  * Month-only overload kept for backward compatibility.
  */
 fun activeCalendarSeason(month: Int): SeasonalTheme? = when (month) {
-    12 -> SeasonalTheme.CHRISTMAS
-    10 -> SeasonalTheme.HALLOWEEN
+    1 -> SeasonalTheme.NEW_YEARS
+    2 -> SeasonalTheme.VALENTINES
     3, 4 -> SeasonalTheme.EASTER
+    10 -> SeasonalTheme.HALLOWEEN
+    11 -> SeasonalTheme.BONFIRE
+    12 -> SeasonalTheme.CHRISTMAS
     else -> null
 }
 
@@ -124,6 +136,304 @@ fun activeCalendarSeason(month: Int): SeasonalTheme? = when (month) {
  * Builds a distinctive, contrast-safe M3 Expressive [ColorScheme] for special holiday seasons.
  */
 fun seasonalColorScheme(season: SeasonalTheme, dark: Boolean): ColorScheme? = when (season.normalized()) {
+    SeasonalTheme.NEW_YEARS -> {
+        val champagne = Color(0xFFE8C97A)
+        val silver = Color(0xFFD6DCE8)
+        val obsidian = Color(0xFF0B0B0F)
+        val base = if (dark) darkColorScheme() else lightColorScheme()
+        if (dark) {
+            base.copy(
+                primary = champagne,
+                onPrimary = Color(0xFF261D04),
+                primaryContainer = Color(0xFF3A2F11),
+                onPrimaryContainer = Color(0xFFFFEBB0),
+                secondary = silver,
+                onSecondary = Color(0xFF1A202C),
+                secondaryContainer = Color(0xFF262A34),
+                onSecondaryContainer = Color(0xFFE6ECF5),
+                tertiary = Color(0xFFF5E6BA),
+                onTertiary = Color(0xFF282008),
+                tertiaryContainer = Color(0xFF352D18),
+                onTertiaryContainer = Color(0xFFFDF2D0),
+                inversePrimary = Color(0xFF7D6114),
+                surfaceTint = champagne,
+                background = obsidian,
+                onBackground = Color(0xFFF6F4EE),
+                surface = obsidian,
+                onSurface = Color(0xFFF6F4EE),
+                surfaceVariant = Color(0xFF24242C),
+                onSurfaceVariant = Color(0xFFCFCBD8),
+                outline = Color(0xFF948E7F),
+                outlineVariant = Color(0xFF3B3942),
+                inverseSurface = Color(0xFFF6F4EE),
+                inverseOnSurface = Color(0xFF1B1A20),
+                surfaceBright = Color(0xFF2C2C34),
+                surfaceDim = Color(0xFF08080B),
+                surfaceContainerLowest = Color(0xFF07070A),
+                surfaceContainerLow = Color(0xFF131318),
+                surfaceContainer = Color(0xFF191920),
+                surfaceContainerHigh = Color(0xFF21212A),
+                surfaceContainerHighest = Color(0xFF2A2A34),
+                primaryFixed = Color(0xFFFFEBB0),
+                primaryFixedDim = champagne,
+                onPrimaryFixed = Color(0xFF231A02),
+                onPrimaryFixedVariant = Color(0xFF5A450A),
+                secondaryFixed = Color(0xFFE6ECF5),
+                secondaryFixedDim = silver,
+                onSecondaryFixed = Color(0xFF151B26),
+                onSecondaryFixedVariant = Color(0xFF3C4454),
+                tertiaryFixed = Color(0xFFFDF2D0),
+                tertiaryFixedDim = champagne,
+                onTertiaryFixed = Color(0xFF241C06),
+                onTertiaryFixedVariant = Color(0xFF524214),
+            )
+        } else {
+            base.copy(
+                primary = Color(0xFF6B5312),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFF6E8BC),
+                onPrimaryContainer = Color(0xFF2A1E02),
+                secondary = Color(0xFF475060),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFE3E7F0),
+                onSecondaryContainer = Color(0xFF181E28),
+                tertiary = Color(0xFF5A4D2A),
+                onTertiary = Color.White,
+                tertiaryContainer = Color(0xFFF2EAD2),
+                onTertiaryContainer = Color(0xFF241C05),
+                inversePrimary = champagne,
+                surfaceTint = Color(0xFF6B5312),
+                background = Color(0xFFFAF9F5),
+                onBackground = Color(0xFF1B1A18),
+                surface = Color(0xFFFAF9F5),
+                onSurface = Color(0xFF1B1A18),
+                surfaceVariant = Color(0xFFEBE7DC),
+                onSurfaceVariant = Color(0xFF4B473E),
+                outline = Color(0xFF7D7768),
+                outlineVariant = Color(0xFFD2CCB9),
+                inverseSurface = Color(0xFF242329),
+                inverseOnSurface = Color(0xFFF6F4EE),
+                surfaceBright = Color(0xFFFFFEFA),
+                surfaceDim = Color(0xFFDCD8CD),
+                surfaceContainerLowest = Color.White,
+                surfaceContainerLow = Color(0xFFF5F3EC),
+                surfaceContainer = Color(0xFFEFEDE4),
+                surfaceContainerHigh = Color(0xFFE8E5DC),
+                surfaceContainerHighest = Color(0xFFE1DDD2),
+                primaryFixed = Color(0xFFF6E8BC),
+                primaryFixedDim = champagne,
+                onPrimaryFixed = Color(0xFF241B02),
+                onPrimaryFixedVariant = Color(0xFF54400B),
+                secondaryFixed = Color(0xFFE3E7F0),
+                secondaryFixedDim = silver,
+                onSecondaryFixed = Color(0xFF151B26),
+                onSecondaryFixedVariant = Color(0xFF394150),
+                tertiaryFixed = Color(0xFFF2EAD2),
+                tertiaryFixedDim = champagne,
+                onTertiaryFixed = Color(0xFF241C05),
+                onTertiaryFixedVariant = Color(0xFF4D401E),
+            )
+        }
+    }
+    SeasonalTheme.VALENTINES -> {
+        val blush = Color(0xFFFF9EB5)
+        val roseQuartz = Color(0xFFFFD6E0)
+        val crimson = Color(0xFFD81B60)
+        val velvet = Color(0xFF2A0914)
+        val base = if (dark) darkColorScheme() else lightColorScheme()
+        if (dark) {
+            base.copy(
+                primary = blush,
+                onPrimary = Color(0xFF4A001E),
+                primaryContainer = Color(0xFF6B1434),
+                onPrimaryContainer = roseQuartz,
+                secondary = roseQuartz,
+                onSecondary = Color(0xFF421224),
+                secondaryContainer = Color(0xFF4C182B),
+                onSecondaryContainer = Color(0xFFFFE6EC),
+                tertiary = Color(0xFFFFB3C6),
+                onTertiary = Color(0xFF430C20),
+                tertiaryContainer = Color(0xFF591930),
+                onTertiaryContainer = Color(0xFFFFDDE6),
+                inversePrimary = crimson,
+                surfaceTint = blush,
+                background = velvet,
+                onBackground = Color(0xFFFFEEF3),
+                surface = velvet,
+                onSurface = Color(0xFFFFEEF3),
+                surfaceVariant = Color(0xFF4A1A2B),
+                onSurfaceVariant = Color(0xFFF0BECA),
+                outline = Color(0xFFB57285),
+                outlineVariant = Color(0xFF63283C),
+                inverseSurface = Color(0xFFFFEEF3),
+                inverseOnSurface = Color(0xFF380F1E),
+                surfaceBright = Color(0xFF522032),
+                surfaceDim = Color(0xFF210710),
+                surfaceContainerLowest = Color(0xFF1D050D),
+                surfaceContainerLow = Color(0xFF330D1B),
+                surfaceContainer = Color(0xFF3B1221),
+                surfaceContainerHigh = Color(0xFF451828),
+                surfaceContainerHighest = Color(0xFF522032),
+                primaryFixed = roseQuartz,
+                primaryFixedDim = blush,
+                onPrimaryFixed = Color(0xFF3A0017),
+                onPrimaryFixedVariant = Color(0xFF8C0D3C),
+                secondaryFixed = Color(0xFFFFE6EC),
+                secondaryFixedDim = roseQuartz,
+                onSecondaryFixed = Color(0xFF360B1C),
+                onSecondaryFixedVariant = Color(0xFF66243D),
+                tertiaryFixed = Color(0xFFFFDDE6),
+                tertiaryFixedDim = Color(0xFFFFB3C6),
+                onTertiaryFixed = Color(0xFF360718),
+                onTertiaryFixedVariant = Color(0xFF6B223B),
+            )
+        } else {
+            base.copy(
+                primary = crimson,
+                onPrimary = Color.White,
+                primaryContainer = roseQuartz,
+                onPrimaryContainer = Color(0xFF400018),
+                secondary = Color(0xFF8F3E58),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFFFE5EC),
+                onSecondaryContainer = Color(0xFF3B0D1D),
+                tertiary = Color(0xFF7D3B56),
+                onTertiary = Color.White,
+                tertiaryContainer = Color(0xFFFCDDE8),
+                onTertiaryContainer = Color(0xFF330C1D),
+                inversePrimary = blush,
+                surfaceTint = crimson,
+                background = Color(0xFFFFF7F9),
+                onBackground = Color(0xFF2C0D18),
+                surface = Color(0xFFFFF7F9),
+                onSurface = Color(0xFF2C0D18),
+                surfaceVariant = Color(0xFFF7E0E7),
+                onSurfaceVariant = Color(0xFF613644),
+                outline = Color(0xFF936171),
+                outlineVariant = Color(0xFFE3BAC7),
+                inverseSurface = Color(0xFF3D1624),
+                inverseOnSurface = Color(0xFFFFECF1),
+                surfaceBright = Color(0xFFFFFBFC),
+                surfaceDim = Color(0xFFEED0D9),
+                surfaceContainerLowest = Color.White,
+                surfaceContainerLow = Color(0xFFFFF0F4),
+                surfaceContainer = Color(0xFFFDE6EC),
+                surfaceContainerHigh = Color(0xFFF8DCE4),
+                surfaceContainerHighest = Color(0xFFF2D2DC),
+                primaryFixed = roseQuartz,
+                primaryFixedDim = blush,
+                onPrimaryFixed = Color(0xFF3A0017),
+                onPrimaryFixedVariant = Color(0xFF8C0D3C),
+                secondaryFixed = Color(0xFFFFE5EC),
+                secondaryFixedDim = roseQuartz,
+                onSecondaryFixed = Color(0xFF360B1C),
+                onSecondaryFixedVariant = Color(0xFF66243D),
+                tertiaryFixed = Color(0xFFFCDDE8),
+                tertiaryFixedDim = Color(0xFFFFB3C6),
+                onTertiaryFixed = Color(0xFF360718),
+                onTertiaryFixedVariant = Color(0xFF6B223B),
+            )
+        }
+    }
+    SeasonalTheme.BONFIRE -> {
+        val sparkler = Color(0xFFFFD166)
+        val ember = Color(0xFFFF6B2B)
+        val smoke = Color(0xFF0C1324)
+        val base = if (dark) darkColorScheme() else lightColorScheme()
+        if (dark) {
+            base.copy(
+                primary = sparkler,
+                onPrimary = Color(0xFF2D1E00),
+                primaryContainer = Color(0xFF47320A),
+                onPrimaryContainer = Color(0xFFFFE8A8),
+                secondary = ember,
+                onSecondary = Color(0xFF311000),
+                secondaryContainer = Color(0xFF4D210B),
+                onSecondaryContainer = Color(0xFFFFD4BE),
+                tertiary = Color(0xFFFFB86B),
+                onTertiary = Color(0xFF2F1800),
+                tertiaryContainer = Color(0xFF442608),
+                onTertiaryContainer = Color(0xFFFFDFBA),
+                inversePrimary = Color(0xFFA94312),
+                surfaceTint = sparkler,
+                background = smoke,
+                onBackground = Color(0xFFF3F0E8),
+                surface = smoke,
+                onSurface = Color(0xFFF3F0E8),
+                surfaceVariant = Color(0xFF1F283D),
+                onSurfaceVariant = Color(0xFFC4CBE0),
+                outline = Color(0xFF7D88A8),
+                outlineVariant = Color(0xFF313C57),
+                inverseSurface = Color(0xFFF3F0E8),
+                inverseOnSurface = Color(0xFF182033),
+                surfaceBright = Color(0xFF27314A),
+                surfaceDim = Color(0xFF080E1B),
+                surfaceContainerLowest = Color(0xFF070C17),
+                surfaceContainerLow = Color(0xFF121B30),
+                surfaceContainer = Color(0xFF18223B),
+                surfaceContainerHigh = Color(0xFF202B47),
+                surfaceContainerHighest = Color(0xFF293554),
+                primaryFixed = Color(0xFFFFE8A8),
+                primaryFixedDim = sparkler,
+                onPrimaryFixed = Color(0xFF261A00),
+                onPrimaryFixedVariant = Color(0xFF5A4000),
+                secondaryFixed = Color(0xFFFFD4BE),
+                secondaryFixedDim = ember,
+                onSecondaryFixed = Color(0xFF2B0E00),
+                onSecondaryFixedVariant = Color(0xFF702804),
+                tertiaryFixed = Color(0xFFFFDFBA),
+                tertiaryFixedDim = Color(0xFFFFB86B),
+                onTertiaryFixed = Color(0xFF281400),
+                onTertiaryFixedVariant = Color(0xFF5F3507),
+            )
+        } else {
+            base.copy(
+                primary = Color(0xFFA94312),
+                onPrimary = Color.White,
+                primaryContainer = Color(0xFFFFE4AE),
+                onPrimaryContainer = Color(0xFF331C00),
+                secondary = Color(0xFF2A3A5C),
+                onSecondary = Color.White,
+                secondaryContainer = Color(0xFFDCE4F5),
+                onSecondaryContainer = Color(0xFF101B33),
+                tertiary = Color(0xFF835400),
+                onTertiary = Color.White,
+                tertiaryContainer = Color(0xFFFFE8B5),
+                onTertiaryContainer = Color(0xFF291700),
+                inversePrimary = sparkler,
+                surfaceTint = Color(0xFFA94312),
+                background = Color(0xFFFAF8F4),
+                onBackground = Color(0xFF141B2B),
+                surface = Color(0xFFFAF8F4),
+                onSurface = Color(0xFF141B2B),
+                surfaceVariant = Color(0xFFE7E8F0),
+                onSurfaceVariant = Color(0xFF434B61),
+                outline = Color(0xFF737C96),
+                outlineVariant = Color(0xFFC8CEDE),
+                inverseSurface = Color(0xFF212B42),
+                inverseOnSurface = Color(0xFFF3F0E8),
+                surfaceBright = Color(0xFFFFFEFC),
+                surfaceDim = Color(0xFFDADCE6),
+                surfaceContainerLowest = Color.White,
+                surfaceContainerLow = Color(0xFFF4F3EF),
+                surfaceContainer = Color(0xFFEEECE7),
+                surfaceContainerHigh = Color(0xFFE7E5DF),
+                surfaceContainerHighest = Color(0xFFE0DDD6),
+                primaryFixed = Color(0xFFFFE8A8),
+                primaryFixedDim = sparkler,
+                onPrimaryFixed = Color(0xFF261A00),
+                onPrimaryFixedVariant = Color(0xFF5A4000),
+                secondaryFixed = Color(0xFFDCE4F5),
+                secondaryFixedDim = Color(0xFFB4C3E3),
+                onSecondaryFixed = Color(0xFF101B33),
+                onSecondaryFixedVariant = Color(0xFF2A3A5C),
+                tertiaryFixed = Color(0xFFFFE8B5),
+                tertiaryFixedDim = Color(0xFFFFB86B),
+                onTertiaryFixed = Color(0xFF281400),
+                onTertiaryFixedVariant = Color(0xFF5F3507),
+            )
+        }
+    }
     SeasonalTheme.HALLOWEEN -> {
         val pumpkin = Color(0xFFFF6D1A)
         val pumpkinLight = Color(0xFFFF8F40)

@@ -29,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlin.math.cos
@@ -131,9 +132,13 @@ fun TempoLaunchOverlay(enabled: Boolean = true, isPlus: Boolean = false) {
     val t = clamp01(brandTime.value)
     val e = exit.value
     val path = remember { Path() }
-    val backingColor = if (isPlus) Color(0xFF2B1F00) else Color(0xFF142718)
-    val limeBar = if (isPlus) Color(0xFFFFE082) else Color(0xFFB7F397)
-    val tealCut = if (isPlus) Color(0xFF7BE495) else Color(0xFF79B89D)
+    val goldProgress = clamp01((1f - t) / 0.85f)
+    val themeBacking = MaterialTheme.colorScheme.primaryContainer
+    val themePrimaryBar = MaterialTheme.colorScheme.primary
+    val themeTertiaryBar = MaterialTheme.colorScheme.tertiary
+    val backingColor = if (isPlus) lerp(themeBacking, Color(0xFF241B07), goldProgress) else Color(0xFF142718)
+    val limeBar = if (isPlus) lerp(themePrimaryBar, Color(0xFFF8D570), goldProgress) else Color(0xFFB7F397)
+    val tealCut = if (isPlus) lerp(themeTertiaryBar, Color(0xFF8CF2B5), goldProgress) else Color(0xFF79B89D)
 
     Box(
         modifier = Modifier

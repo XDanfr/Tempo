@@ -121,6 +121,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cc.xdan.tempo.plus.AccountStatusStore
 import cc.xdan.tempo.plus.BadgeDefinition
 import cc.xdan.tempo.plus.PlusRegistry
+import cc.xdan.tempo.plus.ProfileThemeSheetConfig
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -187,6 +188,8 @@ fun ProfileScreen(
     setProfileName: (String) -> Unit,
     collection: TimetableCollection? = null,
     setAppearance: (Appearance) -> Unit = {},
+    previewAppearance: Appearance? = null,
+    onPreviewAppearance: ((Appearance?) -> Unit)? = null,
     openSettings: (SettingsPage?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -229,12 +232,14 @@ fun ProfileScreen(
         AccountStatusStore.refresh(context, acc)
     }
 
-    val customProfileScheme = remember(ownAppearance, plusEntitled, dark) {
-        if (!plusEntitled) null
-        else if (ownAppearance.profileThemePreset == ThemePreset.MATERIAL_YOU && ownAppearance.profileThemeSeed == null && Build.VERSION.SDK_INT >= 31) {
+    val effectiveAppearance = previewAppearance ?: ownAppearance
+    val effectiveAllowCustom = plusEntitled || previewAppearance != null
+    val customProfileScheme = remember(effectiveAppearance, effectiveAllowCustom, dark) {
+        if (!effectiveAllowCustom) null
+        else if (effectiveAppearance.profileThemePreset == ThemePreset.MATERIAL_YOU && effectiveAppearance.profileThemeSeed == null && Build.VERSION.SDK_INT >= 31) {
             if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         } else {
-            profileColorScheme(ownAppearance, plusEntitled, dark)
+            profileColorScheme(effectiveAppearance, effectiveAllowCustom, dark)
         }
     }
 
@@ -259,7 +264,7 @@ fun ProfileScreen(
                 val themesButton: @Composable () -> Unit = {
                     ExpressiveSurface(
                         onClick = {
-                            if (plusEntitled && plugin.isPluginInstalled) showProfileThemeSheet = true
+                            if (plugin.isPluginInstalled) showProfileThemeSheet = true
                             else openSettings(SettingsPage.APPEARANCE)
                         },
                         shape = if (expressive) RoundedCornerShape(16.dp) else CircleShape,
@@ -273,17 +278,31 @@ fun ProfileScreen(
                         ) {
                             Icon(Icons.Outlined.Palette, null, Modifier.size(16.dp))
                             Text(
-                                if (plusEntitled && plugin.isPluginInstalled) "Style" else stringResource(R.string.ap_profile_themes),
+                                if (plugin.isPluginInstalled) (if (plusEntitled) "Style" else "Preview") else stringResource(R.string.ap_profile_themes),
                                 style = TempoEmphasizedType.labelEmphasized,
                             )
                         }
                     }
                 }
+                val seasonalTouchesOnHeader = rememberSeasonalTouchesEnabled()
+                val headerSeason = cc.xdan.tempo.design.activeSeasonalTheme(
+                    appearance = effectiveAppearance,
+                    allowCustomTheme = effectiveAllowCustom,
+                    seasonalTouchesEnabled = seasonalTouchesOnHeader,
+                )
                 Surface(
                     shape = RoundedCornerShape(if (expressive) 32.dp else 24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
-                    Box(Modifier.fillMaxWidth()) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (headerSeason?.normalized() == cc.xdan.tempo.model.SeasonalTheme.EASTER) {
+                                    Modifier.easterStripes(alpha = if (dark) 0.14f else 0.18f)
+                                } else Modifier,
+                            ),
+                    ) {
                         ExpressiveWatermarkShape(
                             shape = CachedExpressiveShapes.Cookie12Sided,
                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.06f),
@@ -305,8 +324,8 @@ fun ProfileScreen(
                                 ) {
                                     val seasonalTouchesOn = rememberSeasonalTouchesEnabled()
                                     val resolvedSeason = cc.xdan.tempo.design.activeSeasonalTheme(
-                                        appearance = ownAppearance,
-                                        allowCustomTheme = plusEntitled,
+                                        appearance = effectiveAppearance,
+                                        allowCustomTheme = effectiveAllowCustom,
                                         seasonalTouchesEnabled = seasonalTouchesOn,
                                     )
                                     val seasonalAvatarShape = activeSeasonalShape(resolvedSeason, expressive)
@@ -314,7 +333,7 @@ fun ProfileScreen(
                                         name = profileName,
                                         size = 64.dp,
                                         spin = true,
-                                        avatarShape = if (plusEntitled) ownAppearance.profileAvatarShape else null,
+                                        avatarShape = if (effectiveAllowCustom) effectiveAppearance.profileAvatarShape else null,
                                         seasonalShape = seasonalAvatarShape,
                                     )
                                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -692,18 +711,36 @@ fun ProfileScreen(
         BadgeDetailDialog(badge) { activeBadgeDetail = null }
     }
     if (showPlusSheet) {
-        TempoPlusUpgradeSheet(onDismiss = { showPlusSheet = false })
+        TempoPlusUpgradeSheet(
+            onDismiss = { showPlusSheet = false },
+            hubActions = PlusHubActions(
+                onOpenProfileTheme = if (plugin.isPluginInstalled) ({ showProfileThemeSheet = true }) else null,
+                onOpenHolidayThemes = { openSettings(SettingsPage.APPEARANCE) },
+                onOpenAppIcons = if (plusEntitled && plugin.isPluginInstalled) ({ showAppIconSheet = true }) else null,
+                onOpenWelcomeTour = if (plugin.isPluginInstalled) ({ AccountStatusStore.openPlusOnboarding() }) else null,
+            ),
+        )
     }
     if (showProfileThemeSheet && plugin.isPluginInstalled) {
         plugin.ProfileThemeSheet(
-            appearance = ownAppearance,
-            onUpdateAppearance = setAppearance,
-            onDismiss = { showProfileThemeSheet = false },
-            profileName = profileName,
-            handle = headerHandle,
-            level = summary.level,
-            xpLabel = stringResource(R.string.ap_profile_xp_today, summary.xpToday),
-            showBadge = effectiveBadges.contains("plus"),
+            ProfileThemeSheetConfig(
+                appearance = if (plusEntitled) ownAppearance else effectiveAppearance,
+                onUpdateAppearance = { next ->
+                    if (plusEntitled) setAppearance(next)
+                    else onPreviewAppearance?.invoke(next)
+                },
+                onDismiss = {
+                    if (!plusEntitled) onPreviewAppearance?.invoke(null)
+                    showProfileThemeSheet = false
+                },
+                profileName = profileName,
+                handle = headerHandle,
+                level = summary.level,
+                xpLabel = context.getString(R.string.ap_profile_xp_today, summary.xpToday),
+                showBadge = effectiveBadges.contains("plus"),
+                isPreview = !plusEntitled,
+                onGetPlus = { showPlusSheet = true },
+            ),
         )
     }
     if (showAppIconSheet && plugin.isPluginInstalled) {

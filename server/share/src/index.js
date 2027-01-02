@@ -1039,11 +1039,18 @@ async function me(request, env, parts) {
       if (typeof body.showBadge !== "boolean") {
         return problem(400, "showBadge must be a boolean.");
       }
-      await env.DB.prepare(
-        `INSERT INTO entitlements (account_id, plus_active, show_plus_badge)
-         VALUES (?, 0, ?)
-         ON CONFLICT(account_id) DO UPDATE SET show_plus_badge = excluded.show_plus_badge`
-      ).bind(id, body.showBadge ? 1 : 0).run();
+      const row = await env.DB.prepare(
+        "SELECT plus_active FROM entitlements WHERE account_id = ?"
+      ).bind(id).first();
+      if (!row || row.plus_active !== 1) {
+        return problem(403, "Tempo Plus is required to change your supporter badge.");
+      }
+      const upd = await env.DB.prepare(
+        "UPDATE entitlements SET show_plus_badge = ? WHERE account_id = ? AND plus_active = 1"
+      ).bind(body.showBadge ? 1 : 0, id).run();
+      if (!upd.meta?.changes) {
+        return problem(403, "Tempo Plus is required to change your supporter badge.");
+      }
       const badges = await getPublicBadges(env, id);
       return json({ ok: true, showBadge: body.showBadge, badges });
     }

@@ -182,45 +182,102 @@ describe("TempoTheme & SubjectColours", () => {
     expect(dynamicScheme).toEqual(presetColorScheme("MATERIAL_YOU", true));
   });
 
-  it("maps holiday seasonalTheme seeds, normalizes legacy names, sets data-tempo-season, and keeps Halloween dark #1b0e07", () => {
-    expect(SELECTABLE_SEASONAL_THEMES).toEqual(["AUTO", "CHRISTMAS", "HALLOWEEN", "EASTER", "ST_PATRICKS"]);
+  it("maps all 7 holiday seasonalTheme seeds, palettes, normalizes legacy names, sets data-tempo-season, and enforces WCAG contrast", () => {
+    expect(SELECTABLE_SEASONAL_THEMES).toEqual([
+      "AUTO",
+      "NEW_YEARS",
+      "VALENTINES",
+      "ST_PATRICKS",
+      "EASTER",
+      "HALLOWEEN",
+      "BONFIRE",
+      "CHRISTMAS",
+    ]);
     expect(normalizeSeasonalTheme("WINTER")).toBe("CHRISTMAS");
     expect(normalizeSeasonalTheme("BLOSSOM")).toBe("EASTER");
     expect(normalizeSeasonalTheme("SOLSTICE")).toBe("AUTO");
+    expect(normalizeSeasonalTheme("NEW_YEARS")).toBe("NEW_YEARS");
+    expect(normalizeSeasonalTheme("VALENTINES")).toBe("VALENTINES");
+    expect(normalizeSeasonalTheme("BONFIRE")).toBe("BONFIRE");
     expect(normalizeSeasonalTheme("HALLOWEEN")).toBe("HALLOWEEN");
     expect(normalizeSeasonalTheme(undefined)).toBe("AUTO");
 
     expect(seasonalSeedArgb("AUTO")).toBeNull();
-    expect(seasonalSeedArgb("CHRISTMAS")).toBe(0xff7bcbff);
-    expect(seasonalSeedArgb("WINTER")).toBe(0xff7bcbff);
-    expect(seasonalSeedArgb("HALLOWEEN")).toBe(0xffff6d1a);
+    expect(seasonalSeedArgb("NEW_YEARS")).toBe(0xffe8c97a);
+    expect(seasonalSeedArgb("VALENTINES")).toBe(0xffd81b60);
+    expect(seasonalSeedArgb("ST_PATRICKS")).toBe(0xff1ec96b);
     expect(seasonalSeedArgb("EASTER")).toBe(0xffc9a7ff);
     expect(seasonalSeedArgb("BLOSSOM")).toBe(0xffc9a7ff);
-    expect(seasonalSeedArgb("ST_PATRICKS")).toBe(0xff1ec96b);
+    expect(seasonalSeedArgb("HALLOWEEN")).toBe(0xffff6d1a);
+    expect(seasonalSeedArgb("BONFIRE")).toBe(0xffff6b2b);
+    expect(seasonalSeedArgb("CHRISTMAS")).toBe(0xff7bcbff);
+    expect(seasonalSeedArgb("WINTER")).toBe(0xff7bcbff);
     expect(seasonalSeedArgb("SOLSTICE")).toBeNull();
 
-    expect(activeCalendarSeason(10)).toBe("HALLOWEEN");
-    expect(activeCalendarSeason(12)).toBe("CHRISTMAS");
+    // Number fallback
+    expect(activeCalendarSeason(1)).toBe("NEW_YEARS");
+    expect(activeCalendarSeason(2)).toBe("VALENTINES");
     expect(activeCalendarSeason(4)).toBe("EASTER");
-    expect(activeCalendarSeason(1)).toBeNull();
-    expect(activeCalendarSeason(11)).toBeNull();
+    expect(activeCalendarSeason(10)).toBe("HALLOWEEN");
+    expect(activeCalendarSeason(11)).toBe("BONFIRE");
+    expect(activeCalendarSeason(12)).toBe("CHRISTMAS");
+    expect(activeCalendarSeason(6)).toBeNull();
+
+    // Exact date windows for all 7 holidays
+    expect(activeCalendarSeason(new Date(2026, 0, 1))).toBe("NEW_YEARS");
+    expect(activeCalendarSeason(new Date(2026, 0, 7))).toBe("NEW_YEARS");
+    expect(activeCalendarSeason(new Date(2026, 0, 8))).toBeNull();
+    expect(activeCalendarSeason(new Date(2026, 1, 9))).toBeNull();
+    expect(activeCalendarSeason(new Date(2026, 1, 10))).toBe("VALENTINES");
+    expect(activeCalendarSeason(new Date(2026, 1, 16))).toBe("VALENTINES");
+    expect(activeCalendarSeason(new Date(2026, 1, 17))).toBeNull();
     expect(activeCalendarSeason(new Date(2026, 2, 14))).toBe("ST_PATRICKS");
     expect(activeCalendarSeason(new Date(2026, 2, 17))).toBe("ST_PATRICKS");
     expect(activeCalendarSeason(new Date(2026, 2, 18))).toBe("ST_PATRICKS");
     expect(activeCalendarSeason(new Date(2026, 2, 19))).toBe("EASTER");
     expect(activeCalendarSeason(new Date(2026, 3, 25))).toBe("EASTER");
     expect(activeCalendarSeason(new Date(2026, 3, 26))).toBeNull();
+    expect(activeCalendarSeason(new Date(2026, 9, 1))).toBe("HALLOWEEN");
+    expect(activeCalendarSeason(new Date(2026, 9, 31))).toBe("HALLOWEEN");
+    expect(activeCalendarSeason(new Date(2026, 10, 1))).toBe("BONFIRE");
+    expect(activeCalendarSeason(new Date(2026, 10, 7))).toBe("BONFIRE");
+    expect(activeCalendarSeason(new Date(2026, 10, 8))).toBeNull();
+    expect(activeCalendarSeason(new Date(2026, 11, 1))).toBe("CHRISTMAS");
+    expect(activeCalendarSeason(new Date(2026, 11, 31))).toBe("CHRISTMAS");
 
-    // Verify Halloween dark surfaces use deep #1b0e07 midnight charcoal and remain contrast-safe
+    // Verify signature dark palettes & contrast across all 7 holidays
+    const newYearsDark = seasonalColorScheme("NEW_YEARS", true)!;
+    expect(newYearsDark.background).toBe("#0B0B0F");
+    expect(newYearsDark.primary).toBe("#E8C97A");
+    expect(newYearsDark.tertiary).toBe("#D6DCE8");
+
+    const valentinesDark = seasonalColorScheme("VALENTINES", true)!;
+    expect(valentinesDark.background).toBe("#2A0914");
+    expect(valentinesDark.primary).toBe("#FF9EB5");
+    expect(valentinesDark.tertiary).toBe("#FFD6E0");
+
+    const bonfireDark = seasonalColorScheme("BONFIRE", true)!;
+    expect(bonfireDark.background).toBe("#0C1324");
+    expect(bonfireDark.primary).toBe("#FFD166");
+    expect(bonfireDark.tertiary).toBe("#FF6B2B");
+
     const halloweenDark = seasonalColorScheme("HALLOWEEN", true)!;
     expect(halloweenDark.background).toBe("#1b0e07");
     expect(halloweenDark.surface).toBe("#1b0e07");
-    expect(
-      colourContrast(hexToArgb(halloweenDark.primary), hexToArgb(halloweenDark.surface)),
-    ).toBeGreaterThanOrEqual(4.5);
-    expect(
-      colourContrast(hexToArgb(halloweenDark.onPrimaryContainer), hexToArgb(halloweenDark.primaryContainer)),
-    ).toBeGreaterThanOrEqual(4.5);
+
+    for (const season of ["NEW_YEARS", "VALENTINES", "ST_PATRICKS", "EASTER", "HALLOWEEN", "BONFIRE", "CHRISTMAS"] as const) {
+      for (const dark of [false, true]) {
+        const s = seasonalColorScheme(season, dark)!;
+        expect(
+          colourContrast(hexToArgb(s.primary), hexToArgb(s.surface)),
+          `${season} (${dark ? "dark" : "light"}) primary on surface`,
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(
+          colourContrast(hexToArgb(s.onPrimaryContainer), hexToArgb(s.primaryContainer)),
+          `${season} (${dark ? "dark" : "light"}) onPrimaryContainer on primaryContainer`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+    }
 
     // Export holiday palettes including Midnight Gold are contrast-safe
     for (const id of ["HALLOWEEN", "CHRISTMAS", "ST_PATRICKS", "EASTER", "MIDNIGHT_GOLD"] as const) {
@@ -256,13 +313,18 @@ describe("TempoTheme & SubjectColours", () => {
       expect(applyTempoTheme(base, true, null, false, true)).toEqual(seasonalColorScheme("EASTER", true));
       expect(document.documentElement.getAttribute("data-tempo-season")).toBe("easter");
 
-      // Off-season AUTO uses preset, while manual season is gated to Plus
+      // Bonfire Night window AUTO applies sparkler gold & midnight navy
+      setFixedNow(new Date(2026, 10, 5));
+      expect(applyTempoTheme(base, true, null, false, true)).toEqual(seasonalColorScheme("BONFIRE", true));
+      expect(document.documentElement.getAttribute("data-tempo-season")).toBe("bonfire");
+
+      // Off-season AUTO uses preset, while Plus manual season works year-round EVEN when seasonalEnabled is false!
       setFixedNow(new Date(2026, 6, 10));
       expect(applyTempoTheme(base, true, null, false, true)).toEqual(presetColorScheme("FOREST", true));
       expect(document.documentElement.getAttribute("data-tempo-season")).toBeNull();
       const legacyBlossom = { ...base, seasonalTheme: "BLOSSOM" as const };
       expect(applyTempoTheme(legacyBlossom, true, null, false, true)).toEqual(presetColorScheme("FOREST", true));
-      expect(applyTempoTheme(legacyBlossom, true, null, true, true)).toEqual(seasonalColorScheme("EASTER", true));
+      expect(applyTempoTheme(legacyBlossom, true, null, true, false)).toEqual(seasonalColorScheme("EASTER", true));
       expect(document.documentElement.getAttribute("data-tempo-season")).toBe("easter");
 
       // customThemeSeed takes precedence over seasonal theme when Plus is active

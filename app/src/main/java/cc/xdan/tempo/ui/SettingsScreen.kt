@@ -56,6 +56,8 @@ fun SettingsScreen(
     setAchievements: (Boolean) -> Unit = {},
     appearance: Appearance = timetable.appearance,
     setAppearance: (Appearance) -> Unit = { a -> update { it.copy(appearance = a) } },
+    previewAppearance: Appearance? = null,
+    onPreviewAppearance: ((Appearance?) -> Unit)? = null,
     editable: Boolean = true,
     initialPage: SettingsPage? = null,
     onPageChange: (SettingsPage?) -> Unit = {},
@@ -212,7 +214,14 @@ fun SettingsScreen(
                 }
                 when (currentPage) {
                     SettingsPage.APPEARANCE -> item {
-                        Box(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) { AppearanceControls(appearance, setAppearance) }
+                        Box(Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
+                            AppearanceControls(
+                                appearance = appearance,
+                                change = setAppearance,
+                                previewAppearance = previewAppearance,
+                                onPreviewAppearance = onPreviewAppearance,
+                            )
+                        }
                         Spacer(Modifier.height(96.dp))
                     }
                     SettingsPage.CELEBRATIONS -> item {
@@ -307,7 +316,16 @@ fun SettingsScreen(
         HoursEditor(hours, { editingDay = null }) { new -> update { t -> t.copy(days = t.days.filterNot { it.day == new.day } + new) }; editingDay = null }
     }
     if (showPlusSheet) {
-        TempoPlusUpgradeSheet(onDismiss = { showPlusSheet = false })
+        TempoPlusUpgradeSheet(
+            onDismiss = { showPlusSheet = false },
+            hubActions = PlusHubActions(
+                onOpenHolidayThemes = { page = SettingsPage.APPEARANCE },
+                onOpenAppIcons = if (plusEntitled && plugin.isPluginInstalled) ({ showAppIconSheet = true }) else null,
+                onOpenAssignments = if (plusEntitled && openAssignments != null) openAssignments else null,
+                onOpenIcsSync = if (plusEntitled && onImportIcs != null) onImportIcs else null,
+                onOpenWelcomeTour = if (plugin.isPluginInstalled) ({ AccountStatusStore.openPlusOnboarding() }) else null,
+            ),
+        )
     }
     if (showAppIconSheet && plugin.isPluginInstalled) {
         plugin.AppIconPickerSheet(onDismiss = { showAppIconSheet = false })

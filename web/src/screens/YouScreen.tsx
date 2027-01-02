@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AchievementDef, evaluateAchievements } from "../core/achievements";
 import { activeTimetable, collectionOwnAppearance, collectionProgressMode, displayDate, isReadOnlyTimetable, selectedPreset, todayIsoLocal } from "../core/model";
 import { Progress } from "../core/schedule";
-import { buildProfileThemeVars, hexToArgb, presetColorScheme, resolveDarkMode, seedColorScheme, subjectForeground } from "../design/theme";
+import { buildProfileThemeVars, hexToArgb, presetColorScheme, resolveActiveSeason, resolveDarkMode, seedColorScheme, subjectForeground } from "../design/theme";
 import { renderAchievementStoryCard } from "../export/socialCards";
 import { ShareCardModal } from "../components/ShareCardModal";
 import { AccountFlowModal } from "../components/AccountFlowModal";
@@ -11,6 +11,7 @@ import { PlusNameBadge, TempoBadges } from "../components/TempoBadges";
 import {
   avatarPastelColour,
   AvatarShapeBadge,
+  effectiveSeasonalAvatarShape,
   CalendarIcon,
   CloudDoneIcon,
   CloudOffIcon,
@@ -32,12 +33,14 @@ import { plusPlugin } from "../plus";
 import { ShareStore } from "../services/shareSync";
 import { getMyHandle } from "../services/social";
 import { isPlusEntitled, useAccountStore } from "../state/accountStore";
+import { useSeasonalTouches } from "../components/SeasonalSnow";
 import { useTempoStore } from "../state/store";
 import { localizedAchievementDetail, localizedAchievementTitle, useI18n } from "../i18n";
 
 export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
   const { t, tp } = useI18n();
-  const { collection, setProfileName, info } = useTempoStore();
+  const { collection, previewAppearance, setProfileName, info } = useTempoStore();
+  const [seasonalTouches] = useSeasonalTouches();
   const {
     accountId,
     vaultKey,
@@ -112,13 +115,16 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
   if (!collection || !active || !achResult) return null;
   const readOnly = isReadOnlyTimetable(active);
   const progressMode = collectionProgressMode(collection);
-  const appearance = collectionOwnAppearance(collection);
+  const ownAppearance = collectionOwnAppearance(collection);
+  const appearance = previewAppearance ?? ownAppearance;
   const entitled = isPlusEntitled(accountStatus);
+  const effectiveAllowCustom = entitled || previewAppearance != null;
   const systemDark =
     typeof window !== "undefined" &&
     typeof window.matchMedia === "function" &&
     window.matchMedia("(prefers-color-scheme: dark)").matches;
   const isDarkTheme = resolveDarkMode(appearance, systemDark);
+  const activeSeason = resolveActiveSeason(appearance, effectiveAllowCustom, seasonalTouches);
   const summary = Progress.summary(active, todayIso, achResult.bonusXp);
   const unlockedList = achResult.items.filter((a) => a.unlocked);
   const latestUnlocked = unlockedList[unlockedList.length - 1] ?? null;
@@ -158,7 +164,7 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
     navigate("/settings");
   };
 
-  const profileThemeVars = buildProfileThemeVars(appearance, entitled, isDarkTheme);
+  const profileThemeVars = buildProfileThemeVars(appearance, effectiveAllowCustom, isDarkTheme);
   const showOwnFilledPlus = entitled && (accountStatus?.plus.showBadge !== false);
   const showOwnOutlinedPlus = !entitled && plusPlugin.isPluginInstalled;
   const nonPlusBadges = (accountStatus?.badges ?? []).filter((b) => b !== "plus");
@@ -169,17 +175,17 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
       style={profileThemeVars as React.CSSProperties | undefined}
     >
       {/* Frameless Profile Header matching ProfileScreen.kt */}
-      <div className="tempo-stagger" style={{ ["--i" as string]: 0, display: "flex", alignItems: "center", gap: 14, padding: "4px 0" }}>
+      <div className="tempo-stagger tempo-profile-header-card" style={{ ["--i" as string]: 0, display: "flex", alignItems: "center", gap: 14, padding: "12px 14px", borderRadius: "var(--tempo-shape-lg)" }}>
         {(() => {
           const fill =
-            entitled && appearance.profileThemeSeed != null
+            effectiveAllowCustom && appearance.profileThemeSeed != null
               ? seedColorScheme(appearance.profileThemeSeed, isDarkTheme).primaryContainer
-              : entitled && appearance.profileThemePreset != null
+              : effectiveAllowCustom && appearance.profileThemePreset != null
                 ? presetColorScheme(appearance.profileThemePreset, isDarkTheme).primaryContainer
                 : avatarPastelColour(trimmedName || "T");
           return (
             <AvatarShapeBadge
-              shape={entitled ? appearance.profileAvatarShape : "COOKIE_9"}
+              shape={effectiveSeasonalAvatarShape(appearance.profileAvatarShape, effectiveAllowCustom, activeSeason)}
               size={60}
               fill={fill}
               color={subjectForeground(hexToArgb(fill))}
@@ -767,10 +773,11 @@ export function YouScreen({ navigate }: { navigate: (to: string) => void }) {
       </ModalSheet>
 
       <AccountFlowModal open={accountModalOpen} onClose={() => setAccountModalOpen(false)} />
-      <plusPlugin.PlusModal open={plusModalOpen} onClose={() => setPlusModalOpen(false)} />
+      <plusPlugin.PlusModal open={plusModalOpen} onClose={() => setPlusModalOpen(false)} onNavigate={navigate} />
       {plusPlugin.ProfileThemeModal && (
         <plusPlugin.ProfileThemeModal
           open={profileThemeModalOpen}
+          previewMode={!entitled}
           onClose={() => setProfileThemeModalOpen(false)}
         />
       )}

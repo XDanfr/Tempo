@@ -46,6 +46,7 @@ interface TempoStoreState {
   showProgress: boolean;
   showImageExport: boolean;
   immersiveThread: boolean;
+  previewAppearance: Appearance | null;
 
   init: () => Promise<void>;
   refreshFromDb: () => Promise<void>;
@@ -74,6 +75,8 @@ interface TempoStoreState {
   setShowProgress: (open: boolean) => void;
   setShowImageExport: (open: boolean) => void;
   setImmersiveThread: (immersive: boolean) => void;
+  setPreviewAppearance: (appearance: Appearance | null) => void;
+  clearPreviewAppearance: () => void;
 }
 
 let history = new ChangeHistory<TimetableCollection>(50);
@@ -155,6 +158,7 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
     showProgress: false,
     showImageExport: false,
     immersiveThread: false,
+    previewAppearance: null,
 
     async init() {
       if (get().ready) return;
@@ -227,6 +231,7 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
         showProgress: false,
         showImageExport: false,
         immersiveThread: false,
+        previewAppearance: null,
       }));
     },
 
@@ -447,6 +452,16 @@ export const useTempoStore = create<TempoStoreState>((set, get) => {
 
     setImmersiveThread(immersive) {
       set({ immersiveThread: immersive });
+    },
+
+    setPreviewAppearance(appearance) {
+      set({ previewAppearance: appearance });
+    },
+
+    clearPreviewAppearance() {
+      if (get().previewAppearance !== null) {
+        set({ previewAppearance: null });
+      }
     },
   };
 });

@@ -44,11 +44,21 @@ private val themePresetOptions = listOf(ThemePreset.FOREST, ThemePreset.MATERIAL
     ThemePreset.AMBER, ThemePreset.RED, ThemePreset.VIOLET, ThemePreset.ROSE)
 
 @Composable
-fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
+fun AppearanceControls(
+    appearance: Appearance,
+    previewAppearance: Appearance? = null,
+    onPreviewAppearance: ((Appearance?) -> Unit)? = null,
+    change: (Appearance) -> Unit,
+) {
     val blockStyleLabels = BlockStyle.entries.associateWith { stringResource(it.labelRes()) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.appearance_theme), style = MaterialTheme.typography.titleLarge)
-        ThemeSelector(appearance, change)
+        ThemeSelector(
+            appearance = appearance,
+            previewAppearance = previewAppearance,
+            onPreviewAppearance = onPreviewAppearance,
+            change = change,
+        )
         FeelSelector(appearance.feel) { change(appearance.copy(feel = it)) }
         PillChoiceField(stringResource(R.string.appearance_block_style), appearance.blockStyle, BlockStyle.entries,
             { blockStyleLabels.getValue(it) },
@@ -75,7 +85,7 @@ fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(stringResource(R.string.appearance_seasonal_touches), style = MaterialTheme.typography.bodyLarge)
                 Text(
-                    "Auto-enables Halloween, Christmas, St. Patrick's & Easter palettes in season. Free for everyone.",
+                    "Auto-enables New Year's, Valentine's, St. Patrick's, Easter, Halloween, Bonfire & Christmas in season. Free for everyone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -102,23 +112,24 @@ fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    val normalizedCurrent = appearance.seasonalTheme.normalized()
+                    val normalizedCurrent = (previewAppearance ?: appearance).seasonalTheme.normalized()
                     SeasonalTheme.selectableSeasons.forEach { theme ->
-                        val label = when (theme) {
-                            SeasonalTheme.AUTO -> "Auto"
-                            SeasonalTheme.CHRISTMAS -> "Christmas"
-                            SeasonalTheme.HALLOWEEN -> "Halloween"
-                            SeasonalTheme.EASTER -> "Easter"
-                            SeasonalTheme.ST_PATRICKS -> "St. Patrick's"
-                            else -> theme.name
-                        }
+                        val label = theme.displayName()
                         val selected = normalizedCurrent == theme
                         val locked = !entitled && theme != SeasonalTheme.AUTO
                         FilterChip(
                             selected = selected,
                             onClick = {
-                                if (locked) showSeasonalPlusSheet = true
-                                else change(appearance.copy(seasonalTheme = theme))
+                                if (locked) {
+                                    if (onPreviewAppearance != null) {
+                                        onPreviewAppearance(appearance.copy(seasonalTheme = theme))
+                                    } else {
+                                        showSeasonalPlusSheet = true
+                                    }
+                                } else {
+                                    onPreviewAppearance?.invoke(null)
+                                    change(appearance.copy(seasonalTheme = theme))
+                                }
                             },
                             label = { Text(label) },
                             leadingIcon = if (locked) {
@@ -136,14 +147,19 @@ fun AppearanceControls(appearance: Appearance, change: (Appearance) -> Unit) {
 }
 
 @Composable
-fun ThemeSelector(appearance: Appearance, change: (Appearance) -> Unit) {
+fun ThemeSelector(
+    appearance: Appearance,
+    previewAppearance: Appearance? = null,
+    onPreviewAppearance: ((Appearance?) -> Unit)? = null,
+    change: (Appearance) -> Unit,
+) {
     val dark = when (appearance.mode) { ThemeMode.DARK -> true; ThemeMode.LIGHT -> false; ThemeMode.SYSTEM -> isSystemInDarkTheme() }
     val entitled by AccountStatusStore.isPlusEntitled.collectAsStateWithLifecycle()
     val plugin = PlusRegistry.plugin
     var showHexPicker by remember { mutableStateOf(false) }
     var showPlusSheet by remember { mutableStateOf(false) }
-    val customSeed = appearance.customThemeSeed
-    val customActive = entitled && customSeed != null && !appearance.dynamicColour
+    val customSeed = (previewAppearance ?: appearance).customThemeSeed
+    val customActive = (entitled || previewAppearance != null) && customSeed != null && !(previewAppearance ?: appearance).dynamicColour
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.fillMaxWidth().testTag("theme-presets"), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -152,17 +168,18 @@ fun ThemeSelector(appearance: Appearance, change: (Appearance) -> Unit) {
                     row.forEach { preset ->
                         ThemePresetCard(preset, dark, !customActive && appearance.selectedPreset == preset,
                             Modifier.weight(1f).fillMaxHeight()) {
+                            onPreviewAppearance?.invoke(null)
                             change(appearance.copy(preset = preset, dynamicColour = false, customThemeSeed = null))
                         }
                     }
                     if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
-            // Custom HEX theme slot (gated cleanly on Plus entitlement + plugin availability)
+            // Custom HEX theme slot (live preview for non-Plus users when preview hook is present)
             if (plugin.isPluginInstalled) {
                 Surface(
                     onClick = {
-                        if (entitled) showHexPicker = true else showPlusSheet = true
+                        if (entitled || onPreviewAppearance != null) showHexPicker = true else showPlusSheet = true
                     },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(24.dp),
@@ -197,8 +214,10 @@ fun ThemeSelector(appearance: Appearance, change: (Appearance) -> Unit) {
                             Text("Custom HEX theme", style = TempoEmphasizedType.titleEmphasized)
                             Text(
                                 when {
+                                    customActive && !entitled -> "#%06X · Preview".format(customSeed!! and 0xFFFFFFL)
                                     customActive -> "#%06X · Active".format(customSeed!! and 0xFFFFFFL)
                                     entitled -> "Pick any colour for your entire app"
+                                    onPreviewAppearance != null -> "Tap to try live preview (Plus to keep)"
                                     else -> "Tempo Plus — unlock exact HEX themes"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
@@ -206,7 +225,10 @@ fun ThemeSelector(appearance: Appearance, change: (Appearance) -> Unit) {
                             )
                         }
                         if (customActive) {
-                            IconButton(onClick = { change(appearance.copy(customThemeSeed = null)) }) {
+                            IconButton(onClick = {
+                                if (entitled) change(appearance.copy(customThemeSeed = null))
+                                else onPreviewAppearance?.invoke(null)
+                            }) {
                                 Icon(Icons.Outlined.Close, contentDescription = "Clear custom theme")
                             }
                         } else {
@@ -237,9 +259,13 @@ fun ThemeSelector(appearance: Appearance, change: (Appearance) -> Unit) {
     if (showHexPicker && plugin.isPluginInstalled) {
         plugin.CustomHexPickerSheet(
             initialArgb = customSeed ?: 0xFF2E6F40L,
-            title = "Custom HEX theme",
+            title = if (entitled) "Custom HEX theme" else "Preview custom HEX theme",
             onPick = { picked ->
-                change(appearance.copy(customThemeSeed = picked, dynamicColour = false))
+                if (entitled) {
+                    change(appearance.copy(customThemeSeed = picked, dynamicColour = false))
+                } else {
+                    onPreviewAppearance?.invoke(appearance.copy(customThemeSeed = picked, dynamicColour = false))
+                }
                 showHexPicker = false
             },
             onDismiss = { showHexPicker = false },

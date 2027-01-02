@@ -18,7 +18,7 @@ import {
 } from "../core/model";
 import { achievementBonusXp } from "../core/achievements";
 import { Progress } from "../core/schedule";
-import { applyTempoTheme, resolveDarkMode } from "../design/theme";
+import { applyTempoTheme, activeCalendarSeason, resolveActiveSeason, resolveDarkMode, SEASON_METADATA, seasonDisplayName } from "../design/theme";
 import { localizedSessionWord, t, useI18n } from "../i18n";
 import { publishDisplayName } from "../services/profilePublish";
 import { isPlusEntitled, useAccountStore } from "../state/accountStore";
@@ -31,6 +31,8 @@ import {
   avatarPastelColour,
   BookmarksIcon,
   CalendarIcon,
+  effectiveSeasonalAvatarShape,
+  AvatarShapeBadge,
   ExpandMoreIcon,
   ExploreIcon,
   FlameIcon,
@@ -40,7 +42,6 @@ import {
   MoreVertIcon,
   PersonAddIcon,
   PersonIcon,
-  ScallopedBadge,
   SettingsIcon,
 } from "./Icons";
 import { plusPlugin } from "../plus";
@@ -127,6 +128,8 @@ export function AppShell({
     redoLabel,
     timetableIsWeek,
     immersiveThread,
+    previewAppearance,
+    clearPreviewAppearance,
     undo,
     redo,
     dismissFeedback,
@@ -137,7 +140,8 @@ export function AppShell({
 
   const { accountId, vaultKey, accountStatus, showPlusOnboarding, dismissPlusOnboarding } = useAccountStore();
   const isSignedInUnlocked = Boolean(accountId && vaultKey);
-  const allowCustomTheme = isPlusEntitled(accountStatus);
+  const plusEntitled = isPlusEntitled(accountStatus);
+  const allowCustomTheme = plusEntitled || previewAppearance != null;
   const [seasonalTouches] = useSeasonalTouches();
 
   const systemDark = useSystemDark();
@@ -154,11 +158,16 @@ export function AppShell({
   });
   const [installBannerDismissed, setInstallBannerDismissed] = useState(() => isInstallBannerDismissed());
 
-  const appearance = useMemo(
+  const ownAppearance = useMemo(
     () => (collection ? collectionOwnAppearance(collection) : defaultAppearance()),
     [collection],
   );
+  const appearance = previewAppearance ?? ownAppearance;
   const isDark = resolveDarkMode(appearance, systemDark);
+  const activeSeason = useMemo(
+    () => resolveActiveSeason(appearance, allowCustomTheme, seasonalTouches),
+    [appearance, allowCustomTheme, seasonalTouches],
+  );
   const active = useMemo(() => (collection ? activeTimetable(collection) : null), [collection]);
   const readOnly = active ? isReadOnlyTimetable(active) : false;
   const progressMode = useMemo(() => (collection ? collectionProgressMode(collection) : "CELEBRATIONS"), [collection]);
@@ -166,6 +175,58 @@ export function AppShell({
     () => (active && !readOnly && progressMode === "STREAKS" ? Progress.summary(active, todayIsoLocal(), achievementBonusXp()) : null),
     [active, readOnly, progressMode],
   );
+
+  // Seasonal arrival & departure notices persisted via tempo_last_calendar_season
+  const [seasonNotice, setSeasonNotice] = useState<{ kind: "arrived" | "ended"; season: string } | null>(null);
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const current = activeCalendarSeason(getNow());
+    const currentKey = current ?? "";
+    let last: string | null = null;
+    try {
+      last = window.localStorage.getItem("tempo_last_calendar_season");
+    } catch {
+      return;
+    }
+    if (last === null) {
+      if (current) {
+        setSeasonNotice({ kind: "arrived", season: current });
+      } else {
+        try {
+          window.localStorage.setItem("tempo_last_calendar_season", "");
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+    if (last === currentKey) {
+      setSeasonNotice(null);
+      return;
+    }
+    if (current) {
+      setSeasonNotice({ kind: "arrived", season: current });
+    } else if (last && !plusEntitled) {
+      setSeasonNotice({ kind: "ended", season: last });
+    } else {
+      setSeasonNotice(null);
+      try {
+        window.localStorage.setItem("tempo_last_calendar_season", "");
+      } catch {
+        // ignore
+      }
+    }
+  }, [plusEntitled]);
+
+  const dismissSeasonNotice = () => {
+    setSeasonNotice(null);
+    try {
+      const current = activeCalendarSeason(getNow()) ?? "";
+      window.localStorage.setItem("tempo_last_calendar_season", current);
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     applyTempoTheme(appearance, systemDark, themeRef.current, allowCustomTheme, seasonalTouches);
@@ -378,9 +439,14 @@ export function AppShell({
                   onClick={() => navigate("/you")}
                   aria-label="Open profile and settings"
                 >
-                  <ScallopedBadge size={38} fill={avatarPastelColour(trimmedName || "T")} color="var(--md-sys-color-on-primary-fixed)">
+                  <AvatarShapeBadge
+                    shape={effectiveSeasonalAvatarShape(appearance.profileAvatarShape, allowCustomTheme, activeSeason)}
+                    size={38}
+                    fill={avatarPastelColour(trimmedName || "T")}
+                    color="var(--md-sys-color-on-primary-fixed)"
+                  >
                     {profileInitial}
-                  </ScallopedBadge>
+                  </AvatarShapeBadge>
                 </button>
               )}
             </div>
@@ -434,6 +500,61 @@ export function AppShell({
                     onClick={() => void promptInstall()}
                   >
                     {tr("install_banner_action")}
+                  </button>
+                </div>
+              </aside>
+            )}
+
+            {seasonNotice && !isImmersiveMeetups && (
+              <aside
+                className="tempo-season-banner"
+                data-kind={seasonNotice.kind}
+                role="status"
+                aria-live="polite"
+              >
+                <div style={{ fontSize: "13px", lineHeight: 1.4, minWidth: 0, flex: 1 }}>
+                  {(() => {
+                    const meta = SEASON_METADATA[seasonNotice.season as keyof typeof SEASON_METADATA];
+                    const name = meta ? meta.label : seasonDisplayName(seasonNotice.season as never);
+                    const emoji = meta?.emoji ?? "✨";
+                    if (seasonNotice.kind === "arrived") {
+                      return (
+                        <>
+                          <strong>{emoji} {name} is here!</strong>{" "}
+                          <span>Seasonal theme and touches are active automatically — toggle anytime in Settings.</span>
+                        </>
+                      );
+                    }
+                    return (
+                      <>
+                        <strong>{name} has wrapped up</strong>{" "}
+                        <span>— get Tempo Plus to keep holiday themes anytime.</span>
+                      </>
+                    );
+                  })()}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0 }}>
+                  {seasonNotice.kind === "ended" && (
+                    <button
+                      type="button"
+                      className="tempo-pill-btn tempo-plus-cta-btn"
+                      style={{ height: 32, padding: "0 12px", fontSize: 12 }}
+                      onClick={() => {
+                        dismissSeasonNotice();
+                        window.dispatchEvent(new CustomEvent("tempo:open-plus"));
+                      }}
+                    >
+                      Get Plus
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="tempo-pill-btn outlined"
+                    style={{ height: 32, padding: "0 12px", fontSize: 12 }}
+                    aria-label="Dismiss seasonal notice"
+                    onClick={dismissSeasonNotice}
+                  >
+                    Okay
                   </button>
                 </div>
               </aside>
@@ -502,6 +623,29 @@ export function AppShell({
           </div>
         )}
 
+        {previewAppearance && (
+          <div className="tempo-preview-bar" data-testid="plus-preview-bar" role="region" aria-label="Tempo Plus live preview">
+            <span className="tempo-preview-bar-label">Preview — Get Tempo Plus to keep</span>
+            <div className="tempo-preview-bar-actions">
+              <button
+                type="button"
+                className="tempo-pill-btn tempo-plus-cta-btn"
+                style={{ height: 32, padding: "0 14px", fontSize: 12 }}
+                onClick={() => window.dispatchEvent(new CustomEvent("tempo:open-plus"))}
+              >
+                Get Plus
+              </button>
+              <button
+                type="button"
+                className="tempo-snackbar-btn"
+                onClick={() => clearPreviewAppearance()}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+
         {(feedback || updateAvailable) && (
           <div className="tempo-snackbar-host" role="status" aria-live="polite">
             <div className="tempo-snackbar">
@@ -542,7 +686,11 @@ export function AppShell({
           </div>
         )}
 
-        <SeasonalSnowOverlay routeKey={`${routeKind}:${location}`} immersive={isImmersiveMeetups} />
+        <SeasonalSnowOverlay
+          routeKey={`${routeKind}:${location}`}
+          immersive={isImmersiveMeetups}
+          forcedSeason={allowCustomTheme && appearance.seasonalTheme && appearance.seasonalTheme !== "AUTO" ? activeSeason : null}
+        />
         {plusPlugin.PlusOnboardingModal && (
           <plusPlugin.PlusOnboardingModal
             open={showPlusOnboarding}

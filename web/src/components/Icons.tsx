@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { ProfileAvatarShape } from "../core/model";
+import type { ProfileAvatarShape, SeasonalTheme } from "../core/model";
 
 interface IconProps {
   size?: number;
@@ -366,6 +366,19 @@ const CLOVER_4_PATH = buildScallopPath(4, 13.8, 22.8);
 const SUNNY_8_PATH = buildScallopPath(8, 15.6, 20.6);
 const ARCH_PATH = "M 20 3 C 30.2 3 36.5 9.8 36.5 20.5 V 30.5 C 36.5 34.8 33.4 37.5 29 37.5 H 11 C 6.6 37.5 3.5 34.8 3.5 30.5 V 20.5 C 3.5 9.8 9.8 3 20 3 Z";
 
+export type DisplayAvatarShape = ProfileAvatarShape | "PUMPKIN";
+
+export function effectiveSeasonalAvatarShape(
+  baseShape: ProfileAvatarShape | null | undefined,
+  allowCustomTheme: boolean,
+  activeSeason: SeasonalTheme | null | undefined,
+): DisplayAvatarShape {
+  if (allowCustomTheme && baseShape) return baseShape;
+  if (activeSeason === "HALLOWEEN") return "PUMPKIN";
+  if (activeSeason === "ST_PATRICKS") return "CLOVER_4";
+  return baseShape ?? "COOKIE_9";
+}
+
 export const PROFILE_AVATAR_SHAPES: Array<{ id: ProfileAvatarShape; label: string }> = [
   { id: "COOKIE_9", label: "Cookie" },
   { id: "SOFT_BURST", label: "Burst" },
@@ -383,15 +396,15 @@ export function AvatarShapeBadge({
   spin = false,
   children,
 }: {
-  shape?: ProfileAvatarShape | null;
+  shape?: DisplayAvatarShape | null;
   size?: number;
   fill?: string;
   color?: string;
   spin?: boolean;
   children?: ReactNode;
 }) {
-  const effective: ProfileAvatarShape = shape ?? "COOKIE_9";
-  const shouldSpin = spin && effective !== "ARCH" && effective !== "CIRCLE";
+  const effective: DisplayAvatarShape = shape ?? "COOKIE_9";
+  const shouldSpin = spin && effective !== "ARCH" && effective !== "CIRCLE" && effective !== "PUMPKIN";
   const path =
     effective === "SOFT_BURST"
       ? SOFT_BURST_PATH
@@ -406,6 +419,7 @@ export function AvatarShapeBadge({
   return (
     <span
       className={shouldSpin ? "tempo-spin-slow" : "tempo-scallop-wrap"}
+      data-avatar-shape={effective}
       style={{
         position: "relative",
         display: "inline-flex",
@@ -413,7 +427,7 @@ export function AvatarShapeBadge({
         justifyContent: "center",
         width: size,
         height: size,
-        color,
+        color: effective === "PUMPKIN" ? "#261002" : color,
         flexShrink: 0,
       }}
     >
@@ -427,6 +441,13 @@ export function AvatarShapeBadge({
       >
         {effective === "CIRCLE" ? (
           <circle cx="20" cy="20" r="17.5" fill={fill} />
+        ) : effective === "PUMPKIN" ? (
+          <>
+            <rect x="17.8" y="3.2" width="4.4" height="6.8" rx="1.6" fill="#4f7c3c" />
+            <ellipse cx="12.5" cy="22.5" rx="9.2" ry="12.2" fill="#e85d12" />
+            <ellipse cx="27.5" cy="22.5" rx="9.2" ry="12.2" fill="#e85d12" />
+            <ellipse cx="20" cy="22.2" rx="9.4" ry="12.8" fill="#ff7b29" />
+          </>
         ) : (
           <path d={path} fill={fill} />
         )}
@@ -435,6 +456,7 @@ export function AvatarShapeBadge({
         style={{
           position: "absolute",
           inset: 0,
+          paddingTop: effective === "PUMPKIN" ? Math.round(size * 0.1) : 0,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",

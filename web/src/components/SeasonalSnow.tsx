@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { argbToHex, hexToArgb, lerpArgb, luminanceArgb } from "../design/theme";
+import type { SeasonalTheme } from "../core/model";
+import { activeCalendarSeason, argbToHex, hexToArgb, lerpArgb, luminanceArgb } from "../design/theme";
 
 const STORAGE_KEY = "tempo-seasonal-touches";
 const OVERRIDE_PERIOD_KEY = "tempo-seasonal-touches-override-period";
@@ -36,19 +37,13 @@ const SNOW_SURFACE_SELECTOR = [
 const listeners = new Set<() => void>();
 
 export function isSeasonalTouchesSeason(date: Date = new Date()): boolean {
-  const m = date.getMonth();
-  const d = date.getDate();
-  return m === 11 || m === 9 || (m === 2 && d >= 14 && d <= 18);
+  return activeCalendarSeason(date) !== null;
 }
 
 function seasonOverridePeriod(date: Date): string {
   const year = date.getFullYear();
-  const m = date.getMonth();
-  const d = date.getDate();
-  if (m === 11) return `${year}-dec`;
-  if (m === 9) return `${year}-oct`;
-  if (m === 2 && d >= 14 && d <= 18) return `${year}-stp`;
-  return `${year}-off`;
+  const season = activeCalendarSeason(date);
+  return season ? `${year}-${season.toLowerCase()}` : `${year}-off`;
 }
 
 function readStored(now: Date = new Date()): boolean {
@@ -690,24 +685,122 @@ function drawCrystal(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: n
   ctx.fill();
 }
 
-function drawPumpkin(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number): void {
+function drawJackOLantern(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number): void {
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.rotate(Math.sin(angle) * 0.25);
-  // Subtle rounded pumpkin body
+  ctx.rotate(Math.sin(angle) * 0.2);
+  // Warm glow halo
+  ctx.save();
+  ctx.globalAlpha *= 0.28;
+  ctx.fillStyle = "#ff9638";
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.45, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // Pumpkin lobes
   ctx.fillStyle = "#ff6d1a";
   ctx.beginPath();
-  ctx.ellipse(-r * 0.34, r * 0.08, r * 0.56, r * 0.68, 0, 0, Math.PI * 2);
-  ctx.ellipse(r * 0.34, r * 0.08, r * 0.56, r * 0.68, 0, 0, Math.PI * 2);
+  ctx.ellipse(-r * 0.36, r * 0.08, r * 0.56, r * 0.68, 0, 0, Math.PI * 2);
+  ctx.ellipse(r * 0.36, r * 0.08, r * 0.56, r * 0.68, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = "#ff8a3d";
   ctx.beginPath();
-  ctx.ellipse(0, r * 0.06, r * 0.52, r * 0.72, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, r * 0.06, r * 0.54, r * 0.72, 0, 0, Math.PI * 2);
   ctx.fill();
   // Stem
   ctx.fillStyle = "#4d7c3f";
   ctx.beginPath();
   ctx.roundRect(-r * 0.14, -r * 0.92, r * 0.28, r * 0.42, r * 0.08);
+  ctx.fill();
+  // Tiny glowing carved eyes & grin
+  if (r >= 5.2) {
+    ctx.fillStyle = "#ffe596";
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.32, -r * 0.06);
+    ctx.lineTo(-r * 0.18, -r * 0.24);
+    ctx.lineTo(-r * 0.08, -r * 0.06);
+    ctx.closePath();
+    ctx.moveTo(r * 0.32, -r * 0.06);
+    ctx.lineTo(r * 0.18, -r * 0.24);
+    ctx.lineTo(r * 0.08, -r * 0.06);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#ffe596";
+    ctx.lineWidth = Math.max(0.8, r * 0.11);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(0, r * 0.14, r * 0.3, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawEmberOrb(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, slot: number): void {
+  const fills = ["#ff6d1a", "#ff9e43", "#ffd166", "#ff7f3f"];
+  ctx.save();
+  ctx.globalAlpha *= 0.34;
+  ctx.fillStyle = fills[slot % fills.length];
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 2.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  ctx.fillStyle = fills[slot % fills.length];
+  ctx.beginPath();
+  ctx.arc(cx, cy, r * 0.72, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawDiamondConfetti(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number, elapsed: number, phase: number, slot: number): void {
+  const isGold = slot % 2 === 0;
+  const color = isGold ? "#E8C97A" : "#D6DCE8";
+  const twinkle = 0.55 + 0.45 * Math.sin(elapsed * 4.5 + phase * 3.0);
+  const spinScale = Math.max(0.25, Math.abs(Math.cos(angle * 1.4)));
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(angle * 0.7);
+  ctx.scale(spinScale, 1);
+  ctx.globalAlpha *= twinkle;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, -r * 1.25);
+  ctx.lineTo(r * 0.8, 0);
+  ctx.lineTo(0, r * 1.25);
+  ctx.lineTo(-r * 0.8, 0);
+  ctx.closePath();
+  ctx.fill();
+  // Specular highlight glint
+  if (twinkle > 0.82) {
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.arc(0, -r * 0.35, r * 0.25, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawHeart(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, angle: number, slot: number): void {
+  const palette = ["#FF9EB5", "#FFD6E0", "#F06292", "#FFBFD0"];
+  const color = palette[slot % palette.length];
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(Math.sin(angle * 0.7) * 0.24);
+  // Soft rose-quartz glow
+  ctx.save();
+  ctx.globalAlpha *= 0.24;
+  ctx.fillStyle = "#FFD6E0";
+  ctx.beginPath();
+  ctx.arc(0, 0, r * 1.65, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  // Smooth heart silhouette
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, r * 0.78);
+  ctx.bezierCurveTo(-r * 1.15, r * 0.08, -r * 1.15, -r * 0.9, -r * 0.45, -r * 0.9);
+  ctx.bezierCurveTo(-r * 0.12, -r * 0.9, 0, -r * 0.56, 0, -r * 0.42);
+  ctx.bezierCurveTo(0, -r * 0.56, r * 0.12, -r * 0.9, r * 0.45, -r * 0.9);
+  ctx.bezierCurveTo(r * 1.15, -r * 0.9, r * 1.15, r * 0.08, 0, r * 0.78);
+  ctx.closePath();
   ctx.fill();
   ctx.restore();
 }
@@ -759,15 +852,65 @@ function drawEasterEgg(ctx: CanvasRenderingContext2D, cx: number, cy: number, r:
   ctx.restore();
 }
 
-type AmbientSeasonMode = "snow" | "halloween" | "st-patricks" | "easter";
+export type AmbientSeasonMode =
+  | "snow"
+  | "new-years"
+  | "valentines"
+  | "st-patricks"
+  | "easter"
+  | "halloween"
+  | "bonfire";
 
-function readAmbientSeasonMode(): AmbientSeasonMode {
+function readAmbientSeasonMode(forcedSeason?: SeasonalTheme | null): AmbientSeasonMode {
+  if (forcedSeason) {
+    switch (forcedSeason) {
+      case "NEW_YEARS":
+        return "new-years";
+      case "VALENTINES":
+        return "valentines";
+      case "ST_PATRICKS":
+        return "st-patricks";
+      case "EASTER":
+        return "easter";
+      case "HALLOWEEN":
+        return "halloween";
+      case "BONFIRE":
+        return "bonfire";
+      case "CHRISTMAS":
+      default:
+        return "snow";
+    }
+  }
   if (typeof document === "undefined") return "snow";
   const attr = document.documentElement.getAttribute("data-tempo-season");
-  if (attr === "halloween") return "halloween";
+  if (attr === "new-years") return "new-years";
+  if (attr === "valentines") return "valentines";
   if (attr === "st-patricks") return "st-patricks";
   if (attr === "easter") return "easter";
+  if (attr === "halloween") return "halloween";
+  if (attr === "bonfire") return "bonfire";
   return "snow";
+}
+
+interface FireworkRocket {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  targetY: number;
+  color: string;
+}
+
+interface FireworkSpark {
+  active: boolean;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  alpha: number;
+  radius: number;
+  color: string;
 }
 
 function drawFlake(
@@ -782,20 +925,36 @@ function drawFlake(
 ): void {
   const sway = Math.sin(sim.elapsed * sim.swayFreq[i] + sim.phase[i]) * sim.swayAmp[i];
   const cx = sim.x[i] * w + sway;
-  const cy = sim.y[i] * h;
+  // Halloween embers/pumpkins and Valentine's hearts gently bubble/rise upward!
+  const risesUp = seasonMode === "halloween" || seasonMode === "valentines";
+  const cy = risesUp ? (1 - sim.y[i]) * h : sim.y[i] * h;
   const r = sim.radius[i];
-  if (cx < -r * 4 || cx > w + r * 4 || cy < -r * 4 || cy > h + r * 4) return;
+  if (cx < -r * 6 || cx > w + r * 6 || cy < -r * 6 || cy > h + r * 6) return;
 
   if (seasonMode === "halloween") {
-    // Render fewer, subtle ambient floating pumpkins
-    if (i % 3 !== 0) return;
-    ctx.globalAlpha = Math.max(0, Math.min(0.42, sim.alpha[i] * 0.52 * alphaScale));
-    drawPumpkin(ctx, cx, cy, 4.2 + sim.depth[i] * 3.8, sim.rotation[i]);
+    if (i % 4 === 0) {
+      ctx.globalAlpha = Math.max(0, Math.min(0.48, sim.alpha[i] * 0.62 * alphaScale));
+      drawJackOLantern(ctx, cx, cy, 4.4 + sim.depth[i] * 3.8, sim.rotation[i]);
+    } else if (i % 2 === 0) {
+      ctx.globalAlpha = Math.max(0, Math.min(0.55, sim.alpha[i] * 0.72 * alphaScale));
+      drawEmberOrb(ctx, cx, cy, 1.8 + sim.depth[i] * 2.6, sim.colorSlot[i]);
+    }
+    return;
+  }
+  if (seasonMode === "new-years") {
+    ctx.globalAlpha = Math.max(0, Math.min(0.75, sim.alpha[i] * 0.9 * alphaScale));
+    drawDiamondConfetti(ctx, cx, cy, 2.8 + sim.depth[i] * 3.2, sim.rotation[i], sim.elapsed, sim.phase[i], sim.colorSlot[i]);
+    return;
+  }
+  if (seasonMode === "valentines") {
+    if (i % 2 !== 0) return;
+    ctx.globalAlpha = Math.max(0, Math.min(0.46, sim.alpha[i] * 0.58 * alphaScale));
+    drawHeart(ctx, cx, cy, 4.0 + sim.depth[i] * 4.2, sim.rotation[i], sim.colorSlot[i]);
     return;
   }
   if (seasonMode === "st-patricks") {
     if (i % 3 !== 0) return;
-    ctx.globalAlpha = Math.max(0, Math.min(0.44, sim.alpha[i] * 0.54 * alphaScale));
+    ctx.globalAlpha = Math.max(0, Math.min(0.46, sim.alpha[i] * 0.56 * alphaScale));
     drawFourLeafClover(ctx, cx, cy, 4.2 + sim.depth[i] * 3.8, sim.rotation[i]);
     return;
   }
@@ -803,6 +962,13 @@ function drawFlake(
     if (i % 3 !== 0) return;
     ctx.globalAlpha = Math.max(0, Math.min(0.42, sim.alpha[i] * 0.5 * alphaScale));
     drawEasterEgg(ctx, cx, cy, 4.0 + sim.depth[i] * 3.2, sim.rotation[i], sim.colorSlot[i]);
+    return;
+  }
+  if (seasonMode === "bonfire") {
+    // Ambient drifting ember motes complement the upward firework streaks & bursts
+    if (i % 2 !== 0) return;
+    ctx.globalAlpha = Math.max(0, Math.min(0.42, sim.alpha[i] * 0.55 * alphaScale));
+    drawEmberOrb(ctx, cx, (1 - sim.y[i]) * h, 1.4 + sim.depth[i] * 1.8, sim.colorSlot[i]);
     return;
   }
 
@@ -1063,23 +1229,27 @@ export function computeAncestorClip(
 export interface SeasonalSnowOverlayProps {
   routeKey?: string;
   immersive?: boolean;
+  forcedSeason?: SeasonalTheme | null;
 }
 
-export function SeasonalSnowOverlay({ routeKey, immersive = false }: SeasonalSnowOverlayProps = {}) {
+export function SeasonalSnowOverlay({ routeKey, immersive = false, forcedSeason = null }: SeasonalSnowOverlayProps = {}) {
   const [enabled] = useSeasonalTouches();
+  const shouldRender = enabled || (forcedSeason != null && forcedSeason !== "AUTO");
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const routeKeyRef = useRef(routeKey);
   const immersiveRef = useRef(immersive);
+  const forcedSeasonRef = useRef(forcedSeason);
   const transitionSyncRef = useRef<(() => void) | null>(null);
   routeKeyRef.current = routeKey;
   immersiveRef.current = immersive;
+  forcedSeasonRef.current = forcedSeason;
 
   useEffect(() => {
     transitionSyncRef.current?.();
-  }, [routeKey, immersive]);
+  }, [routeKey, immersive, forcedSeason]);
 
   useEffect(() => {
-    if (!enabled || typeof window === "undefined") return;
+    if (!shouldRender || typeof window === "undefined") return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
@@ -1089,6 +1259,15 @@ export function SeasonalSnowOverlay({ routeKey, immersive = false }: SeasonalSno
     let reducedMotion = reducedMq.matches;
     const isDesktop = window.innerWidth >= 840;
     const sim = new SnowSimulation(isDesktop ? 42 : 34);
+    const rockets: FireworkRocket[] = Array.from({ length: 4 }, () => ({
+      active: false, x: 0, y: 0, vx: 0, vy: 0, targetY: 0, color: "#FFD166",
+    }));
+    const sparks: FireworkSpark[] = Array.from({ length: 84 }, () => ({
+      active: false, x: 0, y: 0, vx: 0, vy: 0, alpha: 0, radius: 2, color: "#FFD166",
+    }));
+    let sparkCursor = 0;
+    let nextLaunchTimer = 0.6;
+    const fwRng = makeRng(20261105);
     const tracked = new Map<Element, SnowSurface>();
     let seedCounter = 1;
     let palette = readMaterialSnowPalette();
@@ -1318,15 +1497,92 @@ export function SeasonalSnowOverlay({ routeKey, immersive = false }: SeasonalSno
       }
     };
 
+    const stepFireworks = (dt: number) => {
+      if (width <= 0 || height <= 0) return;
+      nextLaunchTimer -= dt;
+      if (nextLaunchTimer <= 0) {
+        const slot = rockets.find((r) => !r.active);
+        if (slot) {
+          slot.active = true;
+          slot.x = width * (0.14 + fwRng() * 0.72);
+          slot.y = height + 10;
+          slot.vx = (fwRng() - 0.5) * 44;
+          slot.vy = -(height * (0.48 + fwRng() * 0.22));
+          slot.targetY = height * (0.16 + fwRng() * 0.34);
+          slot.color = fwRng() < 0.55 ? "#FFD166" : "#FF6B2B";
+        }
+        nextLaunchTimer = 1.1 + fwRng() * 1.3;
+      }
+
+      for (const r of rockets) {
+        if (!r.active) continue;
+        r.x += r.vx * dt;
+        r.y += r.vy * dt;
+        r.vy += 120 * dt;
+        if (r.y <= r.targetY || r.vy >= -20) {
+          r.active = false;
+          const burstCount = 16;
+          for (let k = 0; k < burstCount; k++) {
+            const ang = (k / burstCount) * Math.PI * 2 + (fwRng() - 0.5) * 0.22;
+            const spd = 60 + fwRng() * 105;
+            const sp = sparks[sparkCursor];
+            sparkCursor = (sparkCursor + 1) % sparks.length;
+            sp.active = true;
+            sp.x = r.x;
+            sp.y = r.y;
+            sp.vx = Math.cos(ang) * spd;
+            sp.vy = Math.sin(ang) * spd;
+            sp.alpha = 0.85;
+            sp.radius = 1.6 + fwRng() * 1.6;
+            sp.color = k % 3 === 0 ? "#FF6B2B" : "#FFD166";
+          }
+        }
+      }
+
+      for (const sp of sparks) {
+        if (!sp.active) continue;
+        sp.x += sp.vx * dt;
+        sp.y += sp.vy * dt;
+        sp.vx *= Math.max(0.86, 1 - 1.8 * dt);
+        sp.vy = sp.vy * Math.max(0.86, 1 - 1.8 * dt) + 85 * dt;
+        sp.alpha -= 0.72 * dt;
+        if (sp.alpha <= 0.04) sp.active = false;
+      }
+    };
+
     const render = () => {
       ctx.clearRect(0, 0, width, height);
       const calm = document.documentElement.dataset.tempoFeel === "calm";
       const alphaScale = (calm ? 0.76 : 1) * (reducedMotion ? 0.58 : 1);
-      const seasonMode = readAmbientSeasonMode();
+      const seasonMode = readAmbientSeasonMode(forcedSeasonRef.current);
 
       for (let i = 0; i < sim.flakeCount; i++) {
         if (sim.depth[i] >= 0.45) continue;
         drawFlake(ctx, sim, i, width, height, palette, alphaScale, seasonMode);
+      }
+
+      if (seasonMode === "bonfire") {
+        // Upward firework launch streaks
+        for (const r of rockets) {
+          if (!r.active) continue;
+          ctx.globalAlpha = 0.72 * alphaScale;
+          ctx.strokeStyle = r.color;
+          ctx.lineWidth = 2.2;
+          ctx.lineCap = "round";
+          ctx.beginPath();
+          ctx.moveTo(r.x, r.y);
+          ctx.lineTo(r.x - r.vx * 0.055, r.y - r.vy * 0.055);
+          ctx.stroke();
+        }
+        // Radial sparkler gold & ember orange spark bursts
+        for (const sp of sparks) {
+          if (!sp.active) continue;
+          ctx.globalAlpha = Math.max(0, Math.min(0.85, sp.alpha * alphaScale));
+          ctx.fillStyle = sp.color;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, sp.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       if (seasonMode === "snow") {
@@ -1473,6 +1729,9 @@ export function SeasonalSnowOverlay({ routeKey, immersive = false }: SeasonalSno
 
       const calm = document.documentElement.dataset.tempoFeel === "calm";
       sim.step(dt, width, height, calm);
+      if (readAmbientSeasonMode(forcedSeasonRef.current) === "bonfire") {
+        stepFireworks(Math.max(0, Math.min(0.05, dt)));
+      }
       render();
     };
 
@@ -1494,9 +1753,9 @@ export function SeasonalSnowOverlay({ routeKey, immersive = false }: SeasonalSno
       document.removeEventListener("pointerdown", onPointerDown, true);
       reducedMq.removeEventListener("change", onReducedChange);
     };
-  }, [enabled]);
+  }, [shouldRender]);
 
-  if (!enabled) return null;
+  if (!shouldRender) return null;
 
   const canvasEl = (
     <canvas

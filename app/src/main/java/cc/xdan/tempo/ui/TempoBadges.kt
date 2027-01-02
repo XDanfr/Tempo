@@ -30,14 +30,20 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AppShortcut
+import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BugReport
+import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.Celebration
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.ChevronRight
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Colorize
 import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Science
@@ -45,6 +51,7 @@ import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.Verified
+import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
@@ -473,7 +480,7 @@ fun TempoPlusCard(
                 ) {
                     TempoPlusEmblem(
                         size = 46.dp,
-                        platinum = !entitled,
+                        platinum = false,
                         modifier = Modifier.clickable(onClick = onOpenUpgrade),
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -639,10 +646,88 @@ private fun PlusQuickPill(
 }
 
 /**
+ * Persistent bottom bar shown whenever a non-Plus user is previewing a Tempo Plus theme,
+ * holiday palette, profile style, or PNG export layout.
+ */
+@Composable
+fun PlusPreviewBar(
+    message: String = "Preview — Get Tempo Plus to keep",
+    onGetPlus: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dark = LocalIsDarkTheme.current
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = PlusColors.goldContainer(dark),
+        contentColor = PlusColors.onGoldContainer(dark),
+        border = BorderStroke(1.2.dp, PlusColors.border(dark)),
+        shadowElevation = 6.dp,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                Icons.Outlined.AutoAwesome,
+                contentDescription = null,
+                tint = PlusColors.goldAccent(dark),
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                message,
+                style = TempoEmphasizedType.labelEmphasized,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = onGetPlus,
+                shape = CircleShape,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = PlusColors.goldAccentBright(dark),
+                    contentColor = PlusColors.onGold(dark),
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                modifier = Modifier.height(34.dp),
+            ) {
+                Text("Get Plus", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
+            androidx.compose.material3.IconButton(
+                onClick = onClose,
+                modifier = Modifier.size(34.dp),
+            ) {
+                Icon(Icons.Outlined.Close, contentDescription = "Exit preview", modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Interactive shortcuts exposed by the Tempo Plus Hub sheet.
+ * When any callback is provided, tapping that benefit row jumps directly to the feature
+ * (or enters live preview mode for non-Plus users).
+ */
+data class PlusHubActions(
+    val onOpenCustomHex: (() -> Unit)? = null,
+    val onOpenProfileTheme: (() -> Unit)? = null,
+    val onOpenHolidayThemes: (() -> Unit)? = null,
+    val onOpenAppIcons: (() -> Unit)? = null,
+    val onOpenAssignments: (() -> Unit)? = null,
+    val onOpenIcsSync: (() -> Unit)? = null,
+    val onOpenPngExport: (() -> Unit)? = null,
+    val onOpenWelcomeTour: (() -> Unit)? = null,
+)
+
+/**
  * Convenience wrapper bound directly to [PlusRegistry.plugin] and [AccountStatusStore].
  */
 @Composable
-fun TempoPlusUpgradeSheet(onDismiss: () -> Unit) {
+fun TempoPlusUpgradeSheet(
+    onDismiss: () -> Unit,
+    hubActions: PlusHubActions = PlusHubActions(),
+) {
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
@@ -673,6 +758,7 @@ fun TempoPlusUpgradeSheet(onDismiss: () -> Unit) {
             AccountStatusStore.clearMessage()
             onDismiss()
         },
+        hubActions = hubActions,
     )
 }
 
@@ -688,6 +774,7 @@ fun PlusUpgradeSheet(
     onRestore: () -> Unit,
     onToggleBadge: (Boolean) -> Unit,
     onDismiss: () -> Unit,
+    hubActions: PlusHubActions = PlusHubActions(),
 ) {
     val priceLabel by plugin.priceLabel.collectAsStateWithLifecycle()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -710,15 +797,45 @@ fun PlusUpgradeSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    TempoPlusEmblem(size = 52.dp, platinum = !entitled)
+                    TempoPlusEmblem(size = 52.dp, platinum = false)
                     Column(Modifier.weight(1f)) {
                         Text("Tempo Plus", style = TempoEmphasizedType.headlineEmphasized)
                         Text(
                             if (entitled) "Unlocked on your account — thank you for supporting Tempo."
-                            else "One-time unlock for custom themes, holiday seasons, assignments, .ics sync & app icons.",
+                            else "One-time unlock for custom themes, 7 holidays, live previews, assignments, .ics sync & app icons.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+            }
+
+            if (plugin.isPluginInstalled) {
+                item(key = "whatsNew") {
+                    Surface(
+                        shape = RoundedCornerShape(22.dp),
+                        color = if (dark) Color(0xFF332707) else Color(0xFFFFF3C4),
+                        contentColor = PlusColors.onGoldContainer(dark),
+                        border = BorderStroke(1.dp, PlusColors.border(dark).copy(alpha = 0.65f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Outlined.AutoAwesome, null, tint = PlusColors.goldAccent(dark), modifier = Modifier.size(16.dp))
+                                Text("What's new in Plus", style = TempoEmphasizedType.labelEmphasized, color = PlusColors.goldAccent(dark))
+                            }
+                            Text(
+                                "7 holiday palettes with authentic ambient effects, 21 Tempo-branded icons, live theme previews, Assignments & .ics calendar sync.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = PlusColors.onGoldContainer(dark).copy(alpha = 0.9f),
+                            )
+                        }
                     }
                 }
             }
@@ -741,6 +858,55 @@ fun PlusUpgradeSheet(
                                 "#${status.plus.seq} · Early Supporter",
                                 style = TempoEmphasizedType.labelEmphasized,
                             )
+                        }
+                    }
+                }
+            }
+
+            val interactiveRows = if (plugin.isPluginInstalled) listOfNotNull(
+                hubActions.onOpenCustomHex?.let { HubActionRow(Icons.Outlined.Colorize, "Custom HEX", if (entitled) "Pick any exact colour" else "Try live preview", it) },
+                hubActions.onOpenProfileTheme?.let { HubActionRow(Icons.Outlined.Palette, "Profile theme & preview", if (entitled) "You tab palette & avatar" else "Preview on your profile", it) },
+                hubActions.onOpenHolidayThemes?.let { HubActionRow(Icons.Outlined.WbSunny, "Holiday themes", "7 seasons year-round", it) },
+                hubActions.onOpenAppIcons?.let { HubActionRow(Icons.Outlined.AppShortcut, "App icons", "21 Tempo-branded icons", it) },
+                hubActions.onOpenAssignments?.let { HubActionRow(Icons.Outlined.Assignment, "Assignments", "Track homework & deadlines", it) },
+                hubActions.onOpenIcsSync?.let { HubActionRow(Icons.Outlined.CalendarMonth, ".ics Sync", "Google, Apple & Outlook", it) },
+                hubActions.onOpenPngExport?.let { HubActionRow(Icons.Outlined.Image, "Landscape 16:9 PNG", if (entitled) "Export dotted time-grids" else "Preview 16:9 & palettes", it) },
+                hubActions.onOpenWelcomeTour?.let { HubActionRow(Icons.Outlined.Celebration, "Welcome tour", if (entitled) "Replay the Plus walkthrough" else "Preview the Plus tour", it) },
+            ) else emptyList()
+
+            if (interactiveRows.isNotEmpty()) {
+                item(key = "hubActions") {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        interactiveRows.forEachIndexed { idx, row ->
+                            Surface(
+                                onClick = {
+                                    onDismiss()
+                                    row.onClick()
+                                },
+                                shape = cc.xdan.tempo.design.TempoShapes.segmentedItemShape(idx, interactiveRows.size, outer = 22.dp, inner = 6.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    ExpressiveShapeMedallion(
+                                        shape = CachedExpressiveShapes.Cookie6Sided,
+                                        containerColor = if (entitled) PlusColors.emeraldContainer(dark) else PlusColors.goldContainer(dark),
+                                        contentColor = if (entitled) PlusColors.onEmeraldContainer(dark) else PlusColors.onGoldContainer(dark),
+                                        size = 34.dp,
+                                    ) {
+                                        Icon(row.icon, null, modifier = Modifier.size(18.dp))
+                                    }
+                                    Column(Modifier.weight(1f)) {
+                                        Text(row.title, style = TempoEmphasizedType.titleEmphasized, fontSize = 14.sp)
+                                        Text(row.subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = "Open", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
                         }
                     }
                 }
@@ -921,3 +1087,10 @@ fun PlusUpgradeSheet(
         }
     }
 }
+
+private data class HubActionRow(
+    val icon: ImageVector,
+    val title: String,
+    val subtitle: String,
+    val onClick: () -> Unit,
+)

@@ -23,7 +23,7 @@ import {
 import { downloadIcsFile, importIcsToTimetable } from "../core/ics";
 import { PeriodPlanner } from "../core/schedule";
 import { LATEST_VERSION } from "../core/releases";
-import { argbToHex, hexToArgb, presetColorScheme, seedColorScheme } from "../design/theme";
+import { argbToHex, hexToArgb, presetColorScheme, SEASON_METADATA, seedColorScheme } from "../design/theme";
 import { LOCALE_OPTIONS, LocalePreference, TranslationKey, useI18n } from "../i18n";
 import { plusPlugin } from "../plus";
 import { isPlusEntitled, useAccountStore } from "../state/accountStore";
@@ -77,12 +77,15 @@ const MODE_KEYS: Record<ThemeMode, TranslationKey> = {
   DARK: "theme_mode_dark",
 };
 
-const SEASONAL_OPTIONS: Array<{ id: SeasonalTheme; label: string; dot: string }> = [
-  { id: "AUTO", label: "Auto", dot: "conic-gradient(#7bcbff, #c9a7ff, #1ec96b, #ff6d1a, #7bcbff)" },
-  { id: "CHRISTMAS", label: "Christmas", dot: "#7bcbff" },
-  { id: "HALLOWEEN", label: "Halloween", dot: "#ff6d1a" },
-  { id: "EASTER", label: "Easter", dot: "#c9a7ff" },
-  { id: "ST_PATRICKS", label: "St. Patrick's", dot: "#1ec96b" },
+const SEASONAL_OPTIONS: Array<{ id: SeasonalTheme; label: string; dot: string; windowLabel?: string }> = [
+  { id: "AUTO", label: "Auto", dot: "conic-gradient(#E8C97A, #FF9EB5, #1ec96b, #c9a7ff, #ff6d1a, #FFD166, #7bcbff, #E8C97A)" },
+  { id: "NEW_YEARS", ...SEASON_METADATA.NEW_YEARS },
+  { id: "VALENTINES", ...SEASON_METADATA.VALENTINES },
+  { id: "ST_PATRICKS", ...SEASON_METADATA.ST_PATRICKS },
+  { id: "EASTER", ...SEASON_METADATA.EASTER },
+  { id: "HALLOWEEN", ...SEASON_METADATA.HALLOWEEN },
+  { id: "BONFIRE", ...SEASON_METADATA.BONFIRE },
+  { id: "CHRISTMAS", ...SEASON_METADATA.CHRISTMAS },
 ];
 
 const PURPOSE_KEYS: Record<TimetablePurpose, TranslationKey> = {
@@ -127,6 +130,9 @@ export function SettingsScreen({
     update,
     select,
     setOwnAppearance,
+    previewAppearance,
+    setPreviewAppearance,
+    clearPreviewAppearance,
     setProgress,
     setAchievements,
     importTimetable,
@@ -176,6 +182,12 @@ export function SettingsScreen({
   useEffect(() => {
     setCycleWarn(null);
   }, [page]);
+
+  useEffect(() => {
+    return () => {
+      clearPreviewAppearance();
+    };
+  }, [clearPreviewAppearance]);
 
   useEffect(() => {
     if (readOnly && isScheduleSubPage(page)) {
@@ -325,12 +337,9 @@ export function SettingsScreen({
                   type="button"
                   className={entitled ? "tempo-pill-btn tonal" : "tempo-badge-pill tempo-badge-plus-cta"}
                   style={{ height: 34, padding: "0 14px", fontSize: 12.5 }}
-                  onClick={() => {
-                    if (entitled) setCustomHexOpen(true);
-                    else setPlusModalOpen(true);
-                  }}
+                  onClick={() => setCustomHexOpen(true)}
                 >
-                  {entitled ? (appearance.customThemeSeed != null ? "Change" : "Pick colour") : "Plus"}
+                  {entitled ? (appearance.customThemeSeed != null ? "Change" : "Pick colour") : "Preview"}
                 </button>
               </div>
             </div>
@@ -445,15 +454,27 @@ export function SettingsScreen({
               </div>
               <div className="tempo-seasonal-chip-row">
                 {SEASONAL_OPTIONS.map((opt) => {
-                  const selected = normalizeSeasonalTheme(appearance.seasonalTheme) === opt.id;
+                  const activeShownSeason = normalizeSeasonalTheme(
+                    previewAppearance?.seasonalTheme ?? appearance.seasonalTheme,
+                  );
+                  const selected = activeShownSeason === opt.id;
                   return (
                     <button
                       key={opt.id}
                       type="button"
                       className={`tempo-seasonal-chip ${selected ? "is-selected" : ""}`}
                       onClick={() => {
-                        if (!entitled && opt.id !== "AUTO") {
-                          setPlusModalOpen(true);
+                        if (!entitled) {
+                          if (opt.id === "AUTO") {
+                            clearPreviewAppearance();
+                            return;
+                          }
+                          setPreviewAppearance({
+                            ...appearance,
+                            seasonalTheme: opt.id,
+                            customThemeSeed: null,
+                            dynamicColour: false,
+                          });
                           return;
                         }
                         if (opt.id !== "AUTO" && !seasonalTouches) {
@@ -476,7 +497,7 @@ export function SettingsScreen({
                 })}
               </div>
               <span className="tempo-muted" style={{ fontSize: 11.5 }}>
-                Auto applies Halloween in October, Christmas in December, St. Patrick&apos;s (Mar 14–18), and Easter (Mar 19–Apr 25). Plus unlocks any holiday anytime.
+                Auto follows the holiday calendar (New Year&apos;s, Valentine&apos;s, St. Patrick&apos;s, Easter, Halloween, Bonfire Night &amp; Christmas). {entitled ? "Pick any holiday year-round." : "Tap any holiday to live-preview — Plus keeps it year-round."}
               </span>
             </div>
           )}
@@ -1199,7 +1220,7 @@ export function SettingsScreen({
                 aria-label="Tempo Plus"
                 style={{ border: 0, background: "transparent", padding: 0, cursor: "pointer", display: "inline-flex" }}
               >
-                <TempoPlusEmblem size={40} variant={entitled ? "gold" : "platinum"} />
+                <TempoPlusEmblem size={40} variant="gold" />
               </button>
               <div>
                 <h2 style={{ margin: 0, fontSize: 17 }}>Tempo Plus</h2>
@@ -1333,10 +1354,28 @@ export function SettingsScreen({
       )}
       <plusPlugin.CustomHexPicker
         open={customHexOpen}
-        title="Custom theme colour"
-        initialArgb={appearance.customThemeSeed ?? hexToArgb(presetColorScheme(appearance.preset, isDark).primary)}
-        onPick={(argb) => patchAppearance({ customThemeSeed: argb, dynamicColour: false })}
-        onClose={() => setCustomHexOpen(false)}
+        title={entitled ? "Custom theme colour" : "Preview custom theme colour"}
+        previewMode={!entitled}
+        initialArgb={
+          (previewAppearance?.customThemeSeed ?? appearance.customThemeSeed) ??
+          hexToArgb(presetColorScheme(appearance.preset, isDark).primary)
+        }
+        onPreview={(argb) => {
+          if (!entitled) {
+            setPreviewAppearance({ ...appearance, customThemeSeed: argb, dynamicColour: false });
+          }
+        }}
+        onPick={(argb) => {
+          if (entitled) {
+            patchAppearance({ customThemeSeed: argb, dynamicColour: false });
+          } else {
+            setPreviewAppearance({ ...appearance, customThemeSeed: argb, dynamicColour: false });
+          }
+        }}
+        onClose={() => {
+          setCustomHexOpen(false);
+          if (!entitled) clearPreviewAppearance();
+        }}
       />
     </div>
   );

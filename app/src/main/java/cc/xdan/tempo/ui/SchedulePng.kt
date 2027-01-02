@@ -49,18 +49,24 @@ fun renderSchedulePng(
  * Curated Tempo Plus export palettes for PNG schedule exports.
  */
 enum class PlusExportPalette(val label: String) {
-    HALLOWEEN("Halloween"),
-    CHRISTMAS("Christmas"),
+    NEW_YEARS("New Year's"),
+    VALENTINES("Valentine's"),
     ST_PATRICKS("St. Patrick's"),
     EASTER("Easter"),
+    HALLOWEEN("Halloween"),
+    BONFIRE("Bonfire"),
+    CHRISTMAS("Christmas"),
     MIDNIGHT_GOLD("Midnight Gold"),
 }
 
 fun plusExportPalette(choice: PlusExportPalette, dark: Boolean): ImagePalette = when (choice) {
-    PlusExportPalette.HALLOWEEN -> imagePalette(seasonalColorScheme(SeasonalTheme.HALLOWEEN, dark)!!)
-    PlusExportPalette.CHRISTMAS -> imagePalette(seasonalColorScheme(SeasonalTheme.CHRISTMAS, dark)!!)
+    PlusExportPalette.NEW_YEARS -> imagePalette(seasonalColorScheme(SeasonalTheme.NEW_YEARS, dark)!!)
+    PlusExportPalette.VALENTINES -> imagePalette(seasonalColorScheme(SeasonalTheme.VALENTINES, dark)!!)
     PlusExportPalette.ST_PATRICKS -> imagePalette(seasonalColorScheme(SeasonalTheme.ST_PATRICKS, dark)!!)
     PlusExportPalette.EASTER -> imagePalette(seasonalColorScheme(SeasonalTheme.EASTER, dark)!!)
+    PlusExportPalette.HALLOWEEN -> imagePalette(seasonalColorScheme(SeasonalTheme.HALLOWEEN, dark)!!)
+    PlusExportPalette.BONFIRE -> imagePalette(seasonalColorScheme(SeasonalTheme.BONFIRE, dark)!!)
+    PlusExportPalette.CHRISTMAS -> imagePalette(seasonalColorScheme(SeasonalTheme.CHRISTMAS, dark)!!)
     PlusExportPalette.MIDNIGHT_GOLD -> imagePalette(seedColorScheme(0xFFFFCA28L, dark = true))
 }
 

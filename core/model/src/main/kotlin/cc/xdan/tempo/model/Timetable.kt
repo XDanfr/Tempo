@@ -50,7 +50,7 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 enum class ExpressiveFeel { EXPRESSIVE, CALM }
 @Serializable
 enum class SeasonalTheme {
-    AUTO, CHRISTMAS, HALLOWEEN, EASTER, ST_PATRICKS, WINTER, BLOSSOM, SOLSTICE;
+    AUTO, NEW_YEARS, VALENTINES, ST_PATRICKS, EASTER, HALLOWEEN, BONFIRE, CHRISTMAS, WINTER, BLOSSOM, SOLSTICE;
 
     fun normalized(): SeasonalTheme = when (this) {
         WINTER -> CHRISTMAS
@@ -60,7 +60,9 @@ enum class SeasonalTheme {
     }
 
     companion object {
-        val selectableSeasons: List<SeasonalTheme> = listOf(AUTO, CHRISTMAS, HALLOWEEN, EASTER, ST_PATRICKS)
+        val selectableSeasons: List<SeasonalTheme> = listOf(
+            AUTO, NEW_YEARS, VALENTINES, ST_PATRICKS, EASTER, HALLOWEEN, BONFIRE, CHRISTMAS,
+        )
     }
 }
 

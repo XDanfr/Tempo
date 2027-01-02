@@ -2782,16 +2782,33 @@ test("PATCH /api/me/entitlement/badge toggles public plus badge in /api/handles 
   const fOff = await (await req(env, "GET", "/api/friends", { session: u2.session })).json();
   assert.ok(!fOff.friends[0].badges.includes("plus"));
 
-  // Non-Plus user can also set preference without granting Plus
-  const u2Pref = await (await req(env, "PATCH", "/api/me/entitlement/badge", {
+  // Non-Plus user is rejected with 403 and showBadge stays unmodified
+  const u2Denied = await req(env, "PATCH", "/api/me/entitlement/badge", {
     session: u2.session,
     body: { showBadge: false },
-  })).json();
-  assert.equal(u2Pref.showBadge, false);
-  assert.deepEqual(u2Pref.badges, []);
+  });
+  assert.equal(u2Denied.status, 403);
+  const u2DeniedJson = await u2Denied.json();
+  assert.equal(u2DeniedJson.error, "Tempo Plus is required to change your supporter badge.");
   const u2Status = await (await req(env, "GET", "/api/me/status", { session: u2.session })).json();
   assert.equal(u2Status.plus.active, false);
-  assert.equal(u2Status.plus.showBadge, false);
+  assert.equal(u2Status.plus.showBadge, true);
+
+  // Once Plus is activated for u2, PATCH /api/me/entitlement/badge succeeds with 200
+  const u2Grant = await req(env, "POST", "/api/me/entitlement/play", {
+    session: u2.session,
+    host: "localhost",
+    body: { purchaseToken: "tok_badge_u2", productId: "tempo_plus_lifetime" },
+  });
+  assert.equal(u2Grant.status, 200);
+  const u2Allowed = await req(env, "PATCH", "/api/me/entitlement/badge", {
+    session: u2.session,
+    body: { showBadge: false },
+  });
+  assert.equal(u2Allowed.status, 200);
+  const u2AllowedJson = await u2Allowed.json();
+  assert.equal(u2AllowedJson.showBadge, false);
+  assert.ok(!u2AllowedJson.badges.includes("plus"));
 });
 
 test("Ban enforcement: social vs full scope, login includes ban, delete & cron cleanup", async () => {

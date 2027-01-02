@@ -350,18 +350,45 @@ export function resolveDarkMode(appearance: Appearance, systemDark: boolean): bo
 
 export function seasonalSeedArgb(season: SeasonalTheme): number | null {
   switch (normalizeSeasonalTheme(season)) {
-    case "CHRISTMAS":
-      return 0xff7bcbff;
-    case "HALLOWEEN":
-      return 0xffff6d1a;
-    case "EASTER":
-      return 0xffc9a7ff;
+    case "NEW_YEARS":
+      return 0xffe8c97a;
+    case "VALENTINES":
+      return 0xffd81b60;
     case "ST_PATRICKS":
       return 0xff1ec96b;
+    case "EASTER":
+      return 0xffc9a7ff;
+    case "HALLOWEEN":
+      return 0xffff6d1a;
+    case "BONFIRE":
+      return 0xffff6b2b;
+    case "CHRISTMAS":
+      return 0xff7bcbff;
     case "AUTO":
     default:
       return null;
   }
+}
+
+export const SEASON_METADATA: Record<
+  Exclude<SeasonalTheme, "AUTO" | "WINTER" | "BLOSSOM" | "SOLSTICE">,
+  { label: string; dot: string; windowLabel: string; emoji: string }
+> = {
+  NEW_YEARS: { label: "New Year's", dot: "linear-gradient(135deg, #E8C97A 50%, #D6DCE8 50%)", windowLabel: "Jan 1–7", emoji: "✨" },
+  VALENTINES: { label: "Valentine's", dot: "linear-gradient(135deg, #D81B60 50%, #FF9EB5 50%)", windowLabel: "Feb 10–16", emoji: "💕" },
+  ST_PATRICKS: { label: "St. Patrick's", dot: "#1ec96b", windowLabel: "Mar 14–18", emoji: "☘️" },
+  EASTER: { label: "Easter", dot: "#c9a7ff", windowLabel: "Mar 19–Apr 25", emoji: "🥚" },
+  HALLOWEEN: { label: "Halloween", dot: "#ff6d1a", windowLabel: "Oct 1–31", emoji: "🎃" },
+  BONFIRE: { label: "Bonfire Night", dot: "linear-gradient(135deg, #FFD166 50%, #FF6B2B 50%)", windowLabel: "Nov 1–7", emoji: "🎆" },
+  CHRISTMAS: { label: "Christmas", dot: "#7bcbff", windowLabel: "Dec 1–31", emoji: "❄️" },
+};
+
+export function seasonDisplayName(season: SeasonalTheme | null | undefined): string {
+  const normalized = normalizeSeasonalTheme(season);
+  if (normalized === "AUTO" || normalized === "WINTER" || normalized === "BLOSSOM" || normalized === "SOLSTICE") {
+    return "Seasonal theme";
+  }
+  return SEASON_METADATA[normalized].label;
 }
 
 export function seasonalColorScheme(season: SeasonalTheme, dark: boolean): TempoColorRoles | null {
@@ -369,6 +396,187 @@ export function seasonalColorScheme(season: SeasonalTheme, dark: boolean): Tempo
   const seed = seasonalSeedArgb(normalized);
   if (seed == null) return null;
   const base = seedColorScheme(seed, dark);
+
+  if (normalized === "NEW_YEARS") {
+    if (dark) {
+      return {
+        ...base,
+        background: "#0B0B0F",
+        surface: "#0B0B0F",
+        surfaceContainerLowest: "#060609",
+        surfaceContainerLow: "#121218",
+        surfaceContainer: "#17171F",
+        surfaceContainerHigh: "#1E1E28",
+        surfaceContainerHighest: "#262632",
+        surfaceVariant: "#21212C",
+        primary: "#E8C97A",
+        onPrimary: "#1D1500",
+        primaryContainer: "#362A0D",
+        onPrimaryContainer: "#F7E4B0",
+        secondary: "#D6DCE8",
+        onSecondary: "#141821",
+        secondaryContainer: "#252936",
+        onSecondaryContainer: "#E6EBF5",
+        tertiary: "#D6DCE8",
+        onTertiary: "#141821",
+        tertiaryContainer: "#2B3040",
+        onTertiaryContainer: "#EDF1FA",
+        onBackground: "#F5F3EC",
+        onSurface: "#F5F3EC",
+        onSurfaceVariant: "#C7C4B8",
+        outline: "#7D7868",
+        outlineVariant: "#3A372F",
+      };
+    }
+    return {
+      ...base,
+      background: "#F9F7F1",
+      surface: "#F9F7F1",
+      surfaceContainerLowest: "#FFFFFF",
+      surfaceContainerLow: "#F4F1E8",
+      surfaceContainer: "#EEEAE0",
+      surfaceContainerHigh: "#E7E2D6",
+      surfaceContainerHighest: "#DFD9CB",
+      primary: "#6E5408",
+      onPrimary: "#FFFFFF",
+      primaryContainer: "#F5E4B0",
+      onPrimaryContainer: "#261B00",
+      secondary: "#4D5566",
+      onSecondary: "#FFFFFF",
+      secondaryContainer: "#DCE2EE",
+      onSecondaryContainer: "#171C26",
+      tertiary: "#4B566B",
+      onTertiary: "#FFFFFF",
+      tertiaryContainer: "#D6DCE8",
+      onTertiaryContainer: "#141B29",
+      onBackground: "#161511",
+      onSurface: "#161511",
+      onSurfaceVariant: "#4E4B41",
+      outline: "#787366",
+      outlineVariant: "#CCC6B6",
+    };
+  }
+
+  if (normalized === "VALENTINES") {
+    if (dark) {
+      return {
+        ...base,
+        background: "#2A0914",
+        surface: "#2A0914",
+        surfaceContainerLowest: "#1A040B",
+        surfaceContainerLow: "#330D1B",
+        surfaceContainer: "#3B1120",
+        surfaceContainerHigh: "#451627",
+        surfaceContainerHighest: "#501B2F",
+        surfaceVariant: "#471729",
+        primary: "#FF9EB5",
+        onPrimary: "#42001B",
+        primaryContainer: "#61132E",
+        onPrimaryContainer: "#FFD6E0",
+        secondary: "#F5BAC8",
+        onSecondary: "#3E0A1D",
+        secondaryContainer: "#4D172B",
+        onSecondaryContainer: "#FFE3EA",
+        tertiary: "#FFD6E0",
+        onTertiary: "#400A1C",
+        tertiaryContainer: "#5B1930",
+        onTertiaryContainer: "#FFE9EF",
+        onBackground: "#FFEBF0",
+        onSurface: "#FFEBF0",
+        onSurfaceVariant: "#E6B8C5",
+        outline: "#A86C7E",
+        outlineVariant: "#61253B",
+      };
+    }
+    return {
+      ...base,
+      background: "#FFF5F8",
+      surface: "#FFF5F8",
+      surfaceContainerLowest: "#FFFFFF",
+      surfaceContainerLow: "#FCEEF2",
+      surfaceContainer: "#F8E5EB",
+      surfaceContainerHigh: "#F3DAE2",
+      surfaceContainerHighest: "#EDCFD9",
+      primary: "#B5144E",
+      onPrimary: "#FFFFFF",
+      primaryContainer: "#FFD6E0",
+      onPrimaryContainer: "#3E0018",
+      secondary: "#7D3E52",
+      onSecondary: "#FFFFFF",
+      secondaryContainer: "#F7D9E2",
+      onSecondaryContainer: "#350C1B",
+      tertiary: "#8C294B",
+      onTertiary: "#FFFFFF",
+      tertiaryContainer: "#FFE0E8",
+      onTertiaryContainer: "#3B0619",
+      onBackground: "#2A0914",
+      onSurface: "#2A0914",
+      onSurfaceVariant: "#643B47",
+      outline: "#966675",
+      outlineVariant: "#E3BDC9",
+    };
+  }
+
+  if (normalized === "BONFIRE") {
+    if (dark) {
+      return {
+        ...base,
+        background: "#0C1324",
+        surface: "#0C1324",
+        surfaceContainerLowest: "#060A14",
+        surfaceContainerLow: "#121C32",
+        surfaceContainer: "#17233D",
+        surfaceContainerHigh: "#1E2C4A",
+        surfaceContainerHighest: "#253558",
+        surfaceVariant: "#202F4F",
+        primary: "#FFD166",
+        onPrimary: "#241800",
+        primaryContainer: "#422F08",
+        onPrimaryContainer: "#FFE8A8",
+        secondary: "#FFB07A",
+        onSecondary: "#2B1100",
+        secondaryContainer: "#3F2112",
+        onSecondaryContainer: "#FFD8BD",
+        tertiary: "#FF6B2B",
+        onTertiary: "#2E0B00",
+        tertiaryContainer: "#4E1D08",
+        onTertiaryContainer: "#FFC9B0",
+        onBackground: "#F4F0E8",
+        onSurface: "#F4F0E8",
+        onSurfaceVariant: "#C2C8D8",
+        outline: "#6E7891",
+        outlineVariant: "#2E3A54",
+      };
+    }
+    return {
+      ...base,
+      background: "#F9F6F0",
+      surface: "#F9F6F0",
+      surfaceContainerLowest: "#FFFFFF",
+      surfaceContainerLow: "#F4EFE6",
+      surfaceContainer: "#EDE6DA",
+      surfaceContainerHigh: "#E5DDD0",
+      surfaceContainerHighest: "#DDD4C5",
+      primary: "#8A4F00",
+      onPrimary: "#FFFFFF",
+      primaryContainer: "#FFE3A3",
+      onPrimaryContainer: "#2C1800",
+      secondary: "#6C4530",
+      onSecondary: "#FFFFFF",
+      secondaryContainer: "#F7DEC9",
+      onSecondaryContainer: "#2B1508",
+      tertiary: "#B33E0A",
+      onTertiary: "#FFFFFF",
+      tertiaryContainer: "#FFD8C6",
+      onTertiaryContainer: "#3A1000",
+      onBackground: "#101624",
+      onSurface: "#101624",
+      onSurfaceVariant: "#4A4F5C",
+      outline: "#727684",
+      outlineVariant: "#C9C4BA",
+    };
+  }
+
   if (normalized === "HALLOWEEN" && dark) {
     // Deep #1b0e07 midnight charcoal surfaces matching the Halloween launcher icon
     const charcoal = 0xff1b0e07;
@@ -402,17 +610,43 @@ export function seasonalColorScheme(season: SeasonalTheme, dark: boolean): Tempo
 
 export function activeCalendarSeason(dateOrMonth: Date | number): SeasonalTheme | null {
   if (typeof dateOrMonth === "number") {
-    if (dateOrMonth === 10) return "HALLOWEEN";
-    if (dateOrMonth === 12) return "CHRISTMAS";
+    if (dateOrMonth === 1) return "NEW_YEARS";
+    if (dateOrMonth === 2) return "VALENTINES";
     if (dateOrMonth === 4) return "EASTER";
+    if (dateOrMonth === 10) return "HALLOWEEN";
+    if (dateOrMonth === 11) return "BONFIRE";
+    if (dateOrMonth === 12) return "CHRISTMAS";
     return null;
   }
   const month1Based = dateOrMonth.getMonth() + 1;
   const day = dateOrMonth.getDate();
-  if (month1Based === 10) return "HALLOWEEN";
-  if (month1Based === 12) return "CHRISTMAS";
+  if (month1Based === 1 && day >= 1 && day <= 7) return "NEW_YEARS";
+  if (month1Based === 2 && day >= 10 && day <= 16) return "VALENTINES";
   if (month1Based === 3 && day >= 14 && day <= 18) return "ST_PATRICKS";
   if ((month1Based === 3 && day >= 19) || (month1Based === 4 && day <= 25)) return "EASTER";
+  if (month1Based === 10) return "HALLOWEEN";
+  if (month1Based === 11 && day >= 1 && day <= 7) return "BONFIRE";
+  if (month1Based === 12) return "CHRISTMAS";
+  return null;
+}
+
+export function resolveActiveSeason(
+  appearance: Appearance,
+  allowCustomTheme: boolean,
+  seasonalEnabled: boolean,
+  now: Date = getNow(),
+): SeasonalTheme | null {
+  const calendarSeason = activeCalendarSeason(now);
+  const chosenSeason = normalizeSeasonalTheme(appearance.seasonalTheme);
+  // Plus users (or non-Plus live preview) can use any custom holiday theme year-round,
+  // independent of the calendar season or the automatic seasonal toggle.
+  if (allowCustomTheme && chosenSeason !== "AUTO") {
+    return chosenSeason;
+  }
+  // Free toggle automatically enables/disables seasonal changes based on the current calendar.
+  if (seasonalEnabled && chosenSeason === "AUTO" && calendarSeason !== null) {
+    return calendarSeason;
+  }
   return null;
 }
 
@@ -517,18 +751,7 @@ export function applyTempoTheme(
 ): TempoColorRoles {
   const dark = resolveDarkMode(appearance, systemDark);
   const useCustom = allowCustomTheme && appearance.customThemeSeed != null && !appearance.dynamicColour;
-  const calendarSeason = activeCalendarSeason(getNow());
-  const chosenSeason = normalizeSeasonalTheme(appearance.seasonalTheme);
-  const activeSeason: SeasonalTheme | null = (() => {
-    if (!seasonalEnabled) return null;
-    if (allowCustomTheme && chosenSeason !== "AUTO") {
-      return chosenSeason;
-    }
-    if (chosenSeason === "AUTO" && calendarSeason !== null) {
-      return calendarSeason;
-    }
-    return null;
-  })();
+  const activeSeason: SeasonalTheme | null = resolveActiveSeason(appearance, allowCustomTheme, seasonalEnabled);
 
   const schemeFor = (isDark: boolean) =>
     useCustom

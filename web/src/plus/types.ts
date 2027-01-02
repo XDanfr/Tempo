@@ -9,11 +9,13 @@ export interface PlusFeatureItem {
 export interface PlusModalProps {
   open: boolean;
   onClose: () => void;
+  onNavigate?: (to: string) => void;
 }
 
 export interface ProfileThemeModalProps {
   open: boolean;
   onClose: () => void;
+  previewMode?: boolean;
 }
 
 export interface PlusOnboardingModalProps {
@@ -26,6 +28,8 @@ export interface CustomHexPickerProps {
   title: string;
   initialArgb: number;
   onPick: (argb: number) => void;
+  onPreview?: (argb: number) => void;
+  previewMode?: boolean;
   onClose: () => void;
 }
 

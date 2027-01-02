@@ -26,6 +26,7 @@ interface PngExportModalProps {
   open: boolean;
   timetable: Timetable;
   dateIso: string;
+  initialLandscapePreview?: boolean;
   onClose: () => void;
 }
 
@@ -58,7 +59,7 @@ const ASPECT_OPTIONS: Array<{ value: ExportAspectPreset; key: TranslationKey }> 
   { value: "STORY_9_16", key: "export_format_story_9_16" },
 ];
 
-export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportModalProps) {
+export function PngExportModal({ open, timetable, dateIso, initialLandscapePreview = false, onClose }: PngExportModalProps) {
   const { t } = useI18n();
   const { info } = useTempoStore();
   const { accountStatus } = useAccountStore();
@@ -90,8 +91,17 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
       setPreset(timetable.appearance.preset);
       setPaletteId(timetable.appearance.preset);
       setThemeMode(timetable.appearance.mode);
+      if (initialLandscapePreview) {
+        setWeek(true);
+        setLayout("LANDSCAPE_GRID");
+        setLayoutTouched(true);
+      }
     }
-  }, [open, dateIso, timetable.appearance.preset, timetable.appearance.mode]);
+  }, [open, dateIso, timetable.appearance.preset, timetable.appearance.mode, initialLandscapePreview]);
+
+  const usingPlusExportFeature =
+    layout === "LANDSCAPE_GRID" || PLUS_EXPORT_PALETTES.some((p) => p.id === paletteId);
+  const exportBlockedForPreview = !entitled && usingPlusExportFeature;
 
   const handleAspectChange = (next: ExportAspectPreset) => {
     setAspect(next);
@@ -193,12 +203,31 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
       footer={
         <>
           <button type="button" className="tempo-pill-btn outlined" onClick={onClose}>{t("action_close")}</button>
-          <button type="button" className="tempo-pill-btn tonal" onClick={downloadPng}>
+          {exportBlockedForPreview ? (
+            <button
+              type="button"
+              className="tempo-pill-btn tempo-plus-cta-btn"
+              onClick={() => setPlusModalOpen(true)}
+            >
+              Get Plus to export
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="tempo-pill-btn tonal"
+            disabled={exportBlockedForPreview}
+            onClick={downloadPng}
+          >
             <DownloadIcon size={17} />
             <span>{t("export_download_png")}</span>
           </button>
           {typeof navigator !== "undefined" && "share" in navigator && (
-            <button type="button" className="tempo-pill-btn" onClick={() => void sharePng()}>
+            <button
+              type="button"
+              className="tempo-pill-btn"
+              disabled={exportBlockedForPreview}
+              onClick={() => void sharePng()}
+            >
               <ShareIcon size={17} />
               <span>{t("action_share")}</span>
             </button>
@@ -231,10 +260,6 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
                 aria-label={t("export_layout")}
                 value={layout}
                 onChange={(nextLayout) => {
-                  if (nextLayout === "LANDSCAPE_GRID" && !entitled) {
-                    setPlusModalOpen(true);
-                    return;
-                  }
                   setLayoutTouched(true);
                   setLayout(nextLayout);
                 }}
@@ -324,13 +349,7 @@ export function PngExportModal({ open, timetable, dateIso, onClose }: PngExportM
                       type="button"
                       className={`tempo-seasonal-chip ${selected ? "is-selected" : ""}`}
                       style={{ height: 32, padding: "0 11px", fontSize: 12 }}
-                      onClick={() => {
-                        if (!entitled) {
-                          setPlusModalOpen(true);
-                          return;
-                        }
-                        setPaletteId(pal.id);
-                      }}
+                      onClick={() => setPaletteId(pal.id)}
                     >
                       <span
                         className="tempo-profile-swatch-dot"

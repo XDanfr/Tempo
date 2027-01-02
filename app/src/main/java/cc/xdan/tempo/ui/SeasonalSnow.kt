@@ -64,6 +64,7 @@ import cc.xdan.tempo.R
 import cc.xdan.tempo.design.LocalExpressiveFeel
 import cc.xdan.tempo.design.TempoEmphasizedType
 import cc.xdan.tempo.model.ExpressiveFeel
+import cc.xdan.tempo.model.SeasonalTheme
 import cc.xdan.tempo.model.TempoClock
 import java.time.LocalDate
 import java.time.Month
@@ -76,6 +77,12 @@ import kotlin.math.min
 import kotlin.math.sin
 import kotlin.random.Random
 
+/** Seasonal arrival or departure banner notice shown calmly inside the app. */
+data class SeasonalBannerNotice(
+    val season: SeasonalTheme,
+    val isArrival: Boolean,
+)
+
 /** Device-local preference for Material 3 Expressive seasonal touches (snowfall & button frost). */
 object SeasonalPrefs {
     private const val PREFS_NAME = "tempo_ui"
@@ -84,6 +91,8 @@ object SeasonalPrefs {
     private const val KEY_USED_DECEMBER_YEAR = "seasonal_used_december_year"
     private const val KEY_JAN_ROLLOVER_YEAR = "seasonal_jan_rollover_year"
     private const val KEY_PENDING_JAN_NOTICE_YEAR = "seasonal_pending_jan_notice_year"
+    private const val KEY_LAST_SEEN_CALENDAR_SEASON = "last_seen_calendar_season"
+    private const val KEY_DISMISSED_SEASON_NOTICE_TAG = "dismissed_season_notice_tag"
 
     /** Seasonal snow defaults to ON during December and OFF from January 1 through November 30. */
     fun isSeason(today: LocalDate = TempoClock.localDate()): Boolean =
@@ -163,6 +172,54 @@ object SeasonalPrefs {
         prefs(context)
             .edit()
             .remove(KEY_PENDING_JAN_NOTICE_YEAR)
+            .apply()
+    }
+
+    /**
+     * Checks whether a calendar holiday has just arrived or departed since the user's last launch.
+     * Tracks `last_seen_calendar_season` in SharedPreferences and avoids repeating dismissed notices.
+     */
+    fun checkCalendarSeasonNotice(
+        context: Context,
+        today: LocalDate = TempoClock.localDate(),
+        isPlus: Boolean,
+    ): SeasonalBannerNotice? {
+        val p = prefs(context)
+        val current = cc.xdan.tempo.design.activeCalendarSeason(today)
+        val lastRaw = p.getString(KEY_LAST_SEEN_CALENDAR_SEASON, null)
+        val last = lastRaw?.let { runCatching { SeasonalTheme.valueOf(it) }.getOrNull() }
+        val dismissedTag = p.getString(KEY_DISMISSED_SEASON_NOTICE_TAG, null)
+
+        val notice = when {
+            current != null && current != last -> {
+                val tag = "arrive:${today.year}:${current.name}"
+                if (tag != dismissedTag) SeasonalBannerNotice(current, isArrival = true) else null
+            }
+            current == null && last != null && !isPlus -> {
+                val tag = "depart:${today.year}:${last.name}"
+                if (tag != dismissedTag) SeasonalBannerNotice(last, isArrival = false) else null
+            }
+            else -> null
+        }
+
+        val currentRaw = current?.name
+        if (currentRaw != lastRaw && notice == null) {
+            p.edit().putString(KEY_LAST_SEEN_CALENDAR_SEASON, currentRaw).apply()
+        }
+        return notice
+    }
+
+    fun dismissCalendarSeasonNotice(
+        context: Context,
+        notice: SeasonalBannerNotice,
+        today: LocalDate = TempoClock.localDate(),
+    ) {
+        val current = cc.xdan.tempo.design.activeCalendarSeason(today)
+        val tag = if (notice.isArrival) "arrive:${today.year}:${notice.season.name}" else "depart:${today.year}:${notice.season.name}"
+        prefs(context)
+            .edit()
+            .putString(KEY_DISMISSED_SEASON_NOTICE_TAG, tag)
+            .putString(KEY_LAST_SEEN_CALENDAR_SEASON, current?.name)
             .apply()
     }
 

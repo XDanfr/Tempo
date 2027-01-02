@@ -76,11 +76,12 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
     val scheme = if (preset == ThemePreset.MATERIAL_YOU && Build.VERSION.SDK_INT >= 31) {
         if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
     } else presetColorScheme(preset, dark)
-    val palette = if (plusEntitled && plusPaletteChoice != null) {
+    val palette = if (plusPaletteChoice != null) {
         plusExportPalette(plusPaletteChoice!!, dark)
     } else {
         imagePalette(scheme)
     }
+    val isPlusPreview = !plusEntitled && (layoutStyle == ExportLayoutStyle.LANDSCAPE_GRID || plusPaletteChoice != null)
     var busy by remember { mutableStateOf(false) }
     var sharing by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<Bitmap?>(null) }
@@ -175,12 +176,8 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                 options = layoutOptions,
                 selectedOption = layoutStyle,
                 onSelect = { nextLayout ->
-                    if (nextLayout == ExportLayoutStyle.LANDSCAPE_GRID && !plusEntitled) {
-                        showPlusSheet = true
-                    } else {
-                        layoutTouched = true
-                        layoutStyle = nextLayout
-                    }
+                    layoutTouched = true
+                    layoutStyle = nextLayout
                 },
                 label = {
                     when (it) {
@@ -268,12 +265,11 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     PlusExportPalette.entries.forEach { choice ->
-                        val picked = plusEntitled && plusPaletteChoice == choice
+                        val picked = plusPaletteChoice == choice
                         FilterChip(
                             selected = picked,
                             onClick = {
-                                if (!plusEntitled) showPlusSheet = true
-                                else plusPaletteChoice = if (picked) null else choice
+                                plusPaletteChoice = if (picked) null else choice
                             },
                             label = { Text(choice.label) },
                             leadingIcon = if (!plusEntitled) {
@@ -338,6 +334,17 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
             }
         }
 
+        if (isPlusPreview) {
+            PlusPreviewBar(
+                message = "Preview — Get Tempo Plus to keep",
+                onGetPlus = { showPlusSheet = true },
+                onClose = {
+                    if (layoutStyle == ExportLayoutStyle.LANDSCAPE_GRID) layoutStyle = ExportLayoutStyle.GRID
+                    plusPaletteChoice = null
+                },
+            )
+        }
+
         val exportFilename = "Tempo-${if (week) "week" else "day"}-$dateText.png"
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -353,7 +360,7 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                         report("No file picker is available on this device. Install or enable a document provider to save PNGs.")
                     }
                 },
-                enabled = bitmap != null && !busy && !sharing && pending == null,
+                enabled = !isPlusPreview && bitmap != null && !busy && !sharing && pending == null,
                 shape = CircleShape,
                 modifier = Modifier.weight(1f).height(50.dp),
             ) {
@@ -384,7 +391,7 @@ fun PngExportSheet(table: Timetable, dismiss: () -> Unit, report: (String) -> Un
                         }
                     }
                 },
-                enabled = bitmap != null && !busy && !sharing && pending == null,
+                enabled = !isPlusPreview && bitmap != null && !busy && !sharing && pending == null,
                 shape = CircleShape,
                 modifier = Modifier.weight(1f).height(50.dp),
             ) {

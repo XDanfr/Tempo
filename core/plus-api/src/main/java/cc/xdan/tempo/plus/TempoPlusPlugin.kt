@@ -8,6 +8,36 @@ import kotlinx.coroutines.flow.StateFlow
 
 enum class QaOverrideMode { AUTO, FORCE_ON, FORCE_OFF }
 
+data class ProfileThemeSheetConfig(
+    val appearance: Appearance,
+    val onUpdateAppearance: (Appearance) -> Unit,
+    val onDismiss: () -> Unit,
+    val profileName: String = "",
+    val handle: String? = null,
+    val level: Int = 1,
+    val xpLabel: String = "",
+    val showBadge: Boolean = false,
+    val isPreview: Boolean = false,
+    val onGetPlus: (() -> Unit)? = null,
+)
+
+data class PlusOnboardingSheetConfig(
+    val appearance: Appearance,
+    val onUpdateAppearance: (Appearance) -> Unit,
+    val onToggleBadge: (Boolean) -> Unit,
+    val showBadge: Boolean,
+    val onDismiss: () -> Unit,
+    val profileName: String = "",
+    val handle: String? = null,
+    val level: Int = 1,
+    val xpLabel: String = "",
+    val onOpenAssignments: (() -> Unit)? = null,
+    val onOpenIcsSync: (() -> Unit)? = null,
+    val onOpenPngExport: (() -> Unit)? = null,
+    val onOpenProfileTheme: (() -> Unit)? = null,
+    val onOpenAppIcon: (() -> Unit)? = null,
+)
+
 /**
  * Clean open-source seam implemented by `OssPlusPlugin` in the public repo and
  * `cc.xdan.tempo.plus.play.PlayPlusPlugin` inside the private `plus/android/` plugin.
@@ -33,40 +63,18 @@ interface TempoPlusPlugin {
     )
 
     @Composable
-    fun PlusOnboardingSheet(
-        appearance: Appearance,
-        onUpdateAppearance: (Appearance) -> Unit,
-        onToggleBadge: (Boolean) -> Unit,
-        showBadge: Boolean,
-        onDismiss: () -> Unit,
-        profileName: String = "",
-        handle: String? = null,
-        level: Int = 1,
-        xpLabel: String = "",
-        onOpenAssignments: (() -> Unit)? = null,
-        onOpenIcsSync: (() -> Unit)? = null,
-        onOpenPngExport: (() -> Unit)? = null,
-    ) {}
+    fun PlusOnboardingSheet(config: PlusOnboardingSheetConfig)
 
     @Composable
-    fun AppIconPickerSheet(onDismiss: () -> Unit) {}
+    fun AppIconPickerSheet(onDismiss: () -> Unit)
 
     @Composable
-    fun ProfileThemeSheet(
-        appearance: Appearance,
-        onUpdateAppearance: (Appearance) -> Unit,
-        onDismiss: () -> Unit,
-        profileName: String = "",
-        handle: String? = null,
-        level: Int = 1,
-        xpLabel: String = "",
-        showBadge: Boolean = false,
-    ) {}
+    fun ProfileThemeSheet(config: ProfileThemeSheetConfig)
 
     @Composable
     fun QaEntitlementControls(
         onRefresh: () -> Unit,
-        onPreviewOnboarding: () -> Unit = {},
+        onPreviewOnboarding: () -> Unit,
     )
 
     fun plusFeatures(): List<PlusFeatureSummary>

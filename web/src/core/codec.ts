@@ -37,10 +37,13 @@ const MAX_NESTING_DEPTH = 32;
 const THEME_PRESETS = new Set<ThemePreset>(["FOREST", "OCEAN", "AMBER", "MATERIAL_YOU", "RED", "VIOLET", "ROSE"]);
 const SEASONAL_THEMES = new Set<SeasonalTheme>([
   "AUTO",
-  "CHRISTMAS",
-  "HALLOWEEN",
-  "EASTER",
+  "NEW_YEARS",
+  "VALENTINES",
   "ST_PATRICKS",
+  "EASTER",
+  "HALLOWEEN",
+  "BONFIRE",
+  "CHRISTMAS",
   "WINTER",
   "BLOSSOM",
   "SOLSTICE",

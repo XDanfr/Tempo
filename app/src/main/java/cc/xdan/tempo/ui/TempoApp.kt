@@ -135,18 +135,25 @@ fun TempoApp(
     val showPlusOnboarding by cc.xdan.tempo.plus.AccountStatusStore.showPlusOnboarding.collectAsStateWithLifecycle()
     val accountStatus by cc.xdan.tempo.plus.AccountStatusStore.status.collectAsStateWithLifecycle()
     val ownAppearance = state.collection?.ownAppearance ?: timetable?.appearance ?: Appearance()
+    // Ephemeral in-memory live preview state for non-Plus users (NEVER persisted to DataStore!).
+    var previewAppearance by remember { mutableStateOf<Appearance?>(null) }
+    LaunchedEffect(isPlusEntitled) {
+        if (isPlusEntitled) previewAppearance = null
+    }
+    val effectiveAppearance = previewAppearance ?: ownAppearance
+    val effectiveAllowCustom = isPlusEntitled || previewAppearance != null
     val seasonalTouchesPref = rememberSeasonalTouchesEnabled() && !showcaseActive
     val todayForSeason = remember(TempoClock.revision) { TempoClock.localDate() }
     val activeSeason = cc.xdan.tempo.design.activeSeasonalTheme(
-        appearance = ownAppearance,
-        allowCustomTheme = isPlusEntitled,
+        appearance = effectiveAppearance,
+        allowCustomTheme = effectiveAllowCustom,
         seasonalTouchesEnabled = seasonalTouchesPref,
         today = todayForSeason,
     )
     val snowActive = seasonalTouchesPref && activeSeason?.normalized() == SeasonalTheme.CHRISTMAS
     TempoTheme(
-        appearance = ownAppearance,
-        allowCustomTheme = isPlusEntitled,
+        appearance = effectiveAppearance,
+        allowCustomTheme = effectiveAllowCustom,
         seasonalTouchesEnabled = seasonalTouchesPref,
     ) {
         val view = LocalView.current
@@ -165,6 +172,8 @@ fun TempoApp(
         var showImageExport by rememberSaveable { mutableStateOf(false) }
         var showAssignments by rememberSaveable { mutableStateOf(false) }
         var showPlusUpgradeFromHub by rememberSaveable { mutableStateOf(false) }
+        var showHubAppIcon by rememberSaveable { mutableStateOf(false) }
+        var showHubProfileTheme by rememberSaveable { mutableStateOf(false) }
         var showProgress by rememberSaveable { mutableStateOf(false) }
         var forceUpdatePrompt by rememberSaveable { mutableStateOf(false) }
         var forceWhatsNew by rememberSaveable { mutableStateOf(false) }
@@ -180,6 +189,9 @@ fun TempoApp(
             if (destination.inBar) lastMainTab = destination
             if (destination != Destination.MEETUPS && destination != Destination.FRIENDS) {
                 childOverlayOpen = false
+            }
+            if (destination != Destination.SETTINGS && destination != Destination.YOU) {
+                previewAppearance = null
             }
         }
         LaunchedEffect(openFriends) {
@@ -239,11 +251,17 @@ fun TempoApp(
         }
         val seasonalContext = androidx.compose.ui.platform.LocalContext.current
         var showSeasonalEndedNotice by remember { mutableStateOf(false) }
-        LaunchedEffect(showcaseActive, timetable?.onboarded, TempoClock.revision) {
+        var seasonalBannerNotice by remember { mutableStateOf<SeasonalBannerNotice?>(null) }
+        LaunchedEffect(showcaseActive, timetable?.onboarded, TempoClock.revision, isPlusEntitled) {
             if (!showcaseActive && timetable?.onboarded == true) {
                 val today = TempoClock.localDate()
                 SeasonalPrefs.syncForLaunch(seasonalContext, today)
                 showSeasonalEndedNotice = SeasonalPrefs.shouldShowPostDecemberNotice(seasonalContext, today)
+                seasonalBannerNotice = SeasonalPrefs.checkCalendarSeasonNotice(
+                    context = seasonalContext,
+                    today = today,
+                    isPlus = isPlusEntitled,
+                )
             }
         }
         val seasonalTouches = snowActive
@@ -561,7 +579,15 @@ fun TempoApp(
                                     openPeopleTab = { destination = Destination.FRIENDS },
                                     achievementsEnabled = state.collection?.achievements != false,
                                 )
-                                Destination.YOU -> ProfileScreen(timetable, state.collection?.profileName ?: "", model::setProfileName, state.collection, setAppearance = model::setOwnAppearance) { page ->
+                                Destination.YOU -> ProfileScreen(
+                                    timetable = timetable,
+                                    profileName = state.collection?.profileName ?: "",
+                                    setProfileName = model::setProfileName,
+                                    collection = state.collection,
+                                    setAppearance = model::setOwnAppearance,
+                                    previewAppearance = previewAppearance,
+                                    onPreviewAppearance = { previewAppearance = it },
+                                ) { page ->
                                     pendingSettingsPage = page
                                     destination = Destination.SETTINGS
                                 }
@@ -570,9 +596,15 @@ fun TempoApp(
                                     progress = state.collection?.progressMode ?: ProgressMode.CELEBRATIONS, setProgress = model::setProgress,
                                     achievements = state.collection?.achievements != false, setAchievements = model::setAchievements, openUpdate = { forceUpdatePrompt = true },
                                     openWhatsNew = { forceWhatsNew = true },
-                                    appearance = state.collection?.ownAppearance ?: timetable.appearance, setAppearance = model::setOwnAppearance, editable = !readOnly,
+                                    appearance = state.collection?.ownAppearance ?: timetable.appearance, setAppearance = model::setOwnAppearance,
+                                    previewAppearance = previewAppearance,
+                                    onPreviewAppearance = { previewAppearance = it },
+                                    editable = !readOnly,
                                     initialPage = pendingSettingsPage,
-                                    onPageChange = { pendingSettingsPage = it },
+                                    onPageChange = { nextPage ->
+                                        pendingSettingsPage = nextPage
+                                        if (nextPage != SettingsPage.APPEARANCE) previewAppearance = null
+                                    },
                                     openAssignments = if (!readOnly) ({ showAssignments = true }) else null,
                                     onImportIcs = files.importIcs,
                                     onExportIcs = files.exportIcs,
@@ -601,12 +633,87 @@ fun TempoApp(
                                 onSelect = { item -> if (destination != item) destination = item },
                             )
                         }
+                        val banner = seasonalBannerNotice
+                        AnimatedVisibility(
+                            visible = banner != null && !showcaseActive && (destination == Destination.NOW || destination == Destination.TIMETABLE),
+                            modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 8.dp),
+                            enter = slideInVertically(TempoMotion.fastSpatial()) { -it } + fadeIn(TempoMotion.effects()),
+                            exit = slideOutVertically(tween(160)) { -it } + fadeOut(tween(120)),
+                        ) {
+                            banner?.let { notice ->
+                                Surface(
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = if (notice.isArrival) MaterialTheme.colorScheme.primaryContainer else PlusColors.goldContainer(cc.xdan.tempo.design.LocalIsDarkTheme.current),
+                                    contentColor = if (notice.isArrival) MaterialTheme.colorScheme.onPrimaryContainer else PlusColors.onGoldContainer(cc.xdan.tempo.design.LocalIsDarkTheme.current),
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            if (notice.isArrival) Icons.Outlined.AutoAwesome else Icons.Outlined.WbSunny,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = if (notice.isArrival) {
+                                                "Happy ${notice.season.displayName()}! Seasonal theme is active."
+                                            } else {
+                                                "${notice.season.displayName()} has ended — get Tempo Plus to keep holiday themes year-round."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (!notice.isArrival && !isPlusEntitled) {
+                                            TextButton(
+                                                onClick = {
+                                                    SeasonalPrefs.dismissCalendarSeasonNotice(seasonalContext, notice)
+                                                    seasonalBannerNotice = null
+                                                    showPlusUpgradeFromHub = true
+                                                },
+                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                            ) {
+                                                Text("Get Plus", fontWeight = FontWeight.SemiBold)
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                SeasonalPrefs.dismissCalendarSeasonNotice(seasonalContext, notice)
+                                                seasonalBannerNotice = null
+                                            },
+                                            modifier = Modifier.size(32.dp),
+                                        ) {
+                                            Icon(Icons.Outlined.Close, contentDescription = "Dismiss", modifier = Modifier.size(16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = previewAppearance != null && !isPlusEntitled,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 10.dp)
+                                .padding(bottom = if (showNavBar) 78.dp else 4.dp),
+                            enter = slideInVertically(TempoMotion.fastSpatial()) { it } + fadeIn(TempoMotion.effects()),
+                            exit = slideOutVertically(tween(160)) { it } + fadeOut(tween(120)),
+                        ) {
+                            PlusPreviewBar(
+                                message = "Preview — Get Tempo Plus to keep",
+                                onGetPlus = { showPlusUpgradeFromHub = true },
+                                onClose = { previewAppearance = null },
+                            )
+                        }
                         feedbackHost(
                             Modifier
                                 .align(Alignment.BottomCenter)
                                 .navigationBarsPadding()
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
-                                .padding(bottom = if (showNavBar) 78.dp else 4.dp),
+                                .padding(bottom = (if (showNavBar) 78.dp else 4.dp) + (if (previewAppearance != null && !isPlusEntitled) 58.dp else 0.dp)),
                         )
                     }
                 }
@@ -666,7 +773,49 @@ fun TempoApp(
                 )
             }
             if (showPlusUpgradeFromHub) {
-                TempoPlusUpgradeSheet(onDismiss = { showPlusUpgradeFromHub = false })
+                TempoPlusUpgradeSheet(
+                    onDismiss = { showPlusUpgradeFromHub = false },
+                    hubActions = PlusHubActions(
+                        onOpenProfileTheme = if (cc.xdan.tempo.plus.PlusRegistry.plugin.isPluginInstalled) ({ showHubProfileTheme = true }) else null,
+                        onOpenHolidayThemes = {
+                            pendingSettingsPage = SettingsPage.APPEARANCE
+                            destination = Destination.SETTINGS
+                        },
+                        onOpenAppIcons = if (isPlusEntitled && cc.xdan.tempo.plus.PlusRegistry.plugin.isPluginInstalled) ({ showHubAppIcon = true }) else null,
+                        onOpenAssignments = if (isPlusEntitled) ({ showAssignments = true }) else null,
+                        onOpenIcsSync = if (isPlusEntitled) ({ showTimetables = true }) else null,
+                        onOpenPngExport = { showImageExport = true },
+                        onOpenWelcomeTour = if (cc.xdan.tempo.plus.PlusRegistry.plugin.isPluginInstalled) ({ cc.xdan.tempo.plus.AccountStatusStore.openPlusOnboarding() }) else null,
+                    ),
+                )
+            }
+            if (showHubAppIcon && cc.xdan.tempo.plus.PlusRegistry.plugin.isPluginInstalled) {
+                cc.xdan.tempo.plus.PlusRegistry.plugin.AppIconPickerSheet(onDismiss = { showHubAppIcon = false })
+            }
+            if (showHubProfileTheme && cc.xdan.tempo.plus.PlusRegistry.plugin.isPluginInstalled) {
+                val profileSummary = timetable?.let { t ->
+                    remember(t, TempoClock.revision) { cc.xdan.tempo.schedule.Progress.summary(t, TempoClock.localDate()) }
+                }
+                cc.xdan.tempo.plus.PlusRegistry.plugin.ProfileThemeSheet(
+                    cc.xdan.tempo.plus.ProfileThemeSheetConfig(
+                        appearance = if (isPlusEntitled) ownAppearance else effectiveAppearance,
+                        onUpdateAppearance = { next ->
+                            if (isPlusEntitled) model.setOwnAppearance(next)
+                            else previewAppearance = next
+                        },
+                        onDismiss = {
+                            if (!isPlusEntitled) previewAppearance = null
+                            showHubProfileTheme = false
+                        },
+                        profileName = state.collection?.profileName ?: "",
+                        handle = accountStatus.handle,
+                        level = profileSummary?.level ?: 1,
+                        xpLabel = profileSummary?.let { "${it.xpToday} XP today" } ?: "",
+                        showBadge = accountStatus.plus.showBadge,
+                        isPreview = !isPlusEntitled,
+                        onGetPlus = { showPlusUpgradeFromHub = true },
+                    ),
+                )
             }
             if (showPlusOnboarding && cc.xdan.tempo.plus.PlusRegistry.plugin.isPluginInstalled) {
                 val onboardingScope = rememberCoroutineScope()
@@ -674,29 +823,47 @@ fun TempoApp(
                     remember(t, TempoClock.revision) { cc.xdan.tempo.schedule.Progress.summary(t, TempoClock.localDate()) }
                 }
                 cc.xdan.tempo.plus.PlusRegistry.plugin.PlusOnboardingSheet(
-                    appearance = ownAppearance,
-                    onUpdateAppearance = model::setOwnAppearance,
-                    onToggleBadge = { show ->
-                        onboardingScope.launch { cc.xdan.tempo.plus.AccountStatusStore.setShowPlusBadge(seasonalContext, show) }
-                    },
-                    showBadge = accountStatus.plus.showBadge,
-                    onDismiss = { cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext) },
-                    profileName = state.collection?.profileName ?: "",
-                    handle = accountStatus.handle,
-                    level = onboardingSummary?.level ?: 1,
-                    xpLabel = onboardingSummary?.let { "${it.xpToday} XP today" } ?: "",
-                    onOpenAssignments = {
-                        cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext)
-                        showAssignments = true
-                    },
-                    onOpenIcsSync = {
-                        cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext)
-                        showTimetables = true
-                    },
-                    onOpenPngExport = {
-                        cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext)
-                        showImageExport = true
-                    },
+                    cc.xdan.tempo.plus.PlusOnboardingSheetConfig(
+                        appearance = if (isPlusEntitled) ownAppearance else effectiveAppearance,
+                        onUpdateAppearance = { next ->
+                            if (isPlusEntitled) model.setOwnAppearance(next)
+                            else previewAppearance = next
+                        },
+                        onToggleBadge = { show ->
+                            if (isPlusEntitled) {
+                                onboardingScope.launch { cc.xdan.tempo.plus.AccountStatusStore.setShowPlusBadge(seasonalContext, show) }
+                            }
+                        },
+                        showBadge = accountStatus.plus.showBadge,
+                        onDismiss = {
+                            if (!isPlusEntitled) previewAppearance = null
+                            cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext)
+                        },
+                        profileName = state.collection?.profileName ?: "",
+                        handle = accountStatus.handle,
+                        level = onboardingSummary?.level ?: 1,
+                        xpLabel = onboardingSummary?.let { "${it.xpToday} XP today" } ?: "",
+                        onOpenAssignments = {
+                            cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext)
+                            if (isPlusEntitled) showAssignments = true else showPlusUpgradeFromHub = true
+                        },
+                        onOpenIcsSync = {
+                            cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext)
+                            if (isPlusEntitled) showTimetables = true else showPlusUpgradeFromHub = true
+                        },
+                        onOpenPngExport = {
+                            cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext)
+                            showImageExport = true
+                        },
+                        onOpenProfileTheme = {
+                            cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext)
+                            showHubProfileTheme = true
+                        },
+                        onOpenAppIcon = if (isPlusEntitled) ({
+                            cc.xdan.tempo.plus.AccountStatusStore.dismissPlusOnboarding(seasonalContext)
+                            showHubAppIcon = true
+                        }) else null,
+                    ),
                 )
             }
             if (!showcaseActive || forceWhatsNew) {

@@ -40,6 +40,21 @@ object OssPlusPlugin : TempoPlusPlugin {
     }
 
     @Composable
+    override fun PlusOnboardingSheet(config: PlusOnboardingSheetConfig) {
+        LaunchedEffect(Unit) { config.onDismiss() }
+    }
+
+    @Composable
+    override fun AppIconPickerSheet(onDismiss: () -> Unit) {
+        LaunchedEffect(Unit) { onDismiss() }
+    }
+
+    @Composable
+    override fun ProfileThemeSheet(config: ProfileThemeSheetConfig) {
+        LaunchedEffect(Unit) { config.onDismiss() }
+    }
+
+    @Composable
     override fun QaEntitlementControls(
         onRefresh: () -> Unit,
         onPreviewOnboarding: () -> Unit,
@@ -64,7 +79,7 @@ fun defaultPlusFeatures(): List<PlusFeatureSummary> = listOf(
     PlusFeatureSummary(
         id = "seasonal_anytime",
         title = "Holiday seasonal themes anytime",
-        description = "Unlock Christmas, Halloween, St. Patrick's Day & Easter palettes and ambient shapes year-round.",
+        description = "Unlock New Year's, Valentine's, St. Patrick's, Easter, Halloween, Bonfire & Christmas year-round.",
     ),
     PlusFeatureSummary(
         id = "assignments",
@@ -83,8 +98,8 @@ fun defaultPlusFeatures(): List<PlusFeatureSummary> = listOf(
     ),
     PlusFeatureSummary(
         id = "launcher_icons",
-        title = "18 custom launcher icons",
-        description = "Plus-badged icons, Gift Wrap, Christmas Tree, Pumpkin, St. Patrick's, Easter & theme colours.",
+        title = "21 custom launcher icons",
+        description = "Tempo-branded Plus badges, Gift Wrap, Xmas Tree, Pumpkin, St. Patrick's, Easter, Bonfire, New Year's, Valentine's & theme colours.",
     ),
     PlusFeatureSummary(
         id = "supporter_badge",
